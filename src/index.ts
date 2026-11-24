@@ -169,6 +169,11 @@ import { ClaudeApiClientVersionResolver } from './host/claude-api/client-version
 import { ClaudeApiCompactionStore } from './host/claude-api/compaction-store.ts'
 import { claudeApiModelOptions } from './host/claude-api/model-catalog.ts'
 import { PROVIDER_ID as CLAUDE_API_PROVIDER_ID, PROVIDER_NAME as CLAUDE_API_PROVIDER_NAME } from './host/claude-api/types.ts'
+import {
+  installSessionTitleGuard,
+  resolveSessionTitleSkipped,
+  type SessionTitleGuardContext,
+} from './host/session-title-guard/index.ts'
 
 interface Volatile<T> {
   get(): T
@@ -217,6 +222,17 @@ export interface Config {
    * key keeps the default.
    */
   poolStorage?: PoolStorageMode
+  /**
+   * Skip the automatic session-title request on this plugin's own lines.
+   *
+   * DSH titles a fresh session with one extra auxiliary `llm/stream` call
+   * (`purpose: 'session-title'`) through the conversation's own provider, charged
+   * to that subscription's quota. Skipping it short-circuits the call at the
+   * `llm/stream` waterfall, so the adapter is never dispatched and nothing is
+   * spent; the sidebar falls back to DSH's deterministic first-message title.
+   * Default on.
+   */
+  skipSessionTitle?: Volatile<boolean>
 }
 
 /**
@@ -248,6 +264,14 @@ export interface ConfigInput {
    * 和「号池里的账号丢了」在界面上长得一模一样。不可用的选择照实报错，不替换。
    */
   poolStorage?: PoolStorageMode
+  /**
+   * 跳过本插件自有线路上的自动会话标题请求（默认开启）。
+   *
+   * DSH 在首条消息之后再发一次辅助 `llm/stream`（`purpose: 'session-title'`），
+   * 走会话当前线路、花同一份订阅额度。开启后在 `llm/stream` 瀑布层短路这次请求，
+   * 不触达适配器、零消耗，标题改用 DSH 的确定性首条消息回退标题。
+   */
+  skipSessionTitle?: boolean
 }
 
 export const Config: z<ConfigInput, Config> = z.object({
@@ -270,6 +294,11 @@ export const Config: z<ConfigInput, Config> = z.object({
   // 并优先于这里的值。
   poolStorage: z.union([z.const('keyring'), z.const('credentials')]).default('keyring')
     .description('号池存储后端：keyring（默认，桌面平台的系统密钥环）或 credentials（DSH 凭据库，服务器推荐）。'),
+  // 会话标题的额外一次模型请求由 DSH 内置 title provider 在首条消息后发出，走会话当前
+  // 线路，花的是同一条额度。这里在本插件自有线路上一律短路掉这次请求（不触达适配器、
+  // 零消耗），标题回退到 DSH 的确定性首条消息标题。volatile：保存即生效，无需重挂。
+  skipSessionTitle: z.boolean().default(true).volatile()
+    .description('在本插件自有线路上跳过自动会话标题的额外一次模型请求（不触达模型、零消耗），标题改用首条消息的确定性回退标题；默认开启。'),
 })
 
 export const inject = ['webServer', 'llm', 'attachments', 'tools', 'settings', 'loader']
@@ -285,6 +314,24 @@ export function apply(ctx: Context, pluginConfig: Config = {}): void {
   const localeRuntime = new HostLocaleRuntime()
   installHostLocale(localeRuntime)
   ctx.effect(() => () => installHostLocale(undefined), 'dsh-multi-provider: host locale')
+  // The automatic session-title request is one extra model call on the session's own
+  // line, charged to that line's quota. On this plugin's lines it is skipped:
+  // short-circuit it at `llm/stream` so the adapter is never dispatched (no request,
+  // no spend) and the title falls back to DSH's deterministic first-message title.
+  // Other providers a user configured keep their titles.
+  ctx.effect(() => {
+    const handle = installSessionTitleGuard(
+      {
+        on: (event, listener, options) =>
+          (ctx as unknown as SessionTitleGuardContext).on?.(event, listener, options),
+      },
+      {
+        providers: CONTROLLED_PROVIDERS,
+        enabled: () => resolveSessionTitleSkipped(pluginConfig.skipSessionTitle),
+      },
+    )
+    return () => handle?.dispose()
+  }, 'dsh-multi-provider: session title guard')
   const fetchConfiguration = resolveFetchConfiguration(pluginConfig)
   // Where every line's account pool lives. Read here, once, because the choice is
   // one per deployment: the twelve multi-account pools are built below from that one value.
