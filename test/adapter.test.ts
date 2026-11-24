@@ -66,7 +66,6 @@ describe('CodexChatGptAdapter', () => {
 
     const configured = new CodexChatGptAdapter({ stream: () => { throw new Error('unused') } } as never, {
       status: () => ({
-        quickQuotaVisible: false,
         fastMode: false,
         outputVerbosity: null,
         reasoningSummary: null,

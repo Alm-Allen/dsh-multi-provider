@@ -146,7 +146,6 @@ async function mountSection(status: Record<string, unknown>): Promise<{ containe
     login: { active: false, loginId: null, expiresAt: null },
     quota: { state: 'signed-out', buckets: [], credits: null, individualLimit: null, spendControlReached: null, resetCredits: null, fetchedAt: null, stale: false },
     preferences: {
-      quickQuotaVisible: false,
       fastMode: false,
       outputVerbosity: null,
       reasoningSummary: null,
@@ -260,7 +259,7 @@ describe('proxy bypass card', () => {
       const answering = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         calls.push({ url: String(input), body: init?.body === undefined ? undefined : JSON.parse(String(init.body)) })
         return Response.json({ ok: true, value: {
-          quickQuotaVisible: false, fastMode: false, outputVerbosity: null, reasoningSummary: null,
+          fastMode: false, outputVerbosity: null, reasoningSummary: null,
           visibleModelIds: ['gpt-5.6-sol'], searchProvider: 'dsh', contextWindowOverrides: {},
           proxyMode: 'auto', customProxyUrl: null, noProxy: 'copilot.tencent.com', lineProxies: {}, writable: true,
         } })

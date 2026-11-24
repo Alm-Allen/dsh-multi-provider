@@ -45,7 +45,7 @@ function status(overrides: Record<string, unknown> = {}): Record<string, unknown
       spendControlReached: null, resetCredits: null, fetchedAt: null, stale: false,
     },
     preferences: {
-      quickQuotaVisible: false, fastMode: false, outputVerbosity: null, reasoningSummary: null,
+      fastMode: false, outputVerbosity: null, reasoningSummary: null,
       visibleModelIds: ['gpt-5.6-sol'], searchProvider: 'dsh', contextWindowOverrides: {},
       proxyMode: 'auto', customProxyUrl: null, writable: true,
     },

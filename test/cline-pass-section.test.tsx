@@ -9,7 +9,6 @@ import { createRoot } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { BrandTile } from '../src/client/hub/brand-icons.tsx'
 import { ClinePassSection } from '../src/client/cline-pass/ClinePassSection.tsx'
-import { selectClinePassFacts } from '../src/client/cline-pass/ClinePassComposerQuota.tsx'
 import { zh } from '../src/client/cline-pass/locales.ts'
 import type { ClinePassWebStatus } from '../src/shared/cline-pass-contracts.ts'
 
@@ -305,24 +304,5 @@ describe('the hub card mark', () => {
     expect(markup).toContain('viewBox="0 0 113 113"')
     expect(markup).toContain('fill="currentColor"')
     expect(markup).not.toContain('dsh-hub-brand-mono')
-  })
-})
-
-describe('the composer badge facts', () => {
-  it('shows the remaining share of the most-consumed window', () => {
-    const status: ClinePassWebStatus = {
-      ...STATUS,
-      usage: {
-        accounts: [STATUS.usage!.accounts[0]!],
-        fetchedAt: Date.now(),
-      },
-    }
-    expect(selectClinePassFacts(status, 'cline-pass/glm-5.3')).toMatchObject({ text: '58%' })
-  })
-
-  it('is absent while the line is disabled or nothing was read', () => {
-    expect(selectClinePassFacts({ ...STATUS, authenticated: false })).toBeNull()
-    expect(selectClinePassFacts({ ...STATUS, usage: null })).toBeNull()
-    expect(selectClinePassFacts(null)).toBeNull()
   })
 })

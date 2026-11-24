@@ -4,7 +4,6 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { RelayOneSection } from '../src/client/relayone/RelayOneSection.tsx'
-import { selectRelayOneBadgeFacts } from '../src/client/relayone/RelayOneComposerQuota.tsx'
 import { BrandTile } from '../src/client/hub/brand-icons.tsx'
 import { installRelayOneStyles, STYLE_ID } from '../src/client/relayone/styles.ts'
 import { RELAYONE_PROVIDER_ID, type RelayOneStatusDto } from '../src/shared/relayone-contracts.ts'
@@ -105,16 +104,6 @@ describe('RelayOne settings section', () => {
     const meta = container.querySelector('.dshro-model-meta')
     expect(meta?.textContent).toBe('500K')
     expect(meta?.previousSibling?.textContent).not.toBe('gpt-6-astra500K')
-  })
-  it('badge hides until quota exists, then shows text without a progress meter', () => {
-    expect(selectRelayOneBadgeFacts(status())).toBeNull()
-    const facts = selectRelayOneBadgeFacts(status({ quota: {
-      state: 'ready', totalGranted: 1000000, totalUsed: 250000, totalAvailable: 750000,
-      remainingPercent: 75, quotaPerUnit: 500000, expiresAt: null, fetchedAt: 1, error: null,
-    } }))
-    expect(facts).toMatchObject({ text: '75%', level: 'normal' })
-    expect(facts).not.toHaveProperty('percent')
-    expect(facts?.tooltip).toContain('$1.500')
   })
   it('pins a full-width key grid and the shared style ownership tag', () => {
     installRelayOneStyles()

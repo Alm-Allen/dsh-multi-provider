@@ -476,10 +476,6 @@ function readPreferencesUpdate(value: Record<string, unknown>, current: ReturnTy
     if (!Array.isArray(value.visibleModelIds) || !value.visibleModelIds.every(isCodexModelId)) throw new PreferenceError('visibleModelIds must be an array of supported Codex models.')
     patch.visibleModelIds = [...new Set(value.visibleModelIds)]
   }
-  if ('quickQuotaVisible' in value) {
-    if (typeof value.quickQuotaVisible !== 'boolean') throw new PreferenceError('quickQuotaVisible must be a boolean.')
-    patch.quickQuotaVisible = value.quickQuotaVisible
-  }
   if ('fastMode' in value) {
     if (typeof value.fastMode !== 'boolean') throw new PreferenceError('fastMode must be a boolean.')
     patch.fastMode = value.fastMode

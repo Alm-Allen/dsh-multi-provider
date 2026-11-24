@@ -90,7 +90,6 @@ describe('host routes', () => {
     let storedLineProxies: Record<string, unknown> = {}
     const preferences: SubscriptionPreferenceStore = {
       status: () => ({
-        quickQuotaVisible: false,
         fastMode: false,
         outputVerbosity: null,
         reasoningSummary: null,
@@ -114,7 +113,6 @@ describe('host routes', () => {
           }
         }
         return {
-          quickQuotaVisible: patch.quickQuotaVisible ?? false,
           fastMode: patch.fastMode ?? false,
           outputVerbosity: patch.outputVerbosity ?? null,
           reasoningSummary: patch.reasoningSummary !== undefined ? patch.reasoningSummary : null,
@@ -153,7 +151,6 @@ describe('host routes', () => {
     expect(statusText).not.toContain('refresh-secret')
     expect(statusText).not.toContain('account-secret-1234')
     expect(statusText).toContain('"usedPercent":25')
-    expect(statusText).toContain('"quickQuotaVisible":false')
     expect(statusText).not.toContain('"allProviders"')
 
     const updatedPreferences = await fetch(`${origin}${ROUTE_PREFIX}/preferences/update`, {
@@ -336,7 +333,6 @@ function adoptableDocument(): Record<string, unknown> {
 
 const minimalPreferences: SubscriptionPreferenceStore = {
   status: () => ({
-    quickQuotaVisible: false,
     fastMode: false,
     outputVerbosity: null,
     reasoningSummary: null,

@@ -65,7 +65,6 @@ async function mount(): Promise<string> {
   const usage = new UsageService(oauth, { fetchFn: async () => Response.json({ plan_type: 'plus' }) })
   const preferences = {
     status: () => ({
-      quickQuotaVisible: false,
       fastMode: false,
       outputVerbosity: null,
       reasoningSummary: null,

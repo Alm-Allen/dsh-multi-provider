@@ -8,7 +8,6 @@
  * known". `selectBadgeFacts` is pinned on all four of its outcomes.
  */
 import { describe, expect, it } from 'vitest'
-import { selectBadgeFacts } from '../src/client/workbuddy/WorkBuddyComposerQuota.tsx'
 import { formatCapacity, parsePositiveCapacity } from '../src/client/common/format.ts'
 import { creditMultiplierHint, maskUin } from '../src/client/workbuddy/WorkBuddySection.tsx'
 import { en, zh } from '../src/client/workbuddy/locales.ts'
@@ -147,115 +146,6 @@ describe('WorkBuddy settings card helpers', () => {
     // Automatic selection is always valid: the adapter resolves it per model.
     expect(unsupportedReasoningEffort(null, models)).toBeNull()
     expect(unsupportedReasoningEffort(undefined, models)).toBeNull()
-  })
-})
-
-describe('WorkBuddy composer badge', () => {
-  it('prefers the billing-cycle percentage without drawing a trailing meter', () => {
-    const facts = selectBadgeFacts(statusWith({
-      account,
-      packageName: 'Free',
-      totalCredits: 490,
-      remainingCredits: 483,
-      cycleUsedCredits: 6,
-      cycleCredits: 490,
-      cycleStartsAt: null,
-      cycleEndsAt: null,
-      meters: [
-        { id: 'cycle', label: 'Billing cycle', usedFraction: 0.012, remainingFraction: 0.988, used: '6', limit: '490', resetsAt: null, description: null },
-        { id: 'package', label: 'Free', usedFraction: 0.014, remainingFraction: 0.986, used: '7', limit: '490', resetsAt: null, description: null },
-      ],
-      fetchedAt: Date.now(),
-      sources: ['billing'],
-    }))
-    expect(facts?.text).toBe('99%')
-    expect(facts?.level).toBe('normal')
-    expect(facts?.tooltip).toContain('Billing cycle')
-    // The share stays in the text slot; WorkBuddy deliberately carries no
-    // percent, so the shared badge draws no trailing bar and matches its siblings.
-    expect(facts?.percent).toBeUndefined()
-  })
-
-  it('escalates the badge level as the allowance runs down', () => {
-    expect(selectBadgeFacts(meterStatus(0.15))?.level).toBe('warning')
-    expect(selectBadgeFacts(meterStatus(0.02))?.level).toBe('danger')
-  })
-
-  it('reports a reported zero as a measurement, not as an unknown', () => {
-    // A share of exactly 0 is the one case where "0%" and "no data" look alike
-    // in the badge's text slot; they are different statements and the text and
-    // tooltip have to keep them apart.
-    const facts = selectBadgeFacts(meterStatus(0))
-    expect(facts?.text).toBe('0%')
-    expect(facts?.level).toBe('danger')
-    expect(facts?.percent).toBeUndefined()
-    expect(facts?.tooltip).toContain('0% left')
-    expect(facts?.tooltip).not.toContain('unavailable')
-  })
-
-  it('carries no bar for a reading that states no share', () => {
-    const facts = selectBadgeFacts(meterStatus(null, { remainingCredits: 483 }))
-    expect(facts?.text).toBe('483')
-    // A bar filled from a guess is worse than no bar at all.
-    expect(facts?.percent).toBeUndefined()
-  })
-
-  it('reports an unavailable badge rather than a fabricated zero', () => {
-    for (const facts of [selectBadgeFacts(null), selectBadgeFacts(statusWith(null))]) {
-      expect(facts?.text).toBe('—')
-      expect(facts?.percent).toBeUndefined()
-      expect(facts?.tooltip).toContain('unavailable')
-    }
-    // A snapshot whose every number is null is the same statement: nothing was
-    // read, which is not "nothing is left".
-    const empty = selectBadgeFacts(statusWith({
-      account, packageName: null, totalCredits: null, remainingCredits: null,
-      cycleUsedCredits: null, cycleCredits: null, cycleStartsAt: null, cycleEndsAt: null,
-      meters: [], fetchedAt: Date.now(), sources: [],
-    }))
-    expect(empty?.text).toBe('—')
-  })
-
-  it('stops presenting a healthy number while the whole pool is paused', () => {
-    // Per-account quota keeps its last snapshot through a pause, so the badge
-    // would otherwise show "99%" beside a conversation that cannot be served.
-    const paused = { ...meterStatus(0.99), pool: { paused: true, pauseReason: 'upstream restricted every account' } }
-    const facts = selectBadgeFacts(paused)
-    expect(facts?.text).toBe('—')
-    expect(facts?.level).toBe('danger')
-    expect(facts?.tooltip).toContain('paused')
-    expect(facts?.tooltip).toContain('upstream restricted every account')
-  })
-
-  it('reports the pause even when no quota snapshot was ever read', () => {
-    // The pause is a fact about the POOL, not about the last quota reading. A
-    // pool that stopped before any snapshot existed answers `quota: null` (or
-    // omits it), and an "unavailable" badge there would read as "we have not
-    // looked yet" — the opposite of "nothing will be served".
-    const withNullQuota = { ...statusWith(null), pool: { paused: true, pauseReason: 'manual pause' } }
-    const nullFacts = selectBadgeFacts(withNullQuota)
-    expect(nullFacts?.text).toBe('—')
-    expect(nullFacts?.level).toBe('danger')
-    expect(nullFacts?.tooltip).toContain('paused')
-    expect(nullFacts?.tooltip).toContain('manual pause')
-    // A host that predates the quota field omits it entirely; same statement.
-    const omitted = { ...statusWith(null) } as Partial<WorkBuddyWebStatus>
-    delete omitted.quota
-    ;(omitted as { pool?: unknown }).pool = { paused: true }
-    expect(selectBadgeFacts(omitted as WorkBuddyWebStatus)?.level).toBe('danger')
-  })
-
-  it('keeps the ordinary unknown neutral, so a pause is not mistaken for it', () => {
-    // Both render "—"; only the level and the tooltip tell them apart, and a
-    // card that merged them would either cry wolf on every cold start or go
-    // quiet on a pool that serves nothing.
-    const unknown = selectBadgeFacts(statusWith(null))
-    expect(unknown?.level).toBe('normal')
-    expect(unknown?.tooltip).toContain('unavailable')
-    expect(unknown?.tooltip).not.toContain('paused')
-    const paused = selectBadgeFacts({ ...statusWith(null), pool: { paused: true } })
-    expect(paused?.level).not.toBe(unknown?.level)
-    expect(paused?.tooltip).not.toBe(unknown?.tooltip)
   })
 })
 

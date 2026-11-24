@@ -6,7 +6,7 @@
  *
  * 本文件没有新建任何 UI 组件：进入入口（hub 卡片）在 hub/providers.tsx，账号池与它的
  * 配额条在 AccountPoolSection，模型勾选在 ModelChecklist，上下文窗口在
- * ContextWindowEditor，输入框胶囊在 QoderComposerQuota.tsx。
+ * ContextWindowEditor。
  *
  * 两条它自己负责的渲染规则：
  *

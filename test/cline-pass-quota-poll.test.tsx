@@ -17,7 +17,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { ClinePassSection } from '../src/client/cline-pass/ClinePassSection.tsx'
-import { ClinePassComposerQuota } from '../src/client/cline-pass/ClinePassComposerQuota.tsx'
 import { ClinePassApi, quotaRefreshingOf } from '../src/client/cline-pass/api.ts'
 import type { ClinePassWebStatus } from '../src/shared/cline-pass-contracts.ts'
 
@@ -231,38 +230,6 @@ describe('the Cline Pass card', () => {
     root = null
     await tick(120_000)
     expect(statusReads()).toHaveLength(1)
-  })
-})
-
-describe('the Cline Pass composer badge', () => {
-  /** The badge only renders for the provider the conversation is on. */
-  function directory(): unknown {
-    const state = { current: { provider: 'cline-pass', model: 'cline-pass/glm-5.3' }, models: [] }
-    return { subscribe: () => () => undefined, getSnapshot: () => state }
-  }
-
-  it('reads cheaply on mount and asks for the forced read on a click', async () => {
-    setVisibility('visible')
-    root = createRoot(container as HTMLDivElement)
-    await act(async () => {
-      root!.render(<ClinePassComposerQuota directory={directory() as never} loadModelDirectory={() => undefined} />)
-    })
-
-    const badge = (container as HTMLDivElement).querySelector('.dsha-composer-quota')
-    expect(badge).not.toBeNull()
-    expect(calls).toHaveLength(1)
-    expect(calls[0]).toMatchObject({ method: 'GET' })
-    expect(calls[0]?.url.endsWith('/status')).toBe(true)
-    expect((container as HTMLDivElement).querySelector('.dsha-composer-quota-val')?.textContent).toBe('58%')
-
-    await act(async () => {
-      badge?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-    })
-    // The click is the same POST the card's own button drives — the argument the
-    // line dropped before, which made the badge a second cheap GET.
-    expect(calls).toHaveLength(2)
-    expect(calls[1]).toMatchObject({ method: 'POST' })
-    expect(calls[1]?.url.endsWith('/usage')).toBe(true)
   })
 })
 

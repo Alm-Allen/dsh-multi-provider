@@ -878,13 +878,6 @@ export function CodexSubscriptionSection({ t }: Props): React.JSX.Element {
             <small>{t('fastModeHint')}</small>
           </span>
         </label>
-        <label className="dsh-codex-check">
-          <input type="checkbox" checked={preferences?.quickQuotaVisible === true} disabled={busy !== null} onChange={(event) => updatePreferences({ quickQuotaVisible: event.currentTarget.checked })} />
-          <span>
-            <strong>{t('quickQuota')}</strong>
-            <small>{t('quickQuotaHint')}</small>
-          </span>
-        </label>
       </Section>
 
       <Section title={t('quota')} aside={<Button disabled={!status?.authenticated || busy !== null} onClick={refreshQuota}>{busy === 'quota' ? t('refreshing') : t('refreshQuota')}</Button>}>

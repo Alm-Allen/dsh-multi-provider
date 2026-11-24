@@ -19,7 +19,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ClaudeWebStatus } from '../src/shared/claude-contracts.ts'
 import { ClaudeSection } from '../src/client/claude/ClaudeSection.tsx'
 import { formatCapacity, parsePositiveCapacity } from '../src/client/common/format.ts'
-import { ClaudeComposerQuota, selectBadgeFacts } from '../src/client/claude/ClaudeComposerQuota.tsx'
 import { dictionaries, en, NS_CLAUDE, zh } from '../src/client/claude/locales.ts'
 import { accountPoolZh } from '../src/client/common/account-pool-labels.ts'
 
@@ -275,100 +274,6 @@ describe('claude model and context settings', () => {
 })
 
 /** Mount the composer badge over a directory store pinned to one provider. */
-async function mountBadge(
-  provider: string,
-  payload: ClaudeWebStatus,
-): Promise<{ node: HTMLDivElement; fetchMock: ReturnType<typeof vi.fn> }> {
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true
-  realFetch ??= globalThis.fetch
-  const fetchMock = vi.fn(async () => Response.json({ ok: true, value: payload }))
-  globalThis.fetch = fetchMock as typeof fetch
-  const state = { current: { provider, model: 'x' }, models: [] }
-  const store = {
-    subscribe: () => () => undefined,
-    getSnapshot: () => state,
-  }
-  container = document.createElement('div')
-  document.body.appendChild(container)
-  root = createRoot(container)
-  await act(async () => root!.render(createElement(ClaudeComposerQuota, {
-    directory: store,
-    loadModelDirectory: () => undefined,
-    // The badge's label now comes from the line's dictionary rather than a
-    // hardcoded word, so the props contract includes the translate seat.
-    t: (key: string) => key,
-  } as never)))
-  return { node: container, fetchMock }
-}
-
-describe('claude composer badge', () => {
-  it('picks the TIGHTEST window, which is the weekly one here', () => {
-    const facts = selectBadgeFacts(status())
-    // The 5-hour window has 80% left and the weekly one 29%; the weekly is tighter.
-    expect(facts?.text).toBe('29%')
-    expect(facts?.tooltip).toContain('Weekly (7 days)')
-    expect(facts?.level).toBe('normal')
-
-    const tight = selectBadgeFacts(status({
-      quota: {
-        ...status().quota!,
-        windows: [{ ...status().quota!.windows[0]!, usedPercent: 96, remainingPercent: 4 }],
-      },
-    }))
-    expect(tight?.level).toBe('danger')
-
-    const warning = selectBadgeFacts(status({
-      quota: {
-        ...status().quota!,
-        windows: [{ ...status().quota!.windows[0]!, usedPercent: 85, remainingPercent: 15 }],
-      },
-    }))
-    expect(warning?.level).toBe('warning')
-  })
-
-  it('reads 0% used as the normal empty state, not as an error', () => {
-    const facts = selectBadgeFacts(status({
-      quota: {
-        ...status().quota!,
-        windows: [
-          { ...status().quota!.windows[0]!, usedPercent: 0, remainingPercent: 100, usedFraction: 0 },
-          { ...status().quota!.windows[1]!, usedPercent: 0, remainingPercent: 100, usedFraction: 0 },
-        ],
-      },
-    }))
-    expect(facts?.text).toBe('100%')
-    expect(facts?.level).toBe('normal')
-  })
-
-  it('is active only for the claude-subscription provider and forces a refresh on click', async () => {
-    const active = await mountBadge('claude-subscription', status())
-    const span = active.node.querySelector('.dsha-composer-quota')
-    expect(span).not.toBeNull()
-    // The weekly window (29% left) is tighter than the 5-hour one (80% left).
-    expect(active.node.textContent).toContain('29%')
-    expect(span?.getAttribute('aria-label')).toContain('Weekly (7 days)')
-    await act(async () => span?.dispatchEvent(new MouseEvent('click', { bubbles: true })))
-    const refresh = active.fetchMock.mock.calls.find((call) => String(call[0]).endsWith('/claude/api/quota'))
-    expect(refresh).toBeDefined()
-    expect(refresh?.[1]?.method).toBe('POST')
-
-    // Another provider's model is selected, so this line contributes nothing.
-    const other = await mountBadge('kimi-code', status())
-    expect(other.node.querySelector('.dsha-composer-quota')).toBeNull()
-    expect(other.fetchMock).not.toHaveBeenCalled()
-  })
-
-  it('reports unavailable rather than zero when a window states nothing', () => {
-    expect(selectBadgeFacts(null)?.text).toBe('—')
-    const unknown = selectBadgeFacts(status({
-      quota: {
-        ...status().quota!,
-        windows: [{ ...status().quota!.windows[0]!, usedPercent: null, remainingPercent: null, usedFraction: null }],
-      },
-    }))
-    expect(unknown?.text).toBe('—')
-  })
-})
 
 describe('claude card helpers and locales', () => {
   it('parses and formats a capacity a user would actually type', () => {

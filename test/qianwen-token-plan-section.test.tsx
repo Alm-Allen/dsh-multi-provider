@@ -4,7 +4,6 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { QianwenTokenPlanSection } from '../src/client/qianwen-token-plan/QianwenTokenPlanSection.tsx'
-import { selectQianwenBadgeFacts } from '../src/client/qianwen-token-plan/QianwenComposerQuota.tsx'
 import { qianwenCacheHitRatio } from '../src/client/qianwen-token-plan/useQianwenSection.ts'
 import { BrandTile } from '../src/client/hub/brand-icons.tsx'
 import { catalogModelOptions } from '../src/host/qianwen-token-plan/model-catalog.ts'
@@ -98,10 +97,9 @@ describe('Qwen Token Plan settings UI', () => {
     expect(JSON.parse(String(call?.[1]?.body))).toEqual({ enabledModelIds: [] })
     expect(container.querySelectorAll('.dsh-mcl-option[aria-checked="true"]')).toHaveLength(0)
   })
-  it('renders no local stats block for a zero cache denominator and no composer badge', async () => {
+  it('renders no local stats block for a zero cache denominator', async () => {
     current.cacheStats = { requests: 1, missedInputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWrite5mTokens: 0, cacheWrite1hTokens: 0, outputTokens: 0, reasoningTokens: 0, encryptedReplays: 0, missingEncryptedContent: 0 }
     expect(qianwenCacheHitRatio(current.cacheStats)).toBeNull()
-    expect(selectQianwenBadgeFacts(current)).toBeNull()
     await render()
     expect(container.querySelector('.dshqw-stats')).toBeNull()
     expect(container.querySelector('.dshqw-cache .dsha-grouphead button')).toBeNull()

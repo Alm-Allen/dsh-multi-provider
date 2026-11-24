@@ -10,7 +10,6 @@ import {
   parseCommandCodeCredentials,
 } from '../src/host/command-code/token-store.ts'
 import { formatCapacity, parsePositiveCapacity } from '../src/client/common/format.ts'
-import { selectBadgeFacts } from '../src/client/command-code/CommandCodeComposerQuota.tsx'
 import type { CommandCodeWebStatus } from '../src/shared/command-code-contracts.ts'
 
 function tmp(prefix: string): string {
@@ -117,65 +116,3 @@ describe('Command Code settings card helpers', () => {
   })
 })
 
-describe('Command Code composer badge', () => {
-  const ACCOUNT = {
-    userId: null, userName: null, email: null, organizationName: null,
-    keyName: null, planLabel: null, planId: null, authenticatedAt: null,
-  }
-
-  function status(overrides: Partial<CommandCodeWebStatus>): CommandCodeWebStatus {
-    return {
-      authenticated: true,
-      hasCredentials: true,
-      storagePath: 'x',
-      apiEnv: 'prod',
-      account: null,
-      quota: null,
-      lastFetchedAt: null,
-      models: [],
-      contextWindowOverrides: {},
-      defaultReasoningEffort: null,
-      serving: true,
-      conflict: null,
-      ...overrides,
-    }
-  }
-
-  it('reports an unavailable quota instead of a fabricated zero', () => {
-    expect(selectBadgeFacts(status({}))).toMatchObject({ text: '—', level: 'normal' })
-  })
-
-  it('prefers the shortest usage window and grades the level', () => {
-    const facts = selectBadgeFacts(status({ quota: {
-      account: ACCOUNT,
-      creditBalance: '10',
-      unlimited: false,
-      planId: null,
-      planName: null,
-      planMonthlyCredits: null,
-      subscriptionStatus: null,
-      periodEndsAt: null,
-      meters: [],
-      windows: [
-        { id: 'weekly', label: 'Weekly', usedPercent: 60, windowDurationMins: 10_080, resetsAt: null },
-        { id: 'five-hour', label: '5 hours', usedPercent: 96, windowDurationMins: 300, resetsAt: null },
-      ],
-      fetchedAt: Date.now(),
-      sources: [],
-    } }))
-    expect(facts).toMatchObject({ text: '4%', level: 'danger' })
-  })
-
-  it('falls back to a bounded meter, then to the balance, then to unlimited', () => {
-    const base = {
-      account: ACCOUNT, creditBalance: null, unlimited: false,
-      planId: null, planName: null, planMonthlyCredits: null, subscriptionStatus: null, periodEndsAt: null,
-      windows: [], meters: [], fetchedAt: Date.now(), sources: [],
-    }
-    expect(selectBadgeFacts(status({ quota: { ...base, meters: [
-      { id: 'm', label: 'Plan', usedFraction: 0.3, remainingFraction: 0.7, used: null, limit: null, resetsAt: null, description: null },
-    ] } }))).toMatchObject({ text: '70%', level: 'normal' })
-    expect(selectBadgeFacts(status({ quota: { ...base, creditBalance: '12.50' } }))).toMatchObject({ text: '12.50' })
-    expect(selectBadgeFacts(status({ quota: { ...base, unlimited: true } }))).toMatchObject({ text: '∞' })
-  })
-})

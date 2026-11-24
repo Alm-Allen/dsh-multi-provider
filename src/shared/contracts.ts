@@ -210,7 +210,6 @@ export type LineProxiesDto = Partial<Record<LineProxyProviderId, LineProxyConfig
 
 export interface SubscriptionPreferencesDto {
   enabled?: boolean
-  quickQuotaVisible: boolean
   fastMode: boolean
   outputVerbosity: CodexOutputVerbosity | null
   reasoningSummary: CodexReasoningSummary | null
@@ -241,7 +240,6 @@ export interface SubscriptionPreferencesDto {
 
 export interface SubscriptionPreferencesUpdateDto {
   enabled?: boolean
-  quickQuotaVisible?: boolean
   fastMode?: boolean
   outputVerbosity?: CodexOutputVerbosity | null
   reasoningSummary?: CodexReasoningSummary | null

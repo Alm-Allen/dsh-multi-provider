@@ -46,7 +46,6 @@ describe('client registration', () => {
       contextWindowOverrides: { ...(options.contextWindowOverrides ?? {}) },
     }
     const payload = (): Record<string, unknown> => ({
-      quickQuotaVisible: false,
       fastMode: false,
       outputVerbosity: null,
       reasoningSummary: null,
@@ -261,7 +260,7 @@ describe('client registration', () => {
     }
   })
 
-  it('contributes the tabbed subscription hub and the composer quotas', () => {
+  it('contributes the tabbed subscription hub and no composer quota slots', () => {
     const injectedSlots: string[] = []
     const registrations: Array<Record<string, unknown>> = []
     const localeNamespaces: string[] = []
@@ -289,59 +288,18 @@ describe('client registration', () => {
 
     apply(ctx as never)
 
-    // Claude API registers its dictionaries and its sheet, and nothing else: the
-    // line has no quota badge (a user decision), so no composer slot carries its id.
     expect(localeNamespaces).toContain('dsh-claude-api')
     expect(document.getElementById('dsh-claude-api-settings-style')).not.toBeNull()
-    expect(registrations.some((registration) => registration.id === 'claude-api-quota')).toBe(false)
-    expect(registrations.filter((registration) => registration.name === 'conversation.input.right'
-      && String(registration.id).startsWith('claude'))).toEqual([expect.objectContaining({ id: 'claude-quota' })])
 
-    expect(injectedSlots).toEqual([
-      'settings.section',
-      // ChatGPT 和既有线路各自保留一个胶囊槽位。
-      'conversation.input.right',
-      'conversation.input.right',
-      'conversation.input.right',
-      'conversation.input.right',
-      'conversation.input.right',
-      // 一条新线路加一个胶囊槽位：注入次数由线路数决定，这里跟着 HUB_PROVIDERS 走。
-      'conversation.input.right',
-      // Step Code 的胶囊同样只是又一个槽位，顺序接在 GLM 那条之后（order 43）。
-      'conversation.input.right',
-      // Cline Pass 的胶囊接在 Step Code 之后（order 44）。
-      'conversation.input.right',
-      // Qoder 的胶囊接在 Cline Pass 之后（order 45）。
-      'conversation.input.right',
-      // OpenDesign 的胶囊接在 Qoder 之后（order 46）。
-      'conversation.input.right',
-      // WorkBuddy 的胶囊只取新末尾（order 47）。
-      'conversation.input.right',
-      // Qwen Token Plan：order 49。
-      'conversation.input.right',
-      // RelayOne：order 50。
-      'conversation.input.right',
-    ])
+    // The composer quota capsules were removed, so the input row registers nothing
+    // and the tabbed hub is the plugin's only injected slot.
+    expect(injectedSlots).toEqual(['settings.section'])
     // Every provider, MiniMax Code included, lives behind one tabbed settings
     // page, so the hub is the one subscription settings.section entry.
     expect(registrations.filter((registration) => registration.name === 'settings.section')).toEqual([
       expect.objectContaining({ name: 'settings.section', id: 'subscription-hub', order: 45 }),
     ])
-    expect(registrations.filter((registration) => registration.name === 'conversation.input.right')).toEqual([
-      expect.objectContaining({ name: 'conversation.input.right', id: 'codex-subscription-quota', order: 35 }),
-      expect.objectContaining({ name: 'conversation.input.right', id: 'command-code-quota', order: 37 }),
-      expect.objectContaining({ name: 'conversation.input.right', id: 'kimi-code-quota', order: 38 }),
-      expect.objectContaining({ name: 'conversation.input.right', id: 'minimax-code-quota', order: 40 }),
-      expect.objectContaining({ name: 'conversation.input.right', id: 'claude-quota', order: 41 }),
-      expect.objectContaining({ name: 'conversation.input.right', id: 'glm-coding-plan-quota', order: 42 }),
-      expect.objectContaining({ name: 'conversation.input.right', id: 'step-code-quota', order: 43 }),
-      expect.objectContaining({ name: 'conversation.input.right', id: 'cline-pass-quota', order: 44 }),
-      expect.objectContaining({ name: 'conversation.input.right', id: 'qoder-quota', order: 45 }),
-      expect.objectContaining({ name: 'conversation.input.right', id: 'opendesign-quota', order: 46 }),
-      expect.objectContaining({ name: 'conversation.input.right', id: 'workbuddy-quota', order: 47 }),
-      expect.objectContaining({ name: 'conversation.input.right', id: 'qianwen-token-plan-quota', order: 49 }),
-      expect.objectContaining({ name: 'conversation.input.right', id: 'relayone-quota', order: 50 }),
-    ])
+    expect(registrations.filter((registration) => registration.name === 'conversation.input.right')).toEqual([])
     expect(document.querySelector('style[data-plugin="@alm-allen/dsh-multi-provider"]')).not.toBeNull()
     for (const dispose of disposers.reverse()) dispose()
   })
@@ -490,7 +448,6 @@ describe('client registration', () => {
         login: { active: false, loginId: null, expiresAt: null },
         quota: { state: 'signed-out', buckets: [], credits: null, individualLimit: null, spendControlReached: null, resetCredits: null, fetchedAt: null, stale: false },
         preferences: {
-          quickQuotaVisible: false,
           fastMode: false,
           outputVerbosity: null,
           reasoningSummary: null,

@@ -22,7 +22,6 @@ import {
   type GlmStatusDto,
 } from '../src/shared/glm-coding-plan-contracts.ts'
 import { GlmCodingPlanSection } from '../src/client/glm-coding-plan/GlmCodingPlanSection.tsx'
-import { GlmCodingPlanComposerQuota, selectBadgeFacts } from '../src/client/glm-coding-plan/GlmCodingPlanComposerQuota.tsx'
 import { formatDate } from '../src/client/common/format.ts'
 import { adoptReasonText, zh } from '../src/client/glm-coding-plan/locales.ts'
 import { GLM_CODING_PLAN_PROVIDER_NAME } from '../src/shared/glm-coding-plan-contracts.ts'
@@ -629,98 +628,5 @@ describe('hub 卡片（进入入口）', () => {
     await act(async () => toggle.click())
     expect(calls.some((call) => call.url === `${PREFIX}/settings` && JSON.stringify(call.body) === '{"enabled":false}'))
       .toBe(true)
-  })
-})
-describe('输入框胶囊', () => {
-  it('取已用比例最高的那个窗口，而不是最小剩余或平均', () => {
-    const facts = selectBadgeFacts(status({
-      quota: {
-        planName: 'GLM Coding Plan Pro',
-        planLevel: 'pro',
-        windows: [
-          { key: 'five-hour', usedPercent: 20, resetsAt: Date.now() + DAY },
-          { key: 'weekly', usedPercent: 55, resetsAt: Date.now() + 7 * DAY },
-          { key: 'monthly', usedPercent: 92, resetsAt: Date.now() + 30 * DAY },
-        ],
-        renewsAt: null,
-        fetchedAt: Date.now(),
-        sources: [],
-      },
-    }))
-    expect(facts?.text).toBe('8%')
-    // 共享分级：<=5% danger、<=20% warning；8% 落在 warning 而不是 danger。
-    expect(facts?.level).toBe('warning')
-    expect(facts?.tooltip).toContain(zh.title)
-  })
-
-  it('已用比例相等时取更短的那个窗口（重置更早的才是当下瓶颈）', () => {
-    const facts = selectBadgeFacts(status({
-      quota: {
-        planName: null,
-        planLevel: null,
-        windows: [
-          { key: 'monthly', usedPercent: 60, resetsAt: null },
-          { key: 'weekly', usedPercent: 60, resetsAt: null },
-          { key: 'five-hour', usedPercent: 60, resetsAt: null },
-        ],
-        renewsAt: null,
-        fetchedAt: Date.now(),
-        sources: [],
-      },
-    }))
-    const fiveHours = new Intl.NumberFormat(undefined, { style: 'unit', unit: 'hour', unitDisplay: 'long' }).format(5)
-    expect(facts?.text).toBe('40%')
-    expect(facts?.tooltip).toContain(fiveHours)
-  })
-
-  it('没有快照或没有可测窗口时不出声（返回 null 表示不渲染）', () => {
-    expect(selectBadgeFacts(null)).toBeNull()
-    expect(selectBadgeFacts(status({ quota: null }))).toBeNull()
-    expect(selectBadgeFacts(status({
-      quota: {
-        planName: null,
-        planLevel: null,
-        windows: [{ key: 'five-hour', usedPercent: null, resetsAt: null }],
-        renewsAt: null,
-        fetchedAt: Date.now(),
-        sources: [],
-      },
-    }))).toBeNull()
-  })
-
-  it('挂在对话页上时显示的就是那个最紧窗口的剩余', async () => {
-    const payload = status({
-      quota: {
-        planName: 'GLM Coding Plan Pro',
-        planLevel: 'pro',
-        windows: [
-          { key: 'five-hour', usedPercent: 10, resetsAt: Date.now() + DAY },
-          { key: 'monthly', usedPercent: 93, resetsAt: Date.now() + 30 * DAY },
-        ],
-        renewsAt: null,
-        fetchedAt: Date.now(),
-        sources: [],
-      },
-    })
-    await mountSection(payload)
-    container?.remove()
-    container = document.createElement('div')
-    document.body.appendChild(container)
-    root = createRoot(container)
-    // 快照必须是**同一个引用**：getSnapshot 每次新建对象会让 useSyncExternalStore
-    // 无限重渲染（这正是 shared badge 依赖 store 契约的原因）。
-    const snapshot = { current: { provider: GLM_CODING_PLAN_PROVIDER_ID, model: 'GLM-5.3' }, models: [] }
-    const directory = {
-      subscribe: () => () => undefined,
-      getSnapshot: () => snapshot,
-    }
-    await act(async () => root!.render(createElement(GlmCodingPlanComposerQuota, {
-      directory,
-      loadModelDirectory: () => undefined,
-      t: ((key: keyof typeof zh) => zh[key]) as never,
-    } as never)))
-    expect(container.querySelector('.dsha-composer-quota-val')?.textContent).toBe('7%')
-    expect(container.querySelector('.dsha-composer-quota-label')?.textContent).toBe(zh.composerLabel)
-    expect(container.querySelector('.dsha-composer-quota')?.getAttribute('data-level')).toBe('warning')
   })
 })
