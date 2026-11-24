@@ -45,7 +45,7 @@
 │   │   ├── hub/                  # 订阅服务总览页与线路卡片注册表
 │   │   ├── common/               # 共享号池卡片、模型勾选表、语言镜像与样式
 │   │   ├── locales-ru/           # 俄语语言包
-│   │   └── <line>/               # 各线路独立设置页、API 封装与输入框额度胶囊
+│   │   └── <line>/               # 各线路独立设置页与 API 封装
 │   └── shared/                   # Host 与 Client 共享的无副作用纯类型与 DTO 契约
 ├── test/                         # Vitest 单元与集成测试套件（严禁依赖外网或真实凭据）
 └── docs/                         # 参考手册
@@ -123,7 +123,6 @@
 客户端入口 `src/client/index.tsx` 挂载以下界面能力：
 
 - **设置里的「订阅服务」分区（`settings.section`）**：`ProviderHubSection` 以总览页为首页，一卡一条线路，展示启用开关、账号数与额度；点开卡片进入该线路的设置卡（`src/client/hub/providers.tsx` 是唯一的线路注册表，加线路只改这张表）。
-- **输入框额度胶囊（`conversation.input.right`）**：13 条线路各注册一个胶囊，按当前会话选中的模型自动展示该线路的剩余额度、余额或真实缓存指标；没有公开数据时保持隐藏，不伪造百分比（Ollama 与 Claude API 没有额度面，因此没有胶囊）。
 - **共享号池 UI（`src/client/common/AccountPoolSection.tsx`）**：轮转策略、主账号、别名、冷却清理与存储后端切换在各线路卡片里复用同一份实现。
 - **全栈三语国际化（`zh` / `en` / `ru`）**：
   - 客户端共 15 个强类型 `LocaleNamespaceMap` 命名空间（一个主命名空间加 14 条线路的命名空间）；

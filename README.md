@@ -64,7 +64,6 @@
 - **统一号池内核**：支持账号池的线路共享同一套实现，提供 **顺序耗尽（`sequential`）/ 轮流使用（`round-robin`）/ 固定当前（`sticky`）** 三种策略；账号级 429 按重置窗口冷却换号，全局瞬时过载原地指数退避，避免把号池抽干；401 把账号标记为失效。
 - **本机登录态零侵入收编**：支持只读导入本机已登录的 Codex CLI、Claude Code、ZCode、StepCode、Qoder CLI、CodeBuddy 桌面端凭据，以及复用 MiniMax Code 桌面端登录态。导入前只做 `stat` 存在性检查，绝不修改或删除第三方客户端文件，也不跨进程抢刷单次轮换令牌。
 - **桌面与无头服务器双存储模式**：默认使用系统加密密钥环（`keyring`：Windows DPAPI / macOS Keychain / Linux Secret Service）；没有桌面环境的 Linux 服务器可切换到 DSH 标准凭据库（`credentials`：`$DSH_HOME/.credentials.yaml`，POSIX 下强制 `0600`）。
-- **输入框额度胶囊**：13 条线路在对话输入框右侧展示当前线路最紧迫窗口的剩余额度与重置倒计时；`claude-api` 与 `ollama` 不做额度展示。
 
 ### 2. 每条线路各自的网络代理与网页抓取
 
@@ -165,7 +164,7 @@ npx @deepseek-ai/dsh plugin --profile web add "link:C:\absolute\path\to\dsh-mult
 3. **无头 Linux 服务器首次使用提示**：若主机未运行桌面钥匙环守护进程，先在 **ChatGPT → 账号存储位置** 把存储切换为 **DSH 凭据库（`credentials`）**；
 4. 点击 **登录**（浏览器 OAuth / 设备码 / API Key）或 **导入本机登录** 完成账号入池；
 5. 按需调整 **可用模型勾选**、**默认思考深度**、**上下文窗口覆盖** 与 **网络代理**，点击 **测试连接** 验证；
-6. 回到对话页，即可在模型选择器中选用已启用线路的模型；多数线路会在输入框右侧显示当前窗口的剩余额度胶囊。
+6. 回到对话页，即可在模型选择器中选用已启用线路的模型。
 
 ---
 

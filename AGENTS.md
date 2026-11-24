@@ -1,6 +1,6 @@
 # dsh-multi-provider
 
-DeepSeek Harness 的多订阅接入插件。**一条插件行挂 15 条相互隔离的供应线路**：每条线路自带模型适配器、凭据存储与号池（按线路能力）、模型目录、宿主 HTTP 路由、Web 设置卡与输入框额度胶囊。单条线路的登录异常、额度耗尽或上游故障不波及其余线路。
+DeepSeek Harness 的多订阅接入插件。**一条插件行挂 15 条相互隔离的供应线路**：每条线路自带模型适配器、凭据存储与号池（按线路能力）、模型目录、宿主 HTTP 路由与 Web 设置卡。单条线路的登录异常、额度耗尽或上游故障不波及其余线路。
 
 由 `@eddyskywalker/dsh-chatgpt-subscription` 裁剪而来：只保留第三方订阅反向代理本身，删掉了进展更新、Agent 预设、媒体生成工具与全部运行时行为干预层。**拉上游新代码时只拿协议适配、模型目录与额度相关的改动**，判据见末节。
 
@@ -45,7 +45,7 @@ DeepSeek Harness 的多订阅接入插件。**一条插件行挂 15 条相互隔
 | 部署参数、凭据落在哪、安全边界 | `docs/configuration.md` |
 | 设置中心导航与线路卡片 | `docs/settings-hub-redesign.md`、`src/client/hub/` |
 | 共享内核的既有约束 | `docs/architecture.md` |
-| 额度胶囊与用量查询 | `docs/per-account-quota.md` |
+| 账号卡片的额度与用量查询 | `docs/per-account-quota.md` |
 | 统一代理与网页抓取策略 | `docs/provider-runtime-controls.md` |
 | 协议测试覆盖到了哪一步 | `docs/provider-protocol-test-matrix.md` |
 | 发版、改版本号、清产物 | `.dsh/skills/release-plugin/SKILL.md` |
