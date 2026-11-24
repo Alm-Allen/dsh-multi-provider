@@ -1,0 +1,230 @@
+# DSH Multi-Subscription Hub (`@alm-allen/dsh-multi-provider`)
+
+面向 **DeepSeek Harness（DSH）** 的多订阅接入插件包。
+
+插件最初为接入 ChatGPT Plus / Pro / Business 订阅的 Codex 模型而建，现在是一个统一的多订阅服务中枢：在单一插件包内提供 **15 条相互隔离的模型供应线路**、跨平台加密多账号池、逐线路网络代理与额度展示。
+
+- **跨平台**：Windows、macOS、Linux（含无桌面密钥环的远程服务器部署模式）
+- **宿主面向**：为 `@deepseek-ai/dsh` `0.2.2-rc.3` 一代构建与验证
+- **全栈多语言**：Web 设置中心与宿主侧提示、报错完整支持 **简体中文（`zh`）/ English（`en`）/ Русский（`ru`）**
+
+本包只做供应商接入：注册模型供应线路、凭据存储、模型目录、设置卡与额度展示。它不向 Agent 注册工具（Cline Pass 可选开启的 `cline_pass_*` 管理工具除外）、不改写提示词、不接管上下文压缩与缓存策略。
+
+---
+
+## 目录
+
+- [供应线路总览](#供应线路总览)
+- [核心特性](#核心特性)
+- [环境要求](#环境要求)
+- [安装与升级](#安装与升级)
+- [快速上手](#快速上手)
+- [常用配置速查](#常用配置速查)
+- [安全与隐私边界](#安全与隐私边界)
+- [开发与测试验证](#开发与测试验证)
+- [进阶文档索引](#进阶文档索引)
+
+---
+
+## 供应线路总览
+
+插件同时注册 **15 条相互隔离的供应线路**。每条线路拥有独立的 Provider ID、凭据存储、模型目录与上下文窗口覆盖；支持账号池的线路另有独立轮换策略。任意一条线路限流或故障均不影响其它线路。
+
+| Provider ID | 订阅 / 服务 | 传输协议 | 登录与凭据方式 | 模型目录来源 |
+| --- | --- | --- | --- | --- |
+| `codex-chatgpt` | ChatGPT（Plus / Pro / Business 等） | OpenAI Responses / Responses Lite | 浏览器 OAuth（`localhost:1455`）/ 设备码 / 只读导入 Codex CLI | 实时 `/backend-api/codex/models` + 随包兜底 |
+| `command-code` | Command Code | Anthropic Messages（`claude-*`）/ OpenAI Chat Completions（其余） | 浏览器 loopback OAuth（`127.0.0.1:5959` 起顺延）/ 粘贴 Studio API Key | 实时 `/provider/v1/models` + 随包能力表 |
+| `kimi-code` | Kimi Code 编程订阅 | OpenAI Chat Completions（可选 Anthropic Messages） | RFC 8628 设备码授权（国区 / 国际区）/ 套餐 API Key | 实时 `/v1/models` + 随包兜底 |
+| `minimax-code` | MiniMax Code 编程订阅 | Anthropic Messages | 复用 / 导入本机桌面端 `auth.json`，或 RFC 8628 设备码 | 随包硬编码目录（上游未开放订阅侧 `/v1/models`） |
+| `glm-coding-plan` | GLM Coding Plan（国区 BigModel / 国际区 Z.ai） | Anthropic Messages（套餐专用端点） | ZCode 浏览器轮询 OAuth / 手工粘贴 / 只读导入 ZCode | 随包目录（转录自官方 `zcode-builtin.json`） |
+| `claude-subscription` | Claude Pro / Max | Anthropic Messages | PKCE 手动粘贴 `<code#state>` / loopback 回调 / 只读收编 Claude Code | 实时 `/v1/models` + 随包模型能力表 |
+| `claude-api` | Claude API（Anthropic Messages） | Anthropic Messages（官方 Claude Code 客户端请求形态） | 单个 API Key（主机加密存储，无账号池） | 当前 Key 的 `/v1/models` + 随包能力表 + 凭据隔离快照 |
+| `ollama` | Ollama Cloud | Ollama Native `/api/chat` + OpenAI `/v1/chat/completions` | 粘贴 Ollama Cloud API Key | 实时 `/api/tags` + `/api/show` 按模型元数据探测 |
+| `step-code` | StepFun Step Plan 订阅 / 开放平台 | OpenAI Chat Completions | 云端轮询浏览器授权 / Platform API Key / 只读导入 `stepcode` | 纯实时运行时发现（随包目录为空） |
+| `cline-pass` | Cline Pass | OpenAI Chat Completions | WorkOS 设备码 OAuth（自动续期）/ API Key 兼容回退 | 随包兜底 + 官方推荐与上游网关目录补全 |
+| `qoder` | Qoder 订阅（全球区 / 中国站） | Qoder 自有（COSY 签名 + 信封 SSE） | 浏览器设备流（全球区）/ 粘贴 PAT / 只读导入 `qodercli` | 实时 COSY 签名发现 + 随包能力兜底表 |
+| `opendesign` | OpenDesign（Go / Plus / Pro / Max） | OpenAI Chat Completions | AMR 浏览器设备授权（控制 Key + 运行时 Key）/ 粘贴 API Key | 随包模型表 + AMR 控制面与实时 `/v1/models` |
+| `workbuddy-subscription` | WorkBuddy（CodeBuddy 国区 / 国际区） | OpenAI `/v2/chat/completions`；国区 Claude 走 `/v1/messages` | 浏览器轮询授权 / 只读采纳 CodeBuddy 桌面登录态 | 实时 `/v3/config` + 本地快照与随包兜底 |
+| `qianwen-token-plan` | Qwen Token Plan（千问） | OpenAI Chat Completions | 单个套餐专属 API Key（主机加密存储，无账号池） | 官方个人版 / 团队版静态能力表 |
+| `relayone` | RelayOne 中转站 | Responses / Chat Completions / Anthropic Messages 自动选择 | 单个 API Key（主机加密存储，无账号池） | 当前 Key 的 `/v1/models` + 公开分组与协议元数据 + 凭据隔离快照 |
+
+> **合规与风险提示**：
+> - `claude-subscription` 通过订阅 OAuth 凭据模拟官方 CLI 身份转发请求，与 Anthropic 现行服务条款存在冲突，未获官方授权，存在账号被限制或封禁的风险。
+> - `workbuddy-subscription`、`qoder` 等线路部分依赖非公开或逆向协议契约，上游可能随时收紧渠道校验或风控策略。
+> - `step-code` 的额度面板使用非公开开发者中心接口，与对话请求完全隔离，失败不影响对话。
+> - 各线路的鉴权细节、验证置信度分档与宿主 HTTP 路由表见 **[供应线路完整指南（docs/providers.md）](docs/providers.md)**。
+
+---
+
+## 核心特性
+
+### 1. 统一订阅中心与多账号池调度
+
+- **聚合总览页**：在 **设置 → 订阅服务** 提供单页总览，每条线路一张卡片，集中显示启停状态、账号数与已勾选模型数；点开卡片进入该线路的详情页，那里是号池卡片、模型勾选、逐模型上下文窗口覆盖、网络代理与额度。
+- **统一号池内核**：支持账号池的线路共享同一套实现，提供 **顺序耗尽（`sequential`）/ 轮流使用（`round-robin`）/ 固定当前（`sticky`）** 三种策略；账号级 429 按重置窗口冷却换号，全局瞬时过载原地指数退避，避免把号池抽干；401 把账号标记为失效。
+- **本机登录态零侵入收编**：支持只读导入本机已登录的 Codex CLI、Claude Code、ZCode、StepCode、Qoder CLI、CodeBuddy 桌面端凭据，以及复用 MiniMax Code 桌面端登录态。导入前只做 `stat` 存在性检查，绝不修改或删除第三方客户端文件，也不跨进程抢刷单次轮换令牌。
+- **桌面与无头服务器双存储模式**：默认使用系统加密密钥环（`keyring`：Windows DPAPI / macOS Keychain / Linux Secret Service）；没有桌面环境的 Linux 服务器可切换到 DSH 标准凭据库（`credentials`：`$DSH_HOME/.credentials.yaml`，POSIX 下强制 `0600`）。
+- **输入框额度胶囊**：13 条线路在对话输入框右侧展示当前线路最紧迫窗口的剩余额度与重置倒计时；`claude-api` 与 `ollama` 不做额度展示。
+
+### 2. 每条线路各自的网络代理与网页抓取
+
+- **每条线路各配各的代理**：线路设置卡里的「网络代理」支持系统代理自动检测、自定义代理与直连，只影响该线路的对话、OAuth 登录与续期、额度查询和目录拉取。回环地址永远直连；「不使用代理的主机」是全局共用的一份列表，与 `NO_PROXY`（进程环境 / `$DSH_HOME/.env`）合并生效。
+- **Codex 搜索与 `fake-ip` 友好的 `web_fetch`**：可以把 DSH 搜索切换为 ChatGPT 订阅侧的 Codex 搜索；在 Clash / Mihomo 等开启 `fake-ip`（`198.18.0.0/15`）的代理环境下，`fetchProvider: auto` 会自动用插件抓取器接管 `web_fetch`，交由远端代理解析域名，解决内置抓取器因本地 DNS 固定而报 `WEB_BLOCKED_URL` 的问题。
+
+### 3. 上下文预算与流可靠性
+
+- **逐模型窗口覆盖**：按上游实时目录与官方注册表声明图片模态、思考档位梯子与上下文窗口，支持 `1M`、`512K`、`272000` 等覆盖写法。
+- **上下文溢出恢复**：统一识别各网关的 token 超限报错并转为 `CONTEXT_WINDOW_EXCEEDED`，交给 DSH 的自动压缩流程恢复。
+- **输出预留**：对「输入放得下、输入加输出预留放不下」的 HTTP 400 / 422 自动下调单次输出上限并重试一次。
+- **双阶段流空闲看门狗**：默认 120 秒静默判死，并在收到响应头时脉冲重置一次，把「慢首包预填充」与「流中途卡死」分开处理。Kimi Code 与 Claude 的首帧预算为 360 秒、Ollama 为 300 秒，首 chunk 之后回到 120 秒。
+- **图片预算**：按实际发送的 base64 体积计量，用文字占位替换最旧的图片，每条线路保留自己实测的字节上限。
+- **请求诊断**：`DSH_PROVIDER_DIAGNOSTICS` 打开后记录脱敏的请求往返诊断信息（不含令牌明文）。
+
+### 4. Qwen Token Plan：显式缓存与密文回放
+
+- 单个套餐专属 API Key，没有 OAuth、没有账号池；Key 只存于系统加密存储，状态 DTO 不回传。
+- **显式缓存**：自动断点加最多三个手动 `prompt_cache_breakpoint`，用户可选 5 分钟或 1 小时档，不与 `cache_control` 混用。
+- **密文回放**：Qwen4-Max 默认启用 CoT 摘要与 `encrypted_content` 同模型回放，跨模型不复用密文。
+- **推理与预算**：七档 `none/minimal/low/medium/high/xhigh/max` 原样透传，绝不自动降档，也不与 `thinking_budget` 同时发送；`max_completion_tokens` 限制思考与回答的总量。
+- **视觉与统计**：图片支持 `detail=low/auto/high` 与可选 `max_pixels`；设置页展示本机缓存读、未命中、5m/1h 写、思考 Token 与密文回放诊断。没有公开可验证的剩余额度接口，因此不显示余额或伪造百分比。
+
+### 5. RelayOne：动态分组与三协议中转
+
+- 单个 API Key，没有账号池；Key 只存于系统加密存储。
+- **协议自动选择**：OpenAI 优先 `/v1/responses`，Claude 优先 `/v1/messages`，其余对话模型走 `/v1/chat/completions`；只在协议明确不支持且尚未产生流式输出时回退。
+- **动态目录**：可用模型由当前 Key 的 `/v1/models` 决定，公开 `/api/pricing` 只补充分组、端点与 vendor 元数据；快照按 Key 指纹隔离，内容变化才通知模型选择器。
+- **真实额度**：通过官方 `/api/usage/token` 读取当前 Key 的授予、已用与剩余额度，结合 `/api/status` 的 `quota_per_unit` 显示百分比与金额；无限令牌与有限账户余额并存时取有效较小值。
+- **会话粘性**：同一 Key、模型与 DSH 会话使用稳定的匿名标识，Responses 及 Chat 回退发送 `prompt_cache_key`，Anthropic Messages 发送 `metadata.user_id`。
+- **GPT 本地策略**：默认上下文 272K，可覆盖到 500K；推理档位原值透传，覆盖值作为独立元数据显示，不改变模型名。
+
+### 6. Claude API：第一方客户端形态与服务端压缩
+
+- 单个 Anthropic API Key，端点默认官方地址且可自定义（http 与 https 都接受）。
+- **第一方请求形态**：发送 5 个第一方头、含 cch 的计费块、metadata 与 diagnostics，以及按实际内容构造的 system 块；版本与 cch 种子和 `claude-subscription` 共用，只有已知种子的新版本才会在两条线路的会话都超过各自缓存 TTL 后被采纳。
+- **缓存与开关**：5 分钟 / 1 小时显式缓存断点、思考开启时的 `context_management` 清理、快速模式、单轮提醒 `clear_at`、对话中 system 消息与工具增删。
+- **服务端按需压缩**：默认开启，压缩块按摘要哈希持久化并在后续主轮次整块回放；上游明确拒绝或返回空摘要时，在同一次调用内退回客户端压缩，并把该端点与模型标记为不支持 30 分钟。
+- **不做**：额度展示与输入框胶囊、账号池、原生 API 形态、任务预算。
+
+---
+
+## 环境要求
+
+- **操作系统**：Windows（需内置 PowerShell 以支持 CurrentUser DPAPI）、macOS 或 Linux
+- **运行时**：Node.js **≥ 22.19**（内置 `undici` 8 的下限，已写入 `package.json` 的 `engines`；建议 24 LTS）与 npm
+- **宿主版本**：DeepSeek Harness `@deepseek-ai/dsh` **`0.2.2-rc.3` 一代**。本版本按这一代的服务接口构建与验证；更早的宿主代际不在支持范围内。
+
+---
+
+## 安装与升级
+
+### 方式 1：通过 DSH CLI 安装（推荐）
+
+```sh
+# 若已全局安装 dsh
+dsh plugin --profile web add @alm-allen/dsh-multi-provider
+
+# 或通过 npx 执行
+npx @deepseek-ai/dsh plugin --profile web add @alm-allen/dsh-multi-provider
+```
+
+如需尝鲜预发布通道，可显式指定 `@alpha` 标签：
+
+```sh
+dsh plugin --profile web add @alm-allen/dsh-multi-provider@alpha
+```
+
+### 方式 2：通过 DSH Web 界面安装
+
+1. 打开 DSH Web 侧边栏的 **Plugins（插件）** 页面；
+2. 输入包名 `@alm-allen/dsh-multi-provider` 并安装；
+3. 按界面提示重载或重启 `dsh web`（Live Profile 支持热应用更新）。
+
+### 方式 3：源码软链接（本地开发调试）
+
+```sh
+git clone https://github.com/alm-allen/dsh-multi-provider.git
+cd dsh-multi-provider
+npm install
+npm run build
+
+# Linux / macOS
+npx @deepseek-ai/dsh plugin --profile web add "link:/absolute/path/to/dsh-multi-provider"
+
+# Windows PowerShell
+npx @deepseek-ai/dsh plugin --profile web add "link:C:\absolute\path\to\dsh-multi-provider"
+```
+
+> 升级到新版本时，重载插件行即可让所有线路重新读取凭据与目录快照；号池数据存放在系统密钥环或 `$DSH_HOME/.credentials.yaml` 中，升级不会丢失。
+
+---
+
+## 快速上手
+
+1. 启动或重启 `dsh web` 并打开 Web 界面；
+2. 进入 **设置 → 订阅服务**，点击任一目标线路卡片（如 **ChatGPT**、**Kimi Code**、**Claude**、**MiniMax Code** 等）；
+3. **无头 Linux 服务器首次使用提示**：若主机未运行桌面钥匙环守护进程，先在 **ChatGPT → 账号存储位置** 把存储切换为 **DSH 凭据库（`credentials`）**；
+4. 点击 **登录**（浏览器 OAuth / 设备码 / API Key）或 **导入本机登录** 完成账号入池；
+5. 按需调整 **可用模型勾选**、**默认思考深度**、**上下文窗口覆盖** 与 **网络代理**，点击 **测试连接** 验证；
+6. 回到对话页，即可在模型选择器中选用已启用线路的模型；多数线路会在输入框右侧显示当前窗口的剩余额度胶囊。
+
+---
+
+## 常用配置速查
+
+插件级部署参数位于 `$DSH_HOME/profiles/<profile>/cordis.patch.yml` 的 `id: dsh-multi-provider` 条目下（标记 **热生效** 的字段亦可在 Web 设置页直接开关，保存即生效）：
+
+| 配置键 | 默认值 | 生效时机 | 作用简述 |
+| --- | --- | --- | --- |
+| `poolStorage` | `'keyring'` | 重载插件（设置卡切换即时生效） | 号池存储：`keyring`（系统密钥环）或 `credentials`（DSH 凭据库，服务器推荐） |
+| `fetchProvider` | `'auto'` | 重载插件 | `web_fetch` 策略：`auto`（有代理或 Codex 搜索时插件接管）/ `plugin` / `dsh` |
+| `fetchMaxBodyChars` | 见 `fetch-configuration.ts` | 重载插件 | 插件抓取器解码后的字符上限 |
+| `fetchMaxResponseBytes` | 见 `fetch-configuration.ts` | 重载插件 | 插件抓取器响应的字节上限 |
+| `cacheAffinity` | `true` | 热生效 | 号池轮换时优先选前缀缓存仍热、且剩余额度不低于 20% 的账号 |
+| `promptCacheOverrides` | `{}` | 重载插件 | 按线路覆盖缓存语义（`ttlMs`、`scope`、`coldStart`、`affinity`、`waitWarmup` 等），仅用于已有证据的部署 |
+| `codexStreamIdleTimeoutMs` | `120000` | 重载插件 | 单次 Codex Responses 流的空闲预算；按传输活动计时，`0` 不是关闭开关，下限 1ms |
+
+全量配置参数、并发控制（`DSH_PROVIDER_CONCURRENCY`）、诊断开关与完整环境变量表见 **[部署配置与安全参考（docs/configuration.md）](docs/configuration.md)**。
+
+---
+
+## 安全与隐私边界
+
+- **凭据不出宿主**：所有 OAuth 令牌、刷新令牌、API Key、PKCE `code_verifier` 只存于宿主内存与加密存储（Windows CurrentUser DPAPI / macOS Keychain / Linux Secret Service，或 `0600` 独占文件），永不进入浏览器响应、`settings.yaml` 或日志；诊断信息只输出 SHA-256 指纹前缀。
+- **同源防伪校验**：所有会改变状态的宿主 HTTP 路由都要求同源 JSON `POST`，并校验 `Origin` 与 `Host`。
+- **外部凭据零写入**：本机 CLI 与桌面端的凭据收编逻辑严守只读边界，从不篡改、移动或删除原客户端文件。
+- **地址安全策略**：本地图片只通过回环通道读取；插件抓取器拦截私网、回环、链路本地等非公网字面量地址，只放行本地代理的 `198.18.0.0/15` fake-ip 解析结果。
+
+---
+
+## 开发与测试验证
+
+```sh
+# 运行宿主与客户端工程的 TypeScript 类型检查
+npm run typecheck
+
+# 运行全量离线 Vitest 测试套件（全 mock，无需真实账号或外网连接）
+npm test
+
+# 构建类型声明与打包产物（ESM 宿主入口 + CJS 浏览器 bundle）
+npm run build
+
+# 检查 npm 打包文件清单与体积
+npm pack --dry-run
+```
+
+> 升级 `@deepseek-ai/dsh*` 依赖或重构公共类型后，请执行 `npx tsc -b --force` 绕过增量 `.tsbuildinfo` 缓存做完整编译校验。架构细节与贡献规范见 **[架构设计与开发指南（docs/architecture.md）](docs/architecture.md)**。
+
+---
+
+## 进阶文档索引
+
+- **[文档总导航（docs/README.md）](docs/README.md)** — 现存参考手册目录
+- **[供应线路完整指南（docs/providers.md）](docs/providers.md)** — 各线路的鉴权、模型能力、协议细节、验证边界与宿主 HTTP 路由表
+- **[部署配置与安全参考（docs/configuration.md）](docs/configuration.md)** — `cordis.patch.yml` 全字段、`poolStorage`、代理策略与全量环境变量表
+- **[架构设计与开发指南（docs/architecture.md）](docs/architecture.md)** — 共享内核、三语国际化与测试发版规范
+- **[故障排查手册（docs/troubleshooting.md）](docs/troubleshooting.md)** — 登录回调、钥匙环、路由冲突、429 冷却、上下文溢出与代理抓网页排障
+- **[多账号号池设计（docs/design-multi-account-pool.md）](docs/design-multi-account-pool.md)** — 号池轮换、冷却与失效标记的设计取舍
+- **[单账号精细额度（docs/per-account-quota.md)](docs/per-account-quota.md)** — 额度窗口、百分比与重置倒计时的呈现规则
+- **[协议测试矩阵（docs/provider-protocol-test-matrix.md)](docs/provider-protocol-test-matrix.md)** — 跨线路协议映射、流式解析与错误分类的离线覆盖矩阵
+- **[运行时控制与设计取舍（docs/provider-runtime-controls.md)](docs/provider-runtime-controls.md)** — 并发闸门、诊断日志与明确不采纳的特性边界
+- **[订阅服务设置中心重构（docs/settings-hub-redesign.md)](docs/settings-hub-redesign.md)** — 总览页与详情页的交互设计
