@@ -47,14 +47,6 @@ const CSS = `
 .dsh-hub-skeleton .dsh-hub-skel-name{width:120px;margin-bottom:6px}
 .dsh-hub-skeleton .dsh-hub-skel-note{width:180px;height:10px}
 @media(max-width:640px){.dsh-hub-card{gap:8px}.dsh-hub-card-side{gap:6px}.dsh-hub-proxy-select{padding-left:7px;width:100px}.dsh-hub-chevron{display:none}}
-/* The section header carries the title and the one page-level control: title
-   left, control right, nothing else. A space-between row gives its LAST item the
-   row's right edge, and every line that can appear lives to the left of the icon,
-   so the icon owns that edge in all four states. */
-.dsh-hub-head{align-items:center;display:flex;gap:12px;justify-content:space-between;min-width:0}
-/* On a narrow window the title gives way (ellipsis) instead of pushing the
-   header wider. */
-.dsh-hub-head .dsh-hub-head-title{flex:0 1 auto;margin:0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dsh-hub-backbar{align-items:center;display:flex;gap:10px;margin-bottom:14px;min-height:32px}
 .dsh-hub-back{align-items:center;background:transparent;border:none;border-radius:6px;color:var(--dsw-alias-label-secondary,#5d5c52);cursor:pointer;display:inline-flex;font:inherit;font-size:13px;font-weight:550;gap:2px;padding:5px 8px 5px 2px}
 .dsh-hub-back:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(0,0,0,.04));color:var(--dsw-alias-label-primary,#141413)}

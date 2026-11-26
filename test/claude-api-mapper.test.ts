@@ -106,10 +106,14 @@ describe('claude-api system messages', () => {
     expect(systemOf(body)).toHaveLength(2)
   })
 
-  it('folds system messages on a model without midConversationSystem', () => {
+  it('turns a system message into a user reminder on a model without midConversationSystem', () => {
+    // Folding it into the top-level system field would rewrite the head of the
+    // cached prefix on every turn. It stays where it was injected instead, as a
+    // user <system-reminder> turn (DSH 0.2.3+ mid-conversation updates).
     const body = build(options([userText('u'), systemText('mid instruction'), assistantText('a')]), resolveClaudeApiModel('claude-sonnet-4-6'))
     expect(messagesOf(body).some(m => m.role === 'system')).toBe(false)
-    expect(systemOf(body)[2]?.text).toBe('mid instruction')
+    expect(systemOf(body)).toHaveLength(2)
+    expect(JSON.stringify(messagesOf(body))).toContain('<system-reminder>\\nmid instruction\\n</system-reminder>')
   })
 
   it('folds a system message at an illegal position (first)', () => {
@@ -135,7 +139,11 @@ describe('claude-api system messages', () => {
     expect(messagesOf(legal).map(m => m.role)).toEqual(['user', 'system', 'system', 'assistant', 'user'])
     const illegal = build(options([userText('u'), systemText('A'), systemText('B'), userText('u2')]))
     expect(messagesOf(illegal).some(m => m.role === 'system')).toBe(false)
-    expect(systemOf(illegal)[2]?.text).toBe('A\n\nB')
+    // Each message is judged on its own, so each becomes its own reminder turn
+    // at the position it was injected; neither reaches the folded head.
+    expect(systemOf(illegal)).toHaveLength(2)
+    expect(JSON.stringify(messagesOf(illegal))).toContain('<system-reminder>\\nA\\n</system-reminder>')
+    expect(JSON.stringify(messagesOf(illegal))).toContain('<system-reminder>\\nB\\n</system-reminder>')
   })
 })
 
@@ -488,10 +496,14 @@ describe('claude-api placement after the compaction block', () => {
     expect(messages.some(m => m.clear_at !== undefined)).toBe(false)
     expect(deriveClaudeApiBetas(body, fable())).toContain(CLAUDE_API_BETA_CLEAR_AT)
   })
-  it('folds a system message directly after the block', () => {
+  it('keeps a system message directly after the block as a user reminder', () => {
+    // The checkpoint occupies the user turn, so a system message behind it is
+    // not in a legal in-place slot; it stays where it is as a reminder turn
+    // rather than being folded into the head of the cached prefix.
     const body = build(options([checkpoint(), systemText('mid'), assistantText('a')]), fable(), {}, found)
     expect(messagesOf(body).some(m => m.role === 'system')).toBe(false)
-    expect(systemOf(body)[2]?.text).toBe('mid')
+    expect(systemOf(body)).toHaveLength(2)
+    expect(JSON.stringify(messagesOf(body))).toContain('<system-reminder>\\nmid\\n</system-reminder>')
   })
   it('falls back to a user note for a tool change directly after the block', () => {
     const body = build(options([checkpoint(), msg('developer', [{ type: 'tool-addition', toolName: 'Bash' }]), assistantText('a')], { tools: [tool('Bash')] }), fable(), {}, found)

@@ -43,8 +43,8 @@ function expectedTarget(width: number, height: number) {
   const scaledShort = Math.max(1, Math.round(CLI_EDGE * short / long))
   const maxPixels = Math.floor(CLI_EDGE * CLI_EDGE * (short / long))
   return width >= height
-    ? { width: CLI_EDGE, height: scaledShort, maxPixels, maxBytes: VERSION_MAX_BYTES }
-    : { width: scaledShort, height: CLI_EDGE, maxPixels, maxBytes: VERSION_MAX_BYTES }
+    ? { width: CLI_EDGE, height: scaledShort, maxPixels, maxBytes: VERSION_MAX_BYTES, maxImageBytes: VERSION_MAX_BYTES, imageTargetBytes: VERSION_MAX_BYTES }
+    : { width: scaledShort, height: CLI_EDGE, maxPixels, maxBytes: VERSION_MAX_BYTES, maxImageBytes: VERSION_MAX_BYTES, imageTargetBytes: VERSION_MAX_BYTES }
 }
 
 describe('kimi-code image request target', () => {
@@ -64,13 +64,19 @@ describe('kimi-code image request target', () => {
   it('no longer scales an image whose long edge is between 1025 and 2000', () => {
     // The band the old shared ceiling reshaped and the official one does not.
     for (const [width, height] of [[1440, 1000], [1920, 1080], [2000, 1500], [1500, 2000]]) {
-      expect(targetOf(ref({ width, height, bytes: 420_000 }))).toEqual({ width, height, maxBytes: 420_000 })
+      expect(targetOf(ref({ width, height, bytes: 420_000 }))).toEqual({
+        width, height, maxBytes: 420_000, maxImageBytes: 420_000, imageTargetBytes: 420_000,
+      })
     }
   })
 
   it('sends an image inside the 2000 px edge exactly as stored', () => {
-    expect(targetOf(ref({ width: 2000, height: 2000, bytes: 900_000 }))).toEqual({ width: 2000, height: 2000, maxBytes: 900_000 })
-    expect(targetOf(ref({ width: 800, height: 600, bytes: 100_000 }))).toEqual({ width: 800, height: 600, maxBytes: 100_000 })
+    expect(targetOf(ref({ width: 2000, height: 2000, bytes: 900_000 }))).toEqual({
+      width: 2000, height: 2000, maxBytes: 900_000, maxImageBytes: 900_000, imageTargetBytes: 900_000,
+    })
+    expect(targetOf(ref({ width: 800, height: 600, bytes: 100_000 }))).toEqual({
+      width: 800, height: 600, maxBytes: 100_000, maxImageBytes: 100_000, imageTargetBytes: 100_000,
+    })
   })
 
   it('keeps the shared 256 KiB per-image budget and its derived maxPixels', () => {
@@ -89,14 +95,21 @@ describe('kimi-code image request target', () => {
   })
 
   it('has no target for a reference without usable dimensions', () => {
-    expect(targetOf(ref({ bytes: 10 }))).toEqual({ width: undefined, height: undefined, maxBytes: 10 })
-    expect(targetOf(ref({ width: 0, height: 100, bytes: 10 }))).toEqual({ width: 0, height: 100, maxBytes: 10 })
+    expect(targetOf(ref({ bytes: 10 }))).toEqual({
+      width: undefined, height: undefined, maxBytes: 10, maxImageBytes: 10, imageTargetBytes: 10,
+    })
+    expect(targetOf(ref({ width: 0, height: 100, bytes: 10 }))).toEqual({
+      width: 0, height: 100, maxBytes: 10, maxImageBytes: 10, imageTargetBytes: 10,
+    })
   })
 
   it('leaves every other route on the shared 1024 px ceiling', () => {
     const stepCode = new StepCodeAdapter()
     expect(stepCode.imageRequestTarget('step-code', 'step-3.5-flash', ref({ width: 2048, height: 1024 })))
-      .toEqual({ width: 1024, height: 512, maxPixels: 524_288, maxBytes: VERSION_MAX_BYTES })
+      .toEqual({
+        width: 1024, height: 512, maxPixels: 524_288,
+        maxBytes: VERSION_MAX_BYTES, maxImageBytes: VERSION_MAX_BYTES, imageTargetBytes: VERSION_MAX_BYTES,
+      })
   })
 })
 

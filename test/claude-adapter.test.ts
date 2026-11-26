@@ -1360,7 +1360,7 @@ describe('Claude first-party protocol corrections', () => {
     expect(pool.cooldowns).toHaveLength(0)
   })
 
-  it('folds an in-place system role after refusal and retries on the same account', async () => {
+  it('demotes an in-place system role to a reminder after refusal and retries on the same account', async () => {
     const { store, settings } = await mount()
     let index = 0
     const { fn, calls } = recordingFetch(() => {
@@ -1376,7 +1376,10 @@ describe('Claude first-party protocol corrections', () => {
     await drain(makeAdapter(store, settings, fn).stream(request))
     expect((calls[0]!.body.messages as Array<{ role: string }>).map(message => message.role)).toContain('system')
     expect((calls[1]!.body.messages as Array<{ role: string }>).map(message => message.role)).not.toContain('system')
-    expect(JSON.stringify(calls[1]!.body.system)).toContain('MID')
+    // The correction keeps the text where it was injected, as a user reminder:
+    // folding it into the head would rewrite the cached prefix on every retry.
+    expect(JSON.stringify(calls[1]!.body.system)).not.toContain('MID')
+    expect(JSON.stringify(calls[1]!.body.messages)).toContain('MID')
   })
 
   it('uses the remembered main-turn effort for compaction', async () => {

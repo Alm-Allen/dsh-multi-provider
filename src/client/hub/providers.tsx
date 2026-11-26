@@ -8,7 +8,6 @@
  * this table.
  */
 import type { ReactElement } from 'react'
-import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import { ROUTE_PREFIX } from '../../compat.ts'
 import type { LineProxyProviderId } from '../../shared/contracts.ts'
 import { MINIMAX_CODE_ROUTE_PREFIX } from '../../shared/minimax-code-contracts.ts'
@@ -47,8 +46,6 @@ import type { HubProviderId } from './brand-icons.tsx'
 export interface HubDetailRenderProps {
   t: (key: any) => string
   onModelChange?: () => void
-  /** The settings.section runtime props (close, etc.) the host slot passes in. */
-  runtime: PropsRuntime<'settings.section'>
 }
 
 export interface HubProviderDescriptor {
@@ -124,7 +121,7 @@ export const HUB_PROVIDERS: readonly HubProviderDescriptor[] = [
     proxyLine: 'codex-chatgpt',
     name: 'ChatGPT',
     setEnabled: setChatGptEnabled,
-    renderDetail: ({ t, runtime }) => <CodexSubscriptionSection t={t} {...runtime} />,
+    renderDetail: ({ t }) => <CodexSubscriptionSection t={t} />,
   },
   {
     id: 'command-code',

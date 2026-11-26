@@ -348,12 +348,12 @@ describe('the thinking gate', () => {
     })))
 
     // K3.1 Pro answers 400 for a disabled-thinking request, so the level is
-    // raised to the model's own default instead of failing the turn — and the
-    // chat wire never sees the "disabled" encoding.
-    expect(bodies[0]!.reasoning_effort).toBe('max')
-    expect(bodies[0]!.thinking).toMatchObject({ type: 'enabled', effort: 'max' })
+    // raised to the lowest level the model can run instead of failing the turn —
+    // and the chat wire never sees the "disabled" encoding.
+    expect(bodies[0]!.reasoning_effort).toBe('low')
+    expect(bodies[0]!.thinking).toMatchObject({ type: 'enabled', effort: 'low' })
     expect(bodies[0]!.thinking).not.toEqual({ type: 'disabled' })
-    expect(getLastThinkingCoercion('sess-gate-1')).toMatchObject({ model: 'k3.1-pro', from: 'none', to: 'max' })
+    expect(getLastThinkingCoercion('sess-gate-1')).toMatchObject({ model: 'k3.1-pro', from: 'none', to: 'low' })
   })
 
   it('applies the same gate on the Anthropic wire too', async () => {
@@ -381,7 +381,7 @@ describe('the thinking gate', () => {
 
     expect(bodies[0]!.thinking).toMatchObject({ type: 'enabled' })
     expect(bodies[0]!.thinking).not.toEqual({ type: 'disabled' })
-    expect(getLastThinkingCoercion('sess-gate-2')).toMatchObject({ wire: 'anthropic', to: 'max' })
+    expect(getLastThinkingCoercion('sess-gate-2')).toMatchObject({ wire: 'anthropic', to: 'low' })
   })
 
   it('leaves a switchable model free to disable thinking', async () => {

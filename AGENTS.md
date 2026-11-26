@@ -54,6 +54,7 @@ DeepSeek Harness 的多订阅接入插件。**一条插件行挂 15 条相互隔
 
 - **存储地址与包名解耦，这是有意的**：`POOL_RECORD_SCOPE`、`DEFAULT_SERVICE`（macOS 钥匙串）、`keychainService`、`$DSH_HOME/storages/dsh-chatgpt-subscription/`、`dsh-chatgpt-subscription-preferences.json`、`PREFERENCES_NAMESPACE` 至今仍是旧名。改成新包名等于换了数据地址，**已登录的 15 条线路与号池会全部读不到**。改名只动包标识（`package.json`、`tsdown` 的 `packageId`、`cordis.patch.yml`、`ROUTE_PREFIX`、日志前缀、User-Agent），不动这些。
 - **线路 id 有两套词汇**：`CONTROLLED_PROVIDERS`（`src/host/common/model-request-control.ts`）用线路 id，`HUB_PROVIDERS`（`src/client/hub/providers.tsx`）用卡片 id，两者不一致是既成事实（`codex-chatgpt` 对 `chatgpt`、`claude-subscription` 对 `claude`、`workbuddy-subscription` 对 `workbuddy`）。新增线路两处都要加，`proxyLine` 必须指回线路 id。
+- **配置页挂在插件管理页，不在设置栏**：`ProviderHubSection` 注册到 `plugins.row.config`，key 是 `@alm-allen/dsh-multi-provider#dsh-multi-provider`（包名 + `cordis.patch.yml` 的 row id）。改包名或改 row id 都要同时改这一处，否则那一行不再有「配置」按钮。`src/client/index.tsx` 里那条 `SlotMap` 声明是本地复述的平台契约：浏览器侧单文件自包含，不依赖插件管理页自己的包。
 - **同源校验不许放宽**：会改变状态的宿主路由必须过 `isSameOriginMutation`（校验 `Origin` 与 `Host`）。
 - **凭据只留在宿主**：不打印原始令牌或 Key，不把密钥放进浏览器 DTO。账号列表只带 alias/email/plan/expiry/cooldown 这类元数据。
 - **不写外部客户端的文件**：`codex`、`claude`、`zcode`、`stepcode`、`qodercli`、`minimax`、`codebuddy` 只读导入，绝不写入或删除。
@@ -77,4 +78,4 @@ DeepSeek Harness 的多订阅接入插件。**一条插件行挂 15 条相互隔
 
 - `../deepseek-harness` —— 官方 DSH 源码，查宿主接缝直接翻这里，不要去拆 asar。
 - `../dsh-chatgpt-subscription` —— 裁剪来源，拉上游改动从这里 diff。
-- 当前只面向 `@deepseek-ai/dsh` `0.2.2-rc.3`。`peerDependencies` 里从 `0.1.2-alpha.5` 起的区间是给既有安装做依赖解析用的，不为旧代际新增分支。
+- 当前面向 `@deepseek-ai/dsh` `0.2.2-rc.3` 与 `0.2.3+`：中段 `role: 'system'` 消息按 0.2.3 的语义留在原位（转成 `<system-reminder>` user 回合），只有前导连续 system 才折进顶部系统提示；图片请求目标同时给出 `maxBytes` 与 `maxImageBytes` / `imageTargetBytes` 两代字段。`peerDependencies` 里从 `0.1.2-alpha.5` 起的区间是给既有安装做依赖解析用的，不为旧代际新增分支。

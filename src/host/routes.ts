@@ -112,7 +112,10 @@ export function registerRoutes(
       json(response, { ok: true, value: {
         lineProxies: prefs.lineProxies ?? {},
         noProxy: prefs.noProxy ?? null,
-        detectedProxy: proxyManager?.getSystemProxy() ?? null,
+        // Awaited, not synchronous: this route is polled by every provider card,
+        // and a `reg.exe` / `scutil` child process on the serving thread would
+        // stall whatever else is streaming at that moment.
+        detectedProxy: proxyManager === undefined ? null : await proxyManager.getSystemProxyAsync(),
         activeProxies: proxyManager === undefined
           ? {}
           : Object.fromEntries(LINE_PROXY_PROVIDER_IDS.map((line) => [line, maskProxyUrl(proxyManager.resolveActiveProxyUrl(line))])),

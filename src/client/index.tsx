@@ -1,6 +1,5 @@
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-client-connection/client'
-import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-slots'
 import type {} from '@deepseek-ai/dsh-client-ui-model-selection/client'
@@ -10,6 +9,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-tool/client'
 import { ProviderHubSection } from './ProviderHubSection.tsx'
 import { SubscriptionApi } from './api.ts'
 import { dictionaries, NS, type LocaleKey } from './locales.ts'
+import { PLUGIN_ID } from './common/plugin-style.ts'
 import { installLineLocale } from './common/line-locale.ts'
 import { installHostLocaleMirror } from './common/host-locale-mirror.ts'
 import { installRussianLocale } from './locales-ru/index.ts'
@@ -70,7 +70,33 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
     'dsh-relayone': RelayOneLocaleKey
     'dsh-claude-api': ClaudeApiLocaleKey
   }
+
+  /**
+   * The row's own configuration page on the Plugins page, keyed by
+   * `<package name>#<row id>` and rendered where the page's row detail goes.
+   *
+   * Declared here because the page is drawn by a package this bundle is not
+   * built against: the browser half stays one self-contained file, so the
+   * contract it registers into is restated rather than imported. Only the part
+   * this plugin reads is declared — the page also offers a config form, which
+   * these lines do not use (their settings are their own HTTP routes).
+   */
+  interface SlotMap {
+    'plugins.row.config': { kind: 'keyed'; scope: 'root'; owner: { readonly view: 'summary' | 'page' } }
+  }
 }
+
+/**
+ * The id this package's row carries in `cordis.patch.yml`.
+ *
+ * Not the settings namespace and not part of the storage addresses: the
+ * Plugins page reads it back from the patch to decide which row owns which
+ * configuration page, so it has to be the Loader row's id verbatim.
+ */
+const ROW_ID = 'dsh-multi-provider'
+
+/** The key a row's configuration registers under: bundle package name, `#`, row id. */
+const ROW_CONFIG_KEY = `${PLUGIN_ID}#${ROW_ID}`
 
 export const inject = [
   'slots',
@@ -170,8 +196,6 @@ ctx.effect(() => installHostLocaleMirror(ctx.locale), 'dsh-multi-provider: host 
     return () => {}
   }, 'dsh-multi-provider: pool styles')
 
-  const t = ctx.locale.bind(NS)
-
   const handleModelDirectoryReload = () => {
     try {
       const conv = ctx.conversation as unknown as { activeSessionId?: string; currentSessionId?: string; activeId?: string }
@@ -185,22 +209,20 @@ ctx.effect(() => installHostLocaleMirror(ctx.locale), 'dsh-multi-provider: host 
     }
   }
 
-  // One sidebar entry hosts every subscription provider behind tabs instead
-  // of registering a separate settings page per provider.
+  // This bundle's configuration rides on the Plugins page instead of adding a
+  // section to Settings: every one of the fifteen lines belongs to this
+  // package, so its controls belong on the package's own page there.
   const ProviderHubSectionWrapper: React.FC<React.ComponentProps<typeof ProviderHubSection>> = (props) => {
     // The hub reuses the refresh callback contract so a model toggle in any
     // provider tab repaints the conversation model picker.
     return <ProviderHubSection {...props} onModelChange={handleModelDirectoryReload} />
   }
 
-  ctx.slots.inject('settings.section', () => ctx.slots.register({
-    name: 'settings.section',
-    id: 'subscription-hub',
-    order: 45,
-    label: () => t('hubTitle'),
+  // The row's own page: the shell draws the crumb, the row title and its
+  // description, and hands the body to this component with `view: 'page'`.
+  ctx.slots.inject('plugins.row.config', () => ctx.slots.register({
+    name: 'plugins.row.config',
+    key: ROW_CONFIG_KEY,
     locale: NS,
   }, ProviderHubSectionWrapper))
-
-
-
 }

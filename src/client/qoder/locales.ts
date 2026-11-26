@@ -9,7 +9,7 @@ import type {
  * Qoder（订阅）线路的客户端命名空间。
  *
  * 与其余每条线路一个命名空间：卡片渲染自己的字典，不复用 hub 挂在
- * 'settings.section' 上的那张座位（那张座绑定的是 ChatGPT 的键集）。
+ * 插件管理页上的那张座位（那张座绑定的是 ChatGPT 的键集）。
  */
 export const NS_QODER = 'dsh-qoder'
 

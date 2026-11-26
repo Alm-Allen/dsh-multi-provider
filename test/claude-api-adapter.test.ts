@@ -734,7 +734,7 @@ describe('Claude API adapter system-role correction', () => {
       { role: 'system', content: [{ type: 'text', text: 'extra rule' }] },
     ],
   })
-  it('folds system messages after the quoted refusal and remembers the conclusion', async () => {
+  it('demotes system messages to reminders after the quoted refusal and remembers the conclusion', async () => {
     const s = setup(async index => index === 0
       ? Response.json({ type: 'error', error: { message: REFUSAL, type: 'invalid_request_error' } }, { status: 400 })
       : textStream('folded'))
@@ -745,7 +745,10 @@ describe('Claude API adapter system-role correction', () => {
     expect(bodyOf(s.calls[0]!).messages.some((m: { role: string }) => m.role === 'system')).toBe(true)
     const retried = bodyOf(s.calls[1]!)
     expect(retried.messages.some((m: { role: string }) => m.role === 'system')).toBe(false)
-    expect(retried.system[2].text).toContain('extra rule')
+    // The text stays at its own position as a user <system-reminder>; the folded
+    // head keeps only the identity block and the caller's own prompt.
+    expect(retried.system).toHaveLength(2)
+    expect(JSON.stringify(retried.messages)).toContain('extra rule')
     const memory = new ClaudeApiCapabilityMemory()
     await memory.warm()
     expect(memory.get(CLAUDE_API_DEFAULT_BASE_URL, MODEL).systemRoleUnsupported).toBe(true)
@@ -802,7 +805,8 @@ describe('Claude API adapter system-role correction', () => {
     expect(bodyOf(s.calls[1]!).messages.some((m: { role: string }) => m.role === 'system')).toBe(true)
     expect(bodyOf(s.calls[2]!)).not.toHaveProperty('speed')
     expect(bodyOf(s.calls[2]!).messages.some((m: { role: string }) => m.role === 'system')).toBe(false)
-    expect(bodyOf(s.calls[2]!).system[2].text).toContain('extra rule')
+    expect(bodyOf(s.calls[2]!).system).toHaveLength(2)
+    expect(JSON.stringify(bodyOf(s.calls[2]!).messages)).toContain('extra rule')
   })
   it('keeps an earlier system-role correction when speed is refused afterwards', async () => {
     const s = setup(async index => {
@@ -823,7 +827,8 @@ describe('Claude API adapter system-role correction', () => {
     expect(s.calls).toHaveLength(3)
     expect(bodyOf(s.calls[2]!)).not.toHaveProperty('speed')
     expect(bodyOf(s.calls[2]!).messages.some((m: { role: string }) => m.role === 'system')).toBe(false)
-    expect(bodyOf(s.calls[2]!).system[2].text).toContain('extra rule')
+    expect(bodyOf(s.calls[2]!).system).toHaveLength(2)
+    expect(JSON.stringify(bodyOf(s.calls[2]!).messages)).toContain('extra rule')
   })
 
   it('drops thinking-token-count once and persists the conclusion for a second adapter', async () => {

@@ -27,9 +27,21 @@ beforeEach(() => {
 const codeBuddyAuth = mkdtempSync(path.join(os.tmpdir(), 'dsh-test-codebuddy-auth-'))
 process.env.CODEBUDDY_AUTH_DIR = codeBuddyAuth
 
+// The Qoder line imports qodercli's own sign-in from `$HOME/.qoder/.auth`, and
+// resolves that home from `HOME`/`USERPROFILE` — variables that isolating
+// `$DSH_HOME` never touches. A developer signed in to qodercli therefore turned
+// the adopt route test red on their own machine and green on CI: the route found
+// a real credential file and answered "adopted" where the test asserts "nothing
+// to import". Point both paths into a private directory where neither file
+// exists; the tests that need credentials pass their own paths explicitly.
+const qoderAuth = mkdtempSync(path.join(os.tmpdir(), 'dsh-test-qoder-auth-'))
+process.env.QODER_CLI_AUTH_PATH = path.join(qoderAuth, 'user')
+process.env.QODER_CLI_MACHINE_ID_PATH = path.join(qoderAuth, 'machine_id')
+
 afterAll(() => {
   removeTree(home)
   removeTree(codeBuddyAuth)
+  removeTree(qoderAuth)
 })
 
 /**

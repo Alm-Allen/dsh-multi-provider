@@ -260,7 +260,7 @@ describe('client registration', () => {
     }
   })
 
-  it('contributes the tabbed subscription hub and no composer quota slots', () => {
+  it('contributes the subscription hub on the Plugins page and no composer quota slots', () => {
     const injectedSlots: string[] = []
     const registrations: Array<Record<string, unknown>> = []
     const localeNamespaces: string[] = []
@@ -292,19 +292,26 @@ describe('client registration', () => {
     expect(document.getElementById('dsh-claude-api-settings-style')).not.toBeNull()
 
     // The composer quota capsules were removed, so the input row registers nothing
-    // and the tabbed hub is the plugin's only injected slot.
-    expect(injectedSlots).toEqual(['settings.section'])
-    // Every provider, MiniMax Code included, lives behind one tabbed settings
-    // page, so the hub is the one subscription settings.section entry.
-    expect(registrations.filter((registration) => registration.name === 'settings.section')).toEqual([
-      expect.objectContaining({ name: 'settings.section', id: 'subscription-hub', order: 45 }),
+    // and the hub is the plugin's only injected slot.
+    expect(injectedSlots).toEqual(['plugins.row.config'])
+    // Settings no longer carries a section of its own: the fifteen lines live in
+    // this bundle, so their controls live on the bundle's row on the Plugins page.
+    expect(registrations.filter((registration) => registration.name === 'settings.section')).toEqual([])
+    // The key is the bundle's package name, a hash, and the row id the patch
+    // declares — the page reads that row id back from the patch, so the two
+    // strings have to be the same ones.
+    expect(registrations.filter((registration) => registration.name === 'plugins.row.config')).toEqual([
+      expect.objectContaining({
+        name: 'plugins.row.config',
+        key: '@alm-allen/dsh-multi-provider#dsh-multi-provider',
+      }),
     ])
     expect(registrations.filter((registration) => registration.name === 'conversation.input.right')).toEqual([])
     expect(document.querySelector('style[data-plugin="@alm-allen/dsh-multi-provider"]')).not.toBeNull()
     for (const dispose of disposers.reverse()) dispose()
   })
 
-  it('hosts every subscription provider behind an overview hub in one settings page', async () => {
+  it('hosts every subscription provider behind an overview hub on one plugin page', async () => {
     const TAB_IDS = ['chatgpt', 'command-code', 'kimi-code', 'minimax-code', 'glm-coding-plan', 'claude', 'claude-api', 'ollama', 'step-code', 'cline-pass', 'qoder', 'opendesign', 'workbuddy', 'qianwen-token-plan', 'relayone'] as const
     const originalActEnvironment = globalThis.IS_REACT_ACT_ENVIRONMENT
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
@@ -465,7 +472,7 @@ describe('client registration', () => {
     const t = ((key: keyof typeof zh) => zh[key]) as never
     try {
       sessionStorage.removeItem('dsh-multi-provider:hub-view')
-      await act(async () => root.render(createElement(ProviderHubSection, { t, close: () => undefined } as never)))
+      await act(async () => root.render(createElement(ProviderHubSection, { t, view: 'page' } as never)))
 
       // The opening screen is the overview: one card per provider, in registry
       // order, and no provider section mounted underneath.
@@ -523,12 +530,12 @@ describe('client registration', () => {
       expect(minimaxText).toContain('MiniMax Code')
       await act(async () => { container.querySelector<HTMLButtonElement>('.dsh-hub-back')?.click() })
 
-      // The detail the user was last on survives a remount of the settings page.
+      // The detail the user was last on survives a remount of the plugin page.
       await act(async () => { container.querySelectorAll<HTMLElement>('.dsh-hub-card')[5]?.click() })
       expect(container.querySelector('.dsh-hub-backbar-name')?.textContent).toBe('Claude')
       await act(async () => root.unmount())
       const remountRoot = createRoot(container)
-      await act(async () => remountRoot.render(createElement(ProviderHubSection, { t, close: () => undefined } as never)))
+      await act(async () => remountRoot.render(createElement(ProviderHubSection, { t, view: 'page' } as never)))
       expect(container.querySelector('.dsh-hub-backbar-name')?.textContent).toBe('Claude')
       expect(container.querySelector('.dsh-hub-detail .dsha-page')).not.toBeNull()
       await act(async () => remountRoot.unmount())

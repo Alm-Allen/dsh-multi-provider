@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import net from 'node:net'
@@ -11,7 +11,7 @@ import { DEFAULT_LINE_PROXY, normalizeNoProxyList } from '../shared/preferences.
 
 export type FetchLike = typeof fetch
 
-const SYSTEM_PROXY_CACHE_TTL_MS = 5_000
+const SYSTEM_PROXY_CACHE_TTL_MS = 30_000
 
 /**
  * How long a proxied connection may take to establish.
@@ -437,7 +437,8 @@ export function shouldBypassProxy(target: URL | string, noProxyList = ''): boole
  * and a host that has no console of its own (a detached `dsh web` host on Windows,
  * or any GUI-launched parent) gets a NEW VISIBLE console allocated for that
  * short-lived shell — the black window that flashed on every re-detection, because
- * the proxy cache TTL is only 5 seconds (#19, #91). `execFileSync` additionally
+ * the proxy cache TTL was once only 5 seconds (#19, #91); it is 30 now, which is a
+ * rarity argument, not a correctness one. `execFileSync` additionally
  * drops the shell hop, so one probe is one process instead of two and its argument
  * needs no quoting. `windowsHide` is a no-op on macOS and Linux, but it states the
  * intent once for every platform.
@@ -448,6 +449,28 @@ function runSystemProbe(file: string, args: string[]): string {
     encoding: 'utf-8',
     windowsHide: true,
     stdio: ['ignore', 'pipe', 'ignore'],
+  })
+}
+
+/**
+ * The same probe on the libuv thread pool, for the HTTP routes.
+ *
+ * `execFileSync` blocks the whole process for as long as the probe runs — up to
+ * its own 1.5 s timeout — and on Windows that is `reg.exe`, a process launch
+ * inside the event loop of a server that may be streaming another line's
+ * response at the same time. The synchronous form stays for the callers that
+ * cannot await (a preference read, a synchronous dispatcher choice).
+ */
+function runSystemProbeAsync(file: string, args: string[]): Promise<string> {
+  return new Promise((resolve, reject) => {
+    execFile(file, args, {
+      timeout: 1500,
+      encoding: 'utf-8',
+      windowsHide: true,
+    }, (error, stdout) => {
+      if (error) reject(error)
+      else resolve(stdout)
+    })
   })
 }
 
@@ -513,6 +536,53 @@ export function detectSystemProxy(
     }
   } catch {
     // If system registry or scutil fails (e.g. restricted sandbox/permission), fall through to environment variables
+  }
+
+  return parseEnvProxy(env)
+}
+
+/**
+ * The same detection, probed off the event loop.
+ *
+ * Route handlers await this instead of the synchronous form: a Windows registry
+ * read or a `scutil` call is a child process, and running it synchronously on
+ * the serving thread stalls every other request in flight.
+ */
+export async function detectSystemProxyAsync(
+  platform: NodeJS.Platform = process.platform,
+  env: Record<string, string | undefined> = process.env,
+): Promise<string | null> {
+  try {
+    if (platform === 'win32') {
+      const stdout = await runSystemProbeAsync('reg.exe', [
+        'query',
+        'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings',
+      ])
+      const detected = parseWindowsProxyRegistry(stdout)
+      if (detected) return detected
+    } else if (platform === 'darwin') {
+      const stdout = await runSystemProbeAsync('scutil', ['--proxy'])
+      const detected = parseMacOsScutilProxy(stdout)
+      if (detected) return detected
+    } else if (platform === 'linux') {
+      const readAsync = async (key: string): Promise<string | null> => {
+        try { return (await runSystemProbeAsync('gsettings', ['get', key])).trim() }
+        catch { return null }
+      }
+      if (gsettingsString(await readAsync('org.gnome.system.proxy mode')).toLowerCase() === 'manual') {
+        const values = new Map<string, string | null>([['org.gnome.system.proxy mode', 'manual']])
+        const keys = [
+          'org.gnome.system.proxy.https host', 'org.gnome.system.proxy.https port',
+          'org.gnome.system.proxy.http host', 'org.gnome.system.proxy.http port',
+          'org.gnome.system.proxy.socks host', 'org.gnome.system.proxy.socks port',
+        ]
+        await Promise.all(keys.map(async (key) => values.set(key, await readAsync(key))))
+        const detected = parseLinuxSystemProxy((key) => values.get(key) ?? null)
+        if (detected) return detected
+      }
+    }
+  } catch {
+    // Fall through to environment variables when the system probe fails.
   }
 
   return parseEnvProxy(env)
@@ -587,6 +657,8 @@ export class ProxyManager {
   private cachedNoProxy = ''
   private lastNoProxyCheck = 0
   private detected = false
+  private readonly customDetectorProvided: boolean
+  private inflightSystemProxyProbe: Promise<string | null> | null = null
   private readonly proxyListeners = new Set<SystemProxyListener>()
   private readonly agents = new Map<string, ProxyAgent | Agent>()
   /** One shaping wrapper per pooled dispatcher, so a pool keeps a stable identity. */
@@ -596,9 +668,56 @@ export class ProxyManager {
     this.getPreferences = options.getPreferences
     this.baseFetch = options.baseFetch ?? fetch
     this.proxyFetchFn = options.proxyFetchFn ?? (undiciFetch as unknown as FetchLike)
+    this.customDetectorProvided = options.systemProxyDetector !== undefined
     this.systemProxyDetector = options.systemProxyDetector ?? (() => detectSystemProxy())
     this.noProxyReader = options.noProxyReader ?? (() => parseNoProxy())
     this.logger = options.logger
+  }
+
+  private applyDetectedSystemProxy(detected: string | null, hadDetected: boolean, previous: string | null): string | null {
+    this.cachedSystemProxy = detected
+    this.lastSystemProxyCheck = Date.now()
+    this.detected = true
+    if (hadDetected && previous === null && this.cachedSystemProxy !== null) {
+      for (const listener of [...this.proxyListeners]) {
+        try {
+          listener(this.cachedSystemProxy)
+        } catch {
+          // An observing listener must never break detection for the request that triggered it.
+        }
+      }
+    }
+    return this.cachedSystemProxy
+  }
+
+  /**
+   * Non-blocking system proxy probe for the HTTP routes.
+   *
+   * A route that awaits this never stalls the serving thread on `reg.exe` or
+   * `scutil`. Concurrent callers share one in-flight probe, so a burst of
+   * requests costs one child process rather than one each. A caller that
+   * installed its own synchronous detector keeps the old path: this method
+   * cannot invent an async form for it.
+   */
+  async getSystemProxyAsync(force = false): Promise<string | null> {
+    if (this.customDetectorProvided) return this.getSystemProxy(force)
+    const now = Date.now()
+    if (!force && now - this.lastSystemProxyCheck < SYSTEM_PROXY_CACHE_TTL_MS) {
+      return this.cachedSystemProxy
+    }
+    if (this.inflightSystemProxyProbe !== null) return this.inflightSystemProxyProbe
+    const previous = this.cachedSystemProxy
+    const hadDetected = this.detected
+    this.inflightSystemProxyProbe = detectSystemProxyAsync()
+      .catch((error) => {
+        this.logger?.warn?.(`[dsh-multi-provider] Failed to detect system proxy: ${error instanceof Error ? error.message : String(error)}`)
+        return null
+      })
+      .then((detected) => this.applyDetectedSystemProxy(detected, hadDetected, previous))
+      .finally(() => {
+        this.inflightSystemProxyProbe = null
+      })
+    return this.inflightSystemProxyProbe
   }
 
   getSystemProxy(force = false): string | null {

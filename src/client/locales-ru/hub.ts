@@ -13,6 +13,7 @@ export const dictionary: Record<LocaleKey, string> = {
   ...accountPoolRu,
   title: 'ChatGPT',
   hubTitle: 'Подписки',
+  hubSummary: 'Вход, пулы аккаунтов, модели и квоты всех пятнадцати линий подписки настраиваются здесь.',
   intro: 'Войдите аккаунтом ChatGPT, чтобы использовать в DSH модели, доступные по подписке.',
   account: 'Аккаунт',
   signedOut: 'Вход не выполнен',

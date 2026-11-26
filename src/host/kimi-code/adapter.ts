@@ -112,7 +112,7 @@ import {
   requestHasSendableImage,
   requestInlineImageBytes,
   requestImagePayloadLengths,
-  requestImageTarget,
+  requestImageTargetOrOriginal,
   MAX_MESSAGE_BODY_BYTES,
   MAX_REQUEST_IMAGE_BYTES,
   MAX_VIDEO_MESSAGE_BODY_BYTES,
@@ -1304,8 +1304,7 @@ export class KimiCodeAdapter extends LlmAdapter {
     // `edge` is the reuse seam: the shared helper already takes the ceiling, so
     // this route passes its own instead of moving the shared constant every
     // other provider is calibrated against.
-    return requestImageTarget(image, KIMI_CODE_REQUEST_IMAGE_MAX_EDGE)
-      ?? { width: image.width, height: image.height, maxBytes: image.bytes }
+    return requestImageTargetOrOriginal(image, KIMI_CODE_REQUEST_IMAGE_MAX_EDGE)
   }
 
   private settings() {
@@ -1677,7 +1676,8 @@ export class KimiCodeAdapter extends LlmAdapter {
     // that cannot stop reasoning ("K3.1 Pro does not support disabled thinking
     // mode"), and no wire can express "off" for such a model at all. The
     // caller's real intent is "spend less", not "fail", so the level is lifted
-    // to the model's own default and the lift is recorded rather than swallowed.
+    // to the lowest valid non-`none` level (`low` on K3.1 Pro) using the live
+    // catalog when available, and the lift is recorded rather than swallowed.
     // Applied here, before the body is built, so no builder can be reached with a
     // level the service would refuse.
     const gatedEffort = coerceThinkingEffort(
@@ -1685,6 +1685,7 @@ export class KimiCodeAdapter extends LlmAdapter {
       mapReasoningEffort(options.reasoningEffort === undefined || options.reasoningEffort === null
         ? undefined
         : String(options.reasoningEffort)),
+      catalog,
     )
     if (gatedEffort.coercedFrom !== null) {
       recordThinkingCoercion(

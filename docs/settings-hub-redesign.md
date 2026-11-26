@@ -1,12 +1,13 @@
 # 订阅服务设置页重塑：最终方案
 
 > 状态：已确认的决策基线。任何后续会话改设置页前，先读本文件。
+> 入口变更：本文件写作时这张页面挂在 `settings.section`（设置栏的「订阅服务」），现已迁到插件管理页的 `plugins.row.config`，key 为 `@alm-allen/dsh-multi-provider#dsh-multi-provider`。页面骨架、导航状态机与卡片语言都没变，只是外壳换了；下文凡称「设置页」处，都读作这一页。
 > 决策来源：2026-10-06 与用户的四轮确认（Logo=复用 claude-style 品牌 SVG；数据=新增 host 聚合路由；范围=Hub 重绘+全部线路的模型列表；导航=替换式+顶部返回条）。
 
 ## 1. 信息架构
 
 ```
-设置 › 订阅服务（settings.section: subscription-hub）
+插件管理页（设置 › 插件 › @alm-allen/dsh-multi-provider › 本行的「配置」；plugins.row.config）
 ├── 概览层 HubOverview          ← 开屏页，QQ邮箱式供应商卡片列表
 └── 二级层 ProviderDetail       ← 替换式钻取，顶部返回条 + 现有 Section 原样挂载
 ```
@@ -110,7 +111,7 @@ src/client/
 ```tsx
 type HubView = { view: 'overview' } | { view: 'detail'; id: HubProviderId }
 
-export function ProviderHubSection({ t, onModelChange, ...runtime }: Props) {
+export function ProviderHubSection({ t, view, onModelChange }: Props) {
   const [state, setState] = useState<HubView>(() => readStoredView())   // sessionStorage，非法值回落 overview
   if (state.view === 'overview') return <HubOverview t={t} onOpen={open} />
   const descriptor = HUB_PROVIDERS.find((provider) => provider.id === state.id)!  // 由 open() 保证存在
@@ -120,13 +121,13 @@ export function ProviderHubSection({ t, onModelChange, ...runtime }: Props) {
         <button className="dsh-hub-back" onClick={back}>{`← ${t('hubBack')}`}</button>
         <span className="dsh-hub-backbar-name">{descriptor.name}</span>
       </nav>
-      {descriptor.renderDetail({ t, onModelChange, runtime })}
+      {descriptor.renderDetail({ t, onModelChange })}
     </div>
   )
 }
 ```
 
-要点：详情页不再渲染自己的页级标题——ChatGPT Section 的 `#dsh-codex-title` 由 `.dsh-hub-detail .dsha-page > header .dsh-codex-title{display:none}` 隐藏（返回条承担定位），其余线路的 Section 本来就没有页级 `<h2>`，不做结构化删除。`renderDetail` 收 `runtime`（`PropsRuntime<'settings.section'>`，含 `close`）并透传给 Section，否则 ChatGPT Section 的 props 类型不完整。
+要点：详情页不再渲染自己的页级标题——ChatGPT Section 的 `#dsh-codex-title` 由 `.dsh-hub-detail .dsha-page > header .dsh-codex-title{display:none}` 隐藏（返回条承担定位），其余线路的 Section 本来就没有页级 `<h2>`，不做结构化删除。`renderDetail` 只收 `t` 与 `onModelChange`：这里原先还透传过 `runtime`（`PropsRuntime<'settings.section'>`，含 `close`），挂到 `plugins.row.config` 之后那一层没有了——行页的 owner props 只有 `view` 与 `form`，而各 Section 从来只解构 `t`。
 
 ### 3.2 共享 ModelChecklist（claude-style 行语言）
 

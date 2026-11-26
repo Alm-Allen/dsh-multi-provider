@@ -71,7 +71,7 @@ describe('the K3.1 Pro registry rows', () => {
     expect(row.maxTokens).toBe(32_768)
     expect(row.inputModalities).toEqual(['text', 'image', 'video'])
     expect(row.reasoningEfforts).toEqual(['low', 'high', 'max'])
-    expect(row.defaultReasoningEffort).toBe('max')
+    expect(row.defaultReasoningEffort).toBe('high')
     expect(row.thinkingType).toBe('only')
     expect(row.minimumPlan).toBe('Moderato')
     expect(row.contextPlan).toBe('Allegretto')
@@ -89,7 +89,7 @@ describe('the K3.1 Pro registry rows', () => {
     expect(row.maxTokens).toBe(32_768)
     expect(row.inputModalities).toEqual(['text', 'image', 'video'])
     expect(row.reasoningEfforts).toEqual(['low', 'high', 'max'])
-    expect(row.defaultReasoningEffort).toBe('max')
+    expect(row.defaultReasoningEffort).toBe('high')
     expect(row.thinkingType).toBe('only')
     expect(row.minimumPlan).toBe('Allegretto')
     expect(row.contextPlan).toBeNull()
@@ -115,20 +115,20 @@ describe('thinking-only semantics', () => {
       expect(reasoningEffortsFor(id)).toEqual(['low', 'high', 'max'])
       expect(reasoningEffortsFor(id)).not.toContain('none')
       // Disabling thinking is a documented HTTP 400 for this family.
-      expect(coerceThinkingEffort(id, 'none')).toEqual({ effort: 'max', coercedFrom: 'none' })
+      expect(coerceThinkingEffort(id, 'none')).toEqual({ effort: 'low', coercedFrom: 'none' })
     }
   })
 
   it('defaults to the declared level rather than to the last one in the list', () => {
-    expect(defaultReasoningEffortFor('k3.1-pro')).toBe('max')
-    expect(defaultReasoningEffortFor('k3.1-pro-highspeed')).toBe('max')
+    expect(defaultReasoningEffortFor('k3.1-pro')).toBe('high')
+    expect(defaultReasoningEffortFor('k3.1-pro-highspeed')).toBe('high')
   })
 
   it('applies the registry rule when the live listing is silent or absent', () => {
     // A cold start, an offline card, or a server that predates the declaration
     // must not turn a thinking-only model into a switchable one.
     expect(reasoningEffortsForEntry('k3.1-pro', [])).toEqual(['low', 'high', 'max'])
-    expect(defaultReasoningEffortForEntry('k3.1-pro', [])).toBe('max')
+    expect(defaultReasoningEffortForEntry('k3.1-pro', [])).toBe('high')
     const silent: KimiCodeCatalogModel[] = [{ id: 'k3.1-pro', contextWindow: 262_144 }]
     expect(reasoningEffortsForEntry('k3.1-pro', silent)).toEqual(['low', 'high', 'max'])
   })
@@ -165,10 +165,10 @@ describe('thinking-only semantics', () => {
 
   it('lifts a disabled-thinking request instead of failing the turn', () => {
     // The service answers 400 for this request, and the user's intent is "spend
-    // less", not "fail" — so it is raised to the model's own default and the
-    // lift is reported.
-    expect(coerceThinkingEffort('k3.1-pro', 'none')).toEqual({ effort: 'max', coercedFrom: 'none' })
-    expect(coerceThinkingEffort('k3.1-pro-highspeed', 'none')).toEqual({ effort: 'max', coercedFrom: 'none' })
+    // less", not "fail" — so it is raised to the LOWEST level the model can run
+    // (low), not to its declared default (high), and the lift is reported.
+    expect(coerceThinkingEffort('k3.1-pro', 'none')).toEqual({ effort: 'low', coercedFrom: 'none' })
+    expect(coerceThinkingEffort('k3.1-pro-highspeed', 'none')).toEqual({ effort: 'low', coercedFrom: 'none' })
   })
 
   it('leaves every other effort and every other model untouched', () => {
@@ -232,7 +232,7 @@ describe('the chat-completions wire', () => {
     const option = optionFor('k3.1-pro')
     expect(option.thinkingType).toBe('only')
     expect(option.reasoningEfforts).toEqual(['low', 'high', 'max'])
-    expect(option.defaultReasoningEffort).toBe('max')
+    expect(option.defaultReasoningEffort).toBe('high')
     expect(option.minimumPlan).toBe('Moderato')
     expect(option.quotaMultiplier).toBe(2)
     // The registry says nothing about thinking for this id, so nothing is claimed.

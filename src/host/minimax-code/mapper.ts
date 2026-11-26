@@ -69,6 +69,9 @@
 
 import { CONTEXT_OVERFLOW_CODE, isContextOverflow } from '../common/context-overflow.ts'
 import {
+  extractSystemText,
+  leadingSystemEndIndex,
+  midConversationSystemToUserMessage,
   LlmError,
   type ContentBlock,
   type OutboundContentBlock,
@@ -94,7 +97,7 @@ import {
   minimaxCodeModelDef,
   type MinimaxCodeCatalogModel,
 } from './model-catalog.ts'
-import { repairStreamedToolArguments } from './tool-argument-repair.ts'
+import { repairMinimaxToolArguments } from './tool-argument-repair.ts'
 import { createHash } from 'node:crypto'
 import { videoOmissionText } from './modalities.ts'
 // Traversal, byte budgeting and base64 encoding are shared with the Kimi Code
@@ -364,9 +367,9 @@ export const TOOL_CALL_PREAMBLE_REMINDER =
 function leadingSystemText(options: GenerateOptions): string | undefined {
   const parts: string[] = []
   if (typeof options.system === 'string' && options.system.trim() !== '') parts.push(options.system)
-  for (const message of options.messages) {
-    if (message.role !== 'system') continue
-    const text = textOf(message.content)
+  const leadingEnd = leadingSystemEndIndex(options.messages)
+  for (let index = 0; index < leadingEnd; index += 1) {
+    const text = extractSystemText(options.messages[index]!.content, sanitizeText)
     if (text !== '') parts.push(text)
   }
   if (parts.length === 0) return undefined
@@ -379,7 +382,18 @@ function leadingSystemText(options: GenerateOptions): string | undefined {
 }
 
 function nonSystemMessages(options: GenerateOptions): Message[] {
-  return options.messages.filter((message) => message.role !== 'system')
+  const leadingEnd = leadingSystemEndIndex(options.messages)
+  const out: Message[] = []
+  for (let index = leadingEnd; index < options.messages.length; index += 1) {
+    const message = options.messages[index]!
+    if (message.role !== 'system') {
+      out.push(message)
+      continue
+    }
+    const reminder = midConversationSystemToUserMessage(message, sanitizeText)
+    if (reminder !== undefined) out.push(reminder)
+  }
+  return out
 }
 
 /**
@@ -1241,7 +1255,12 @@ function finalizeToolCallArguments(
   rawArguments: string,
   toolSchemas?: ReadonlyMap<string, unknown>,
 ): string {
-  return repairStreamedToolArguments(name, rawArguments, toolSchemas?.get(name))
+  if (rawArguments === '') return '{}'
+  const parsed = safeJsonParse(rawArguments)
+  if (!isRecord(parsed)) return rawArguments
+  const repaired = repairMinimaxToolArguments(name, parsed, toolSchemas?.get(name))
+  if (repaired.fixes.length === 0) return rawArguments
+  return JSON.stringify(repaired.value)
 }
 
 function closeToolCalls(state: MinimaxStreamState): StreamChunk[] {

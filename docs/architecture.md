@@ -122,7 +122,7 @@
 
 客户端入口 `src/client/index.tsx` 挂载以下界面能力：
 
-- **设置里的「订阅服务」分区（`settings.section`）**：`ProviderHubSection` 以总览页为首页，一卡一条线路，展示启用开关、账号数与额度；点开卡片进入该线路的设置卡（`src/client/hub/providers.tsx` 是唯一的线路注册表，加线路只改这张表）。
+- **插件管理页上的配置页（`plugins.row.config`）**：`ProviderHubSection` 以总览页为首页，一卡一条线路，展示启用开关、账号数与额度；点开卡片进入该线路的设置卡（`src/client/hub/providers.tsx` 是唯一的线路注册表，加线路只改这张表）。
 - **共享号池 UI（`src/client/common/AccountPoolSection.tsx`）**：轮转策略、主账号、别名、冷却清理与存储后端切换在各线路卡片里复用同一份实现。
 - **全栈三语国际化（`zh` / `en` / `ru`）**：
   - 客户端共 15 个强类型 `LocaleNamespaceMap` 命名空间（一个主命名空间加 14 条线路的命名空间）；
@@ -132,14 +132,15 @@
 
 ## 6. 跨代际 DSH Harness 兼容策略
 
-`package.json` 的 `peerDependencies` 仍保留从 `0.1.2-alpha.5` 起的版本区间，那是给既有安装做依赖解析用的；**本版本实际只面向 `@deepseek-ai/dsh` `0.2.2-rc.3` 一代构建与验证**。历史兼容分支尚未全部清理，但不在支持范围内，也不要按旧代际的行为做新增设计。
+`package.json` 的 `peerDependencies` 仍保留从 `0.1.2-alpha.5` 起的版本区间，那是给既有安装做依赖解析用的；**本版本面向 `@deepseek-ai/dsh` `0.2.2-rc.3` 与 `0.2.3+` 两代构建与验证**。历史兼容分支尚未全部清理，但不在支持范围内，也不要按旧代际的行为做新增设计。
 
-仍然保留的兼容接缝有四处，改版本敏感代码时要知道它们在做什么：
+仍然保留的兼容接缝有五处，改版本敏感代码时要知道它们在做什么：
 
 1. **消息与工具结果模型（`llm-compat.ts`，0.1.7 分界）**：`<= 0.1.6` 把工具结果放在 user 消息的 `tool-result` 内容块里；`>= 0.1.7` 改为独立的 `role: 'tool'` 消息。所有 mapper 读同一套归一化词汇，`normalizeGenerateOptions` 在 adapter 边界做一次转换。
 2. **设置服务（`settings-compat.ts`，0.1.7 分界）**：0.1.7 之后 `ctx.settings.register` 消失，改为插件 `Config` 字段加 profile patch；0.1.2 到 0.1.6 仍只有 register 接缝，因此这里本地声明用到的那部分形状并在运行时探测。
 3. **凭据服务（`credentials-compat.ts`，0.2 分界）**：`ctx.credentials` 只从 0.2 起存在，本插件按结构类型而非包依赖读取它，宿主没有这条接缝时号池自然回落到平台密钥环。
 4. **Web 服务器来源（`webserver-compat.ts`）**：同时接受 `getOrigin()` 与 `host` / `port` 两种形态，用于生成本机回调与媒体回环地址。
+5. **中段系统消息与图片请求目标（`llm-compat.ts` / `request-images.ts`，0.2.3 分界）**：0.2.3 起一条 `system` 消息可以带多个文本块，也会在历史中段增量注入。所有 mapper 因此统一走四个 helper——`extractSystemText` 按 `\n\n` 拼接文本块，`leadingSystemEndIndex` 只认前导连续 system，`midConversationSystemToUserMessage` 把中段的转成原位 `user` + `<system-reminder>` 回合，`formatMidConversationSystemReminder` 负责包裹与转义。折叠中段 system 会改写缓存前缀的头部，因此除前导那一段外一律不动位置。图片请求目标同时填 `maxBytes`（0.1.3–0.2.2）与 `maxImageBytes` / `imageTargetBytes`（0.2.3+），由 `CompatImageRequestTarget` 承载。
 
 新增或扩展线路前按 `.dsh/skills/add-subscription-line/SKILL.md` 的接缝清单推进；改动版本敏感接缝时只在这四处归一化层里动手，不要为旧代际另开分支。
 

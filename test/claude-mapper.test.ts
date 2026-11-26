@@ -264,7 +264,7 @@ describe('The Claude Code identity block', () => {
     expect(system[1]).toEqual({ type: 'text', text: 'You are DSH.', cache_control: { type: 'ephemeral', ttl: '5m' } })
   })
 
-  it('folds a one-shot system header and role:system messages into block 1 without a system role on the wire', () => {
+  it('folds the one-shot header and the leading system turn into block 1, leaving the mid one where it was injected', () => {
     const built = buildClaudeRequestBody(options({
       system: 'Header prompt.',
       messages: [
@@ -275,9 +275,15 @@ describe('The Claude Code identity block', () => {
     }) as unknown as GenerateOptions)
     const system = systemBlocksOf(built)
     expect(system).toHaveLength(2)
-    expect(system[1]!.text).toBe('Header prompt.\n\nFirst system turn.\n\nLater system turn.')
-    // No system role survives on the wire.
+    // Only the leading contiguous run is folded: it is what the harness builds
+    // before the first user turn. A system message injected later stays at its
+    // own position (here a legal in-place slot) so the cached head never moves.
+    expect(system[1]!.text).toBe('Header prompt.\n\nFirst system turn.')
+    // claude-sonnet-4-6 declares no mid-conversation system support, so the
+    // later turn cannot stay a system role; it keeps its position as a user
+    // <system-reminder> turn, merged into the surrounding user turn.
     expect(messagesOf(built).map((message) => message.role)).toEqual(['user'])
+    expect(JSON.stringify(messagesOf(built))).toContain('Later system turn.')
     expect(leadingSystemText(options())).toBe('You are DSH.')
     expect(leadingSystemText(options({ messages: [] }) as unknown as GenerateOptions)).toBeUndefined()
   })
@@ -1300,7 +1306,7 @@ describe('Request image edge limits', () => {
     const images = await resolveRequestImages(request, reader)
     // Only the wide image is projected; the twenty small ones go out byte-for-byte
     // as stored, so their part of the cached prefix does not change.
-    expect(requests).toEqual([{ id: 'wide', target: { width: 2000, height: 876, maxPixels: Math.floor(2000 * 2000 * (1272 / 2904)), maxBytes: 3.5 * 1024 * 1024 } }])
+    expect(requests).toEqual([{ id: 'wide', target: { width: 2000, height: 876, maxPixels: Math.floor(2000 * 2000 * (1272 / 2904)), maxBytes: 3.5 * 1024 * 1024, maxImageBytes: 3.5 * 1024 * 1024, imageTargetBytes: 3.5 * 1024 * 1024 } }])
     expect(reads).toHaveLength(MANY_IMAGE_THRESHOLD)
     expect(reads).not.toContain('wide')
     expect(images.get('small-0')).toEqual({ kind: 'inline', mediaType: 'image/png', data: Buffer.from(STORED).toString('base64') })
@@ -1327,12 +1333,12 @@ describe('Request image edge limits', () => {
     const request = options({ messages: [{ role: 'user', source: { kind: 'user' }, content: [shot('tall', 4000, 8192)] }] }) as unknown as GenerateOptions
     const { reader, requests } = recordingReader()
     await resolveRequestImages(request, reader)
-    expect(requests).toEqual([{ id: 'tall', target: { width: 3906, height: 8000, maxPixels: 31250000, maxBytes: 3.5 * 1024 * 1024 } }])
+    expect(requests).toEqual([{ id: 'tall', target: { width: 3906, height: 8000, maxPixels: 31250000, maxBytes: 3.5 * 1024 * 1024, maxImageBytes: 3.5 * 1024 * 1024, imageTargetBytes: 3.5 * 1024 * 1024 } }])
   })
 
   it('keeps the aspect ratio by the long edge and leaves a reference without dimensions alone', () => {
     expect(requestImageEdgeTarget({ width: 1200, height: 3000 } as never, MANY_IMAGE_EDGE))
-      .toEqual({ width: 800, height: 2000, maxPixels: 1600000, maxBytes: 3.5 * 1024 * 1024 })
+      .toEqual({ width: 800, height: 2000, maxPixels: 1600000, maxBytes: 3.5 * 1024 * 1024, maxImageBytes: 3.5 * 1024 * 1024, imageTargetBytes: 3.5 * 1024 * 1024 })
     expect(requestImageEdgeTarget({ width: 2000, height: 2000 } as never, MANY_IMAGE_EDGE)).toBeUndefined()
     expect(requestImageEdgeTarget({ attachmentId: 'legacy' } as never, MANY_IMAGE_EDGE)).toBeUndefined()
   })
@@ -1417,10 +1423,14 @@ describe('Mid-conversation system messages', () => {
     expect(systemBlocksOf(built).map(block => block.text)).toEqual([CLAUDE_CODE_IDENTITY_TEXT, 'You are DSH.'])
   })
 
-  it('folds a system message followed by another user turn', () => {
+  it('keeps a system message followed by another user turn as a user reminder', () => {
+    // Not a legal in-place slot (the vendor wants the turn after it to be an
+    // assistant turn, or the request to end there), and folding it into the
+    // head would rewrite the cached prefix. It stays in place as a reminder.
     const built = build([user('first'), system('MID'), user('second')])
     expect(messagesOf(built).map(message => message.role)).not.toContain('system')
-    expect(String(systemBlocksOf(built).at(-1)?.text)).toContain('MID')
+    expect(JSON.stringify(messagesOf(built))).toContain('<system-reminder>\\nMID\\n</system-reminder>')
+    expect(String(systemBlocksOf(built).at(-1)?.text)).not.toContain('MID')
   })
 
   it('applies the same placement rule to an unknown current-model id', () => {
@@ -1434,15 +1444,22 @@ describe('Mid-conversation system messages', () => {
   it('does not group consecutive system messages into a forbidden position', () => {
     const built = build([user('ask'), system('FIRST'), system('SECOND'), assistant('answer')])
     expect(messagesOf(built).map(message => message.role)).not.toContain('system')
+    // SECOND follows another system message rather than a user turn, so it is
+    // not in a legal slot either; each one becomes its own reminder instead of
+    // the run being smuggled through as a single grouped system turn.
+    const wire = JSON.stringify(messagesOf(built))
+    expect(wire).toContain('<system-reminder>\\nFIRST\\n</system-reminder>')
+    expect(wire).toContain('<system-reminder>\\nSECOND\\n</system-reminder>')
     const top = String(systemBlocksOf(built).at(-1)?.text)
-    expect(top).toContain('FIRST')
-    expect(top).toContain('SECOND')
+    expect(top).not.toContain('FIRST')
+    expect(top).not.toContain('SECOND')
   })
 
-  it.each(['claude-sonnet-4-6', 'claude-sonnet-5'])('folds every historical system message for unsupported %s', model => {
+  it.each(['claude-sonnet-4-6', 'claude-sonnet-5'])('converts every historical system message into a reminder for unsupported %s', model => {
     const built = build([user('ask'), system('MID'), assistant('answer')], model)
     expect(messagesOf(built).map(message => message.role)).not.toContain('system')
-    expect(String(systemBlocksOf(built).at(-1)?.text)).toContain('MID')
+    expect(JSON.stringify(messagesOf(built))).toContain('<system-reminder>\\nMID\\n</system-reminder>')
+    expect(String(systemBlocksOf(built).at(-1)?.text)).not.toContain('MID')
   })
 })
 
@@ -1477,7 +1494,7 @@ describe('Per-image and per-request image budgets', () => {
     // The stored image fits the EDGE limit, so it is read as stored — and its
     // bytes are over the per-image ceiling, so the SAME scaling path is asked
     // again with a byte target and the source dimensions.
-    expect(requests).toEqual([{ id: 'fat', target: { width: 100, height: 100, maxBytes: 3.5 * 1024 * 1024 } }])
+    expect(requests).toEqual([{ id: 'fat', target: { width: 100, height: 100, maxBytes: 3.5 * 1024 * 1024, maxImageBytes: 3.5 * 1024 * 1024, imageTargetBytes: 3.5 * 1024 * 1024 } }])
     expect(images.get('fat')).toEqual({ kind: 'inline', mediaType: 'image/webp', data: Buffer.from(new Uint8Array(1024)).toString('base64') })
   })
 
