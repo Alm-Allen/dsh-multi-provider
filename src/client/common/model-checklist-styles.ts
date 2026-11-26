@@ -10,15 +10,15 @@ const CSS = `
 .dsh-mcl-head{align-items:center;display:flex;justify-content:space-between;min-height:28px;padding:2px 2px 6px}
 .dsh-mcl-count{color:var(--dsw-alias-label-caption,#a6a094);font-size:11px;letter-spacing:.02em}
 .dsh-mcl-head-actions{display:inline-flex;gap:4px}
-.dsh-mcl-action{background:transparent;border:none;border-radius:5px;color:var(--dsw-alias-label-link,#3278d4);cursor:pointer;font:inherit;font-size:12px;padding:3px 7px}
+.dsh-mcl-action{background:transparent;border:none;border-radius:var(--dsw-radius-xs);color:var(--dsw-alias-label-link,#3278d4);cursor:pointer;font:inherit;font-size:12px;padding:3px 7px}
 .dsh-mcl-action:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover,rgba(0,0,0,.05))}
 .dsh-mcl-action:disabled{cursor:default;opacity:.45}
-.dsh-mcl-action:focus-visible{outline:2px solid var(--dsw-alias-button-info-fill,#397ee8);outline-offset:2px}
+.dsh-mcl-action:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:2px}
 .dsh-mcl-list{display:flex;flex-direction:column;gap:1px}
-.dsh-mcl-option{align-items:center;background:transparent;border:none;border-radius:6px;color:var(--dsw-alias-label-primary,#141413);cursor:pointer;display:flex;font:inherit;gap:9px;min-height:34px;padding:3px 8px;text-align:left;width:100%}
+.dsh-mcl-option{align-items:center;background:transparent;border:none;border-radius:var(--dsw-radius-sm);color:var(--dsw-alias-label-primary,#141413);cursor:pointer;display:flex;font:inherit;gap:9px;min-height:34px;padding:3px 8px;text-align:left;width:100%}
 .dsh-mcl-option:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover,rgba(0,0,0,.06))}
 .dsh-mcl-option:disabled{cursor:default;opacity:.55}
-.dsh-mcl-option:focus-visible{outline:2px solid var(--dsw-alias-button-info-fill,#397ee8);outline-offset:-2px}
+.dsh-mcl-option:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:-2px}
 .dsh-mcl-option>svg{flex:none}
 .dsh-mcl-copy{display:flex;flex:1;flex-direction:column;gap:1px;min-width:0}
 .dsh-mcl-name{font-size:13px;font-weight:500;line-height:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

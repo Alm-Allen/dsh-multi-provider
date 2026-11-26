@@ -21,7 +21,7 @@
 ```text
 .
 ├── src/
-│   ├── index.ts                  # 唯一宿主入口：Config schema、15 条线路接线、公开类型再导出
+│   ├── index.ts                  # 唯一宿主入口：Config schema、16 条线路接线、公开类型再导出
 │   ├── compat.ts                 # 跨层常量：ROUTE_PREFIX、PLUGIN_VERSION、Codex 的 OAuth 与上游端点
 │   ├── host/                     # Node.js 宿主侧实现
 │   │   ├── common/               # 共享内核（号池、存储、代理、看门狗、图片预算、i18n 等）
@@ -33,10 +33,11 @@
 │   │   ├── kimi-code/            # Kimi Code 线路
 │   │   ├── minimax-code/         # MiniMax Code 线路
 │   │   ├── ollama/               # Ollama Cloud 线路
+│   │   ├── opencode-go/          # OpenCode Go：多 Key 号池、四协议面、额度窗口
 │   │   ├── opendesign/           # OpenDesign 线路
 │   │   ├── qianwen-token-plan/   # Qwen Token Plan：单 Key、显式缓存与密文思考回放
 │   │   ├── qoder/                # Qoder 线路
-│   │   ├── relayone/             # RelayOne：动态分组、三协议、单 Key
+│   │   ├── relayone/             # RelayOne：动态分组、三协议、Key 号池（手动切换）
 │   │   ├── step-code/            # Step Code 线路
 │   │   ├── workbuddy/            # WorkBuddy 线路
 │   │   └── <根目录文件>           # Codex（ChatGPT 订阅）线路本体：adapter / oauth-service / responses-client / routes 等
@@ -51,7 +52,7 @@
 └── docs/                         # 参考手册
 ```
 
-`src/host/` 根目录下的文件就是 Codex 线路本身（`adapter.ts`、`oauth-service.ts`、`responses-client.ts`、`responses-mapper.ts`、`codex-account-pool.ts`、`codex-catalog.ts`、`routes.ts`）；其余 14 条线路各占一个子目录。新增线路时按 `.dsh/skills/add-subscription-line/SKILL.md` 的接缝清单推进。
+`src/host/` 根目录下的文件就是 Codex 线路本身（`adapter.ts`、`oauth-service.ts`、`responses-client.ts`、`responses-mapper.ts`、`codex-account-pool.ts`、`codex-catalog.ts`、`routes.ts`）；其余 15 条线路各占一个子目录。新增线路时按 `.dsh/skills/add-subscription-line/SKILL.md` 的接缝清单推进。
 
 ### 包导出（`package.json#exports`）
 
@@ -125,7 +126,7 @@
 - **插件管理页上的配置页（`plugins.row.config`）**：`ProviderHubSection` 以总览页为首页，一卡一条线路，展示启用开关、账号数与额度；点开卡片进入该线路的设置卡（`src/client/hub/providers.tsx` 是唯一的线路注册表，加线路只改这张表）。
 - **共享号池 UI（`src/client/common/AccountPoolSection.tsx`）**：轮转策略、主账号、别名、冷却清理与存储后端切换在各线路卡片里复用同一份实现。
 - **全栈三语国际化（`zh` / `en` / `ru`）**：
-  - 客户端共 15 个强类型 `LocaleNamespaceMap` 命名空间（一个主命名空间加 14 条线路的命名空间）；
+  - 客户端共 16 个强类型 `LocaleNamespaceMap` 命名空间（一个主命名空间加 15 条线路的命名空间）；
   - 客户端通过 `installHostLocaleMirror` 把当前激活语言同步到宿主 `POST /api/dsh-multi-provider/i18n/locale`，使宿主侧的线路显示名、号池报错、登录引导与限流文案同步支持三种语言。
 
 ---

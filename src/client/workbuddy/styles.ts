@@ -22,12 +22,12 @@ export const STYLE_ID = 'dsh-workbuddy-settings-style'
  */
 export function installWorkBuddyStyles(): void {
   installPluginStyle('workbuddy', `
-.dsh-wb-mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11px}
+.dsh-wb-mono{font-family:var(--ds-font-family-code);font-size:11px}
 .dsha-account-add-actions{display:flex;flex-wrap:wrap;gap:8px}
 /* The whole-pool state banner. It renders BEFORE the account list on purpose:
    a paused pool means nothing is routable, and a list of green account cards
    above that sentence reads as "available" whatever the banner says. */
-.dsh-wb-pool{background:var(--dsw-alias-bg-layer-2);border:0.5px solid var(--dsw-alias-border-l2);border-radius:8px;display:flex;flex-direction:column;gap:4px;margin:0 0 14px;padding:10px 12px}
+.dsh-wb-pool{background:var(--dsw-alias-bg-layer-2);border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);display:flex;flex-direction:column;gap:4px;margin:0 0 14px;padding:10px 12px}
 .dsh-wb-pool-title{align-items:center;display:flex;font-size:12px;font-weight:600;gap:8px}
 .dsh-wb-pool-body{color:var(--dsw-alias-label-secondary);font-size:12px;line-height:1.5}
 .dsh-wb-pool-meta{color:var(--dsw-alias-label-tertiary);font-size:11px}
@@ -46,13 +46,13 @@ export function installWorkBuddyStyles(): void {
 .dsh-wb-fields{display:grid;gap:10px;margin:10px 0 14px}
 .dsh-wb-field{align-items:center;display:flex;font-size:12px;gap:12px;justify-content:space-between}
 .dsh-wb-control{align-items:center;display:flex;gap:8px}
-.dsh-wb-control input{background:var(--dsw-alias-bg-layer-2);border:0.5px solid var(--dsw-alias-border-l2);border-radius:7px;color:var(--dsw-alias-label-primary);font:inherit;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px;padding:7px 9px;width:120px;text-align:right;box-sizing:border-box}
+.dsh-wb-control input{background:var(--dsw-alias-bg-layer-2);border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);color:var(--dsw-alias-label-primary);font:inherit;font-family:var(--ds-font-family-code);font-size:12px;padding:7px 9px;width:120px;text-align:right;box-sizing:border-box}
 .dsh-wb-control input:disabled{opacity:.5}
 .dsh-wb-control small{color:var(--dsw-alias-label-tertiary);font-size:11px;width:52px;text-align:left}
 /* One control row: a flexible input with its actions beside it, never wrapped
    into two ragged lines. */
 .dsh-wb-inputrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0 14px}
-.dsh-wb-inputrow>input{background:var(--dsw-alias-bg-layer-2);border:0.5px solid var(--dsw-alias-border-l2);border-radius:7px;color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;padding:7px 9px;flex:1 1 260px;min-width:220px;max-width:420px;box-sizing:border-box}
+.dsh-wb-inputrow>input{background:var(--dsw-alias-bg-layer-2);border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;padding:7px 9px;flex:1 1 260px;min-width:220px;max-width:420px;box-sizing:border-box}
 .dsh-wb-inputrow>input:disabled{opacity:.5}
 
 `, STYLE_ID)

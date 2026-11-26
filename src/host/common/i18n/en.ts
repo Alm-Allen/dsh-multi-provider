@@ -163,6 +163,7 @@ export const en: Record<HostLocaleKey, string> = {
   'provider.qianwen-token-plan': 'Qwen Token Plan',
   'provider.relayone': 'RelayOne',
   'provider.claude-api': 'Claude API',
+  'provider.opencode-go': 'OpenCode Go (Subscription)',
   'qwen.notConfigured': 'Configure a Qwen Token Plan API key in settings first.',
   'qwen.invalidApiKey': 'The Qwen Token Plan API key is empty or too long.',
   'qwen.responseMissingChoices': 'The Qianwen response is missing choices.',

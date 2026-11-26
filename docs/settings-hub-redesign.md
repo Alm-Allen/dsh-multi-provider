@@ -131,7 +131,7 @@ export function ProviderHubSection({ t, view, onModelChange }: Props) {
 
 ### 3.2 共享 ModelChecklist（claude-style 行语言）
 
-从 claude-style 模型选择器提炼的四件套：**品牌 lockup（行首）→ 模型名（500 字重）→ 单行描述（三级色，11px）→ 右侧选中态**，行高 32px、圆角 6px、hover 底色。行尾的选中态是圆点：选中为实心对勾，未选中为空心圈——比裸 checkbox 更贴近选择器语言，又保留多选语义。
+从 claude-style 模型选择器提炼的四件套：**品牌 lockup（行首）→ 模型名（500 字重）→ 单行描述（三级色，11px）→ 右侧选中态**，行高 32px、圆角 `--dsw-radius-sm`、hover 底色。行尾的选中态是圆点：选中为实心对勾，未选中为空心圈——比裸 checkbox 更贴近选择器语言，又保留多选语义。
 
 ```tsx
 export interface ModelChecklistItem { id: string; name: string; hint?: string; enabled: boolean }
@@ -184,7 +184,7 @@ export function ModelChecklist(props: {
 
 逐条线路的 mark 来源、抓取日期与 sha256 记录在 `brand-icons.tsx` 的条目注释里，不在此表重复。
 
-统一呈现在 40×40 圆角 tile 上（`--dsh-hub-brand` 变量承载品牌色，底色 `color-mix` 8%，暗色自动跟随 token）。单字标用同色系 700 字重字母。
+统一呈现在 40×40 圆角 tile 上（`--dsw-radius-md`；底色取平台的 `--dsw-alias-card-tile-fill`，令牌缺失时回落 `color-mix` 10%，两套主题都跟随）。单字标用同色系 700 字重字母。
 
 ## 5. 交互细则（与实现一一对应）
 

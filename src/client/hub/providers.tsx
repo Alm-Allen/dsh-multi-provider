@@ -40,6 +40,8 @@ import { RelayOneSection } from '../relayone/RelayOneSection.tsx'
 import { RELAYONE_PROVIDER_NAME, RELAYONE_ROUTE_PREFIX } from '../../shared/relayone-contracts.ts'
 import { ClaudeApiSection } from '../claude-api/ClaudeApiSection.tsx'
 import { CLAUDE_API_PROVIDER_NAME, CLAUDE_API_ROUTE_PREFIX } from '../../shared/claude-api-contracts.ts'
+import { OpenCodeGoSection } from '../opencode-go/OpenCodeGoSection.tsx'
+import { OPENCODE_GO_PROVIDER_NAME, OPENCODE_GO_ROUTE_PREFIX } from '../../shared/opencode-go-contracts.ts'
 import type { HubProviderId } from './brand-icons.tsx'
 
 /** What the detail page hands to a mounted section. */
@@ -227,6 +229,12 @@ export const HUB_PROVIDERS: readonly HubProviderDescriptor[] = [
     id: 'relayone', proxyLine: 'relayone', name: RELAYONE_PROVIDER_NAME,
     setEnabled: (enabled) => postLineSettings(RELAYONE_ROUTE_PREFIX, { enabled }),
     renderDetail: ({ onModelChange }) => <RelayOneSection onModelChange={onModelChange} />,
+  },
+  {
+    // OpenCode Go（订阅）：同样追加在末尾。既有多账号线路的顺序一个都没有挪动。
+    id: 'opencode-go', proxyLine: 'opencode-go', name: OPENCODE_GO_PROVIDER_NAME,
+    setEnabled: (enabled) => postLineSettings(OPENCODE_GO_ROUTE_PREFIX, { enabled }),
+    renderDetail: ({ onModelChange }) => <OpenCodeGoSection onModelChange={onModelChange} />,
   },
 ]
 

@@ -217,6 +217,7 @@ export const dictionary: Record<LocaleKey, string> = {
     'cardName.qianwen-token-plan': 'Qwen Token Plan',
   'cardName.relayone': 'RelayOne',
   'cardName.claude-api': 'Claude API',
+  'cardName.opencode-go': 'OpenCode Go (подписка)',
     modelChecklistCount: 'Включено {count}/{total}',
   codeRunTitle: 'Код',
   codeRunOutput: 'Вывод',

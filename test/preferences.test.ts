@@ -5,6 +5,7 @@ import path from 'node:path'
 import z from '@deepseek-ai/schemastery'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FilePreferencesStore, preferencesPath } from '../src/host/common/file-preferences.ts'
+import { LINE_PROXY_PROVIDER_IDS } from '../src/shared/contracts.ts'
 import { registerPreferenceStore } from '../src/host/preferences.ts'
 import {
   FileModelSettingsStore as CommandCodeModelSettingsStore,
@@ -96,7 +97,7 @@ describe('subscription preferences', () => {
     await fsp.writeFile(preferencesPath(), JSON.stringify({ proxyMode: 'direct', customProxyUrl: null }), 'utf8')
     await migrated.hydrate()
     const lines = migrated.status().lineProxies ?? {}
-    expect(Object.keys(lines)).toHaveLength(15)
+    expect(Object.keys(lines)).toHaveLength(LINE_PROXY_PROVIDER_IDS.length)
     expect(Object.values(lines).every((entry) => entry.mode === 'direct')).toBe(true)
 
     // A later per-line edit survives a restart; the migration never runs again.

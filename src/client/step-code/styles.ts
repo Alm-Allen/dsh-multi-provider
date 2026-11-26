@@ -32,7 +32,7 @@ export function installStepCodeStyles(): void {
 /* 登录流程块是**临时内容**：idle 时整块不渲染，因此它是一条顶部分隔线加间距，
    不再有底边——下面紧接着就是兜底入口行，两条线会把中间那一段夹成夹心。 */
 .dshsc-flow{border-top:0.5px solid var(--dsw-alias-border-l2);display:flex;flex-direction:column;gap:10px;margin-top:12px;padding-top:12px}
-.dshsc-flow-url{background:var(--dsw-alias-bg-layer-1,rgba(127,127,127,.14));border:0.5px solid var(--dsw-alias-border-l2);border-radius:7px;color:var(--dsw-alias-label-primary);font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11px;overflow-wrap:anywhere;padding:8px 10px;user-select:all}
+.dshsc-flow-url{background:var(--dsw-alias-bg-layer-1,rgba(127,127,127,.14));border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);color:var(--dsw-alias-label-primary);font-family:var(--ds-font-family-code);font-size:11px;overflow-wrap:anywhere;padding:8px 10px;user-select:all}
 /* 兜底入口行：闲置时只有一行——idle 说明占左侧剩余宽度，手工粘贴开关在右侧。
    展开的面板用 flex-basis:100% 折到下一行占满整宽，所以窄屏回落是自然换行，
    不需要额外的媒体查询（与 GLM 卡同一套写法）。 */
@@ -41,7 +41,7 @@ export function installStepCodeStyles(): void {
 .dshsc-paste-body{display:flex;flex:1 1 100%;flex-direction:column;gap:8px}
 .dshsc-paste-row{align-items:center;display:flex;flex-wrap:wrap;gap:8px}
 .dshsc-paste-row input{flex:1 1 260px;min-width:200px}
-.dshsc-mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11px;overflow-wrap:anywhere}
+.dshsc-mono{font-family:var(--ds-font-family-code);font-size:11px;overflow-wrap:anywhere}
 .dshsc-model-meta{color:var(--dsw-alias-label-tertiary);font-size:11px;margin-left:5px}
 .dshsc-quota-list{display:flex;flex-direction:column;gap:9px;margin-top:12px}
 .dshsc-quota-row{align-items:center;display:flex;flex-wrap:wrap;gap:8px}

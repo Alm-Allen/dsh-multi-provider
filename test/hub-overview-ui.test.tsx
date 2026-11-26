@@ -172,7 +172,7 @@ describe('HubOverview', () => {
     await render()
     expect(cards()).toHaveLength(HUB_PROVIDERS.length)
     expect(cards().map((card) => card.querySelector('.dsh-hub-card-name')?.textContent))
-      .toEqual(['ChatGPT', 'Command Code', 'Kimi Code', 'MiniMax Code', 'GLM（ZCode 账号）', 'Claude', 'Claude API', 'Ollama', 'Step Code（Step Plan 订阅）', 'Cline Pass', 'Qoder（订阅）', 'OpenDesign', 'WorkBuddy', 'Qwen Token Plan（千问）', 'RelayOne'])
+      .toEqual(['ChatGPT', 'Command Code', 'Kimi Code', 'MiniMax Code', 'GLM（ZCode 账号）', 'Claude', 'Claude API', 'Ollama', 'Step Code（Step Plan 订阅）', 'Cline Pass', 'Qoder（订阅）', 'OpenDesign', 'WorkBuddy', 'Qwen Token Plan（千问）', 'RelayOne', 'OpenCode Go（订阅）'])
     expect(cards()[0]!.textContent).toContain('2 个账号')
     expect(cards()[0]!.textContent).toContain('2/11 个模型可用')
     // A disabled line's card is marked and leads with the state.
@@ -180,12 +180,12 @@ describe('HubOverview', () => {
     expect(cards()[1]!.textContent).toContain('已停用')
     // Ollama has no switch; every other card does.
     expect(cards()[7]!.querySelector('[role="switch"]')).toBeNull()
-    expect(container.querySelectorAll('[role="switch"]')).toHaveLength(14)
+    expect(container.querySelectorAll('[role="switch"]')).toHaveLength(HUB_PROVIDERS.length - 1)
     // RelayOne stays present; upstream adds drag handles and per-line proxy shortcuts.
     expect(container.querySelectorAll('.dsh-hub-brand-tile')).toHaveLength(HUB_PROVIDERS.length)
     expect(container.querySelectorAll('.dsh-hub-drag-handle')).toHaveLength(HUB_PROVIDERS.length)
     // Every line owns its networking through the host, so every card gets a proxy select.
-    expect(container.querySelectorAll('.dsh-hub-proxy-select')).toHaveLength(15)
+    expect(container.querySelectorAll('.dsh-hub-proxy-select')).toHaveLength(HUB_PROVIDERS.length)
   })
 
   it('drills into the detail page from a card click', async () => {
@@ -276,7 +276,7 @@ describe('HubOverview', () => {
       .toEqual(['Command Code', 'Kimi Code', 'ChatGPT', 'MiniMax Code'])
     expect(JSON.parse(localStorage.getItem(HUB_PROVIDER_ORDER_STORAGE_KEY)!)).toEqual([
       'command-code', 'kimi-code', 'chatgpt', 'minimax-code', 'glm-coding-plan', 'claude', 'claude-api', 'ollama',
-      'step-code', 'cline-pass', 'qoder', 'opendesign', 'workbuddy', 'qianwen-token-plan', 'relayone',
+      'step-code', 'cline-pass', 'qoder', 'opendesign', 'workbuddy', 'qianwen-token-plan', 'relayone', 'opencode-go',
     ])
     expect(dataTransfer.setData).toHaveBeenCalledWith('text/plain', 'chatgpt')
     expect(onOpen).not.toHaveBeenCalled()

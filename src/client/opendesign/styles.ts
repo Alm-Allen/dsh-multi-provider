@@ -16,8 +16,8 @@ import { installPluginStyle } from '../common/plugin-style.ts'
  */
 export function installOpenDesignStyles(): void {
   installPluginStyle('opendesign', `
-.dshod-input{background:var(--dsw-alias-bg-layer-2);border:0.5px solid var(--dsw-alias-border-l2);border-radius:7px;color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;padding:7px 10px;box-sizing:border-box}
-.dshod-input:focus-visible{outline:2px solid var(--dsw-alias-button-info-fill,#397ee8);outline-offset:1px}
+.dshod-input{background:var(--dsw-alias-bg-layer-2);border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;padding:7px 10px;box-sizing:border-box}
+.dshod-input:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:1px}
 .dshod-input:disabled{opacity:.5}
 .dshod-keyform{display:flex;flex-direction:column;gap:8px;align-items:stretch;margin-top:8px}
 .dshod-keyrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px}
@@ -28,11 +28,11 @@ export function installOpenDesignStyles(): void {
 .dshod-details ul{margin:6px 0 0;padding-left:18px;display:flex;flex-direction:column;gap:4px}
 .dshod-flow{border-top:0.5px solid var(--dsw-alias-border-l2);display:flex;flex-direction:column;gap:8px;margin-top:10px;padding-top:10px}
 .dshod-login-row{align-items:center;display:flex;gap:12px;flex-wrap:wrap;margin:4px 0}
-.dshod-login-code{border:0.5px solid var(--dsw-alias-brand-primary);border-radius:8px;color:var(--dsw-alias-label-primary);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:20px;font-weight:700;letter-spacing:.18em;padding:6px 14px}
+.dshod-login-code{border:0.5px solid var(--dsw-alias-brand-primary);border-radius:var(--dsw-radius-sm);color:var(--dsw-alias-label-primary);font-family:var(--ds-font-family-code);font-size:20px;font-weight:700;letter-spacing:.18em;padding:6px 14px}
 .dshod-paste{align-items:center;display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;margin-top:8px}
 .dshod-paste-note{font-size:12px}
 .dshod-warning{color:var(--dsw-alias-label-warning,#d9913b);font-size:12px}
-.dshod-quota{border:0.5px solid var(--dsw-alias-border-l2);border-radius:8px;display:flex;flex-direction:column;gap:6px;margin-top:8px;padding:10px 12px}
+.dshod-quota{border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);display:flex;flex-direction:column;gap:6px;margin-top:8px;padding:10px 12px}
 .dshod-quota-head{align-items:baseline;display:flex;flex-wrap:wrap;gap:8px}
 .dshod-quota-account{color:var(--dsw-alias-label-primary);font-weight:600}
 .dshod-quota-plan{color:var(--dsw-alias-label-primary);font-size:12px}
@@ -50,8 +50,8 @@ export function installOpenDesignStyles(): void {
 .dshod-meter-fill{background:var(--dsw-alias-brand-primary);display:block;height:100%;transition:width .2s ease}
 .dshod-adv-control{width:240px;max-width:100%;flex:none}
 .dshod-adv-control.dsha-select{max-width:240px;min-width:240px;width:240px}
-.dshod-adv-mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
-.dshod-adv-num{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;text-align:right;font-variant-numeric:tabular-nums}
+.dshod-adv-mono{font-family:var(--ds-font-family-code)}
+.dshod-adv-num{font-family:var(--ds-font-family-code);text-align:right;font-variant-numeric:tabular-nums}
 @media(max-width:720px){
   .dshod-adv-control,.dshod-adv-control.dsha-select{width:100%;max-width:none;min-width:0}
 }

@@ -2,7 +2,7 @@
 
 面向 **DeepSeek Harness（DSH）** 的多订阅接入插件包。
 
-插件最初为接入 ChatGPT Plus / Pro / Business 订阅的 Codex 模型而建，现在是一个统一的多订阅服务中枢：在单一插件包内提供 **15 条相互隔离的模型供应线路**、跨平台加密多账号池、逐线路网络代理与额度展示。
+插件最初为接入 ChatGPT Plus / Pro / Business 订阅的 Codex 模型而建，现在是一个统一的多订阅服务中枢：在单一插件包内提供 **16 条相互隔离的模型供应线路**、跨平台加密多账号池、逐线路网络代理与额度展示。
 
 - **跨平台**：Windows、macOS、Linux（含无桌面密钥环的远程服务器部署模式）
 - **宿主面向**：为 `@deepseek-ai/dsh` `0.2.2-rc.3` 一代构建与验证
@@ -28,7 +28,7 @@
 
 ## 供应线路总览
 
-插件同时注册 **15 条相互隔离的供应线路**。每条线路拥有独立的 Provider ID、凭据存储、模型目录与上下文窗口覆盖；支持账号池的线路另有独立轮换策略。任意一条线路限流或故障均不影响其它线路。
+插件同时注册 **16 条相互隔离的供应线路**。每条线路拥有独立的 Provider ID、凭据存储、模型目录与上下文窗口覆盖；支持账号池的线路另有独立轮换策略。任意一条线路限流或故障均不影响其它线路。
 
 | Provider ID | 订阅 / 服务 | 传输协议 | 登录与凭据方式 | 模型目录来源 |
 | --- | --- | --- | --- | --- |
@@ -47,6 +47,7 @@
 | `workbuddy-subscription` | WorkBuddy（CodeBuddy 国区 / 国际区） | OpenAI `/v2/chat/completions`；国区 Claude 走 `/v1/messages` | 浏览器轮询授权 / 只读采纳 CodeBuddy 桌面登录态 | 实时 `/v3/config` + 本地快照与随包兜底 |
 | `qianwen-token-plan` | Qwen Token Plan（千问） | OpenAI Chat Completions | 单个套餐专属 API Key（主机加密存储，无账号池） | 官方个人版 / 团队版静态能力表 |
 | `relayone` | RelayOne 中转站 | Responses / Chat Completions / Anthropic Messages 自动选择 | 单个 API Key（主机加密存储，无账号池） | 当前 Key 的 `/v1/models` + 公开分组与协议元数据 + 凭据隔离快照 |
+| `opencode-go` | OpenCode Go 订阅 | 按模型：Chat Completions / Responses / Anthropic Messages / Gemini generateContent | OpenCode Console API Key（可多个，独立账号池） | 当前账号的 `/v1/models` + 按账号隔离快照 |
 
 > **合规与风险提示**：
 > - `claude-subscription` 通过订阅 OAuth 凭据模拟官方 CLI 身份转发请求，与 Anthropic 现行服务条款存在冲突，未获官方授权，存在账号被限制或封禁的风险。

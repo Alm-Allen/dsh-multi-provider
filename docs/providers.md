@@ -25,6 +25,7 @@
 15. [Qwen Token Plan（千问）：`qianwen-token-plan`](#15-qwen-token-plan千问qianwen-token-plan)
 16. [RelayOne：`relayone`](#16-relayonerelayone)
 17. [Claude API：`claude-api`](#17-claude-apiclaude-api)
+18. [OpenCode Go（订阅）：`opencode-go`](#18-opencode-go订阅opencode-go)
 
 ---
 
@@ -47,8 +48,9 @@
 | `workbuddy-subscription` | WorkBuddy（CodeBuddy 订阅） | OpenAI `/v2/chat/completions`；国区 Claude 走 `/v1/messages` | 浏览器轮询授权 / 只读采纳 CodeBuddy 桌面端登录态 | 实时 `/v3/config` + 本地快照与随包兜底 | `/workbuddy/api` |
 | `ollama` | Ollama | Ollama Native `/api/chat` + OpenAI `/v1/chat/completions` | 粘贴 Ollama Cloud API Key | 实时 `/api/tags` + `/api/show` 按模型元数据探测 | `/ollama/api` |
 | `qianwen-token-plan` | Qwen Token Plan（千问） | OpenAI Chat Completions | 单个 Token Plan 专属 API Key，系统加密存储；无账号池 | 官方个人版/团队版 23 个文本与视觉理解模型静态能力表 | `/qianwen-token-plan/api` |
-| `relayone` | RelayOne | Responses / Chat / Anthropic Messages | 单个 API Key，系统加密存储；无账号池 | 当前 Key live listing + 分组/端点元数据 + 凭据隔离快照 | `/relayone/api` |
+| `relayone` | RelayOne | Responses / Chat / Anthropic Messages | 多 API Key 存储 + 手动切换，系统加密存储 | 当前 Key live listing + 分组/端点元数据 + 凭据隔离快照 | `/relayone/api` |
 | `claude-api` | Claude API | Anthropic Messages（官方 Claude Code 形态） | 单个 API Key，系统加密存储；无账号池 | 当前 Key live listing + 随包能力表 + 凭据隔离快照 | `/claude-api/api` |
+| `opencode-go` | OpenCode Go（订阅） | 按目录逐模型：Chat Completions / Responses / Messages / Gemini generateContent | OpenCode Console API Key（可多个），独立账号池；`OPENCODE_API_KEY` 作为既有安装的单账号投影 | 当前账号 live `/v1/models` + 按账号隔离快照 | `/opencode-go/api` |
 
 > **合规与风险声明**：
 > - `claude-subscription` 使用订阅 OAuth 凭据模拟客户端身份转发请求，与 Anthropic 现行服务条款冲突，未获官方授权，存在账号受限或封禁风险。
@@ -341,13 +343,14 @@
 
 ## 16. RelayOne：`relayone`
 
-- **鉴权**：一个 RelayOne `sk-` API Key，Bearer 鉴权；Windows DPAPI / macOS Keychain / Linux Secret Service，无账号池。
-- **目录**：当前 Key 的 `GET /v1/models` 决定可用 id；公开 `/api/pricing` 只补充分组、端点、vendor 与媒体元数据。快照按 Key 指纹隔离，后台 TTL 刷新，内容变化才通知模型选择器。
+- **鉴权**：一个或多个 RelayOne `sk-` API Key，Bearer 鉴权；Windows DPAPI / macOS Keychain / Linux Secret Service（或设置里选的 DSH 凭据库）。每个 Key 入库前先向 `/v1/models` 验证。
+- **号池（手动切换，不轮询）**：一个 RelayOne token 按 Key 计费，所以一条请求悄悄落到用户没选的 Key 上是错误行为。设置卡里「切换到此 Key」决定后续所有请求用哪一把，选择持久化；401/403 只把该 Key 标为拒绝，429 只记 60 秒冷却，两者都不换号——请求失败，卡片提示切换。升级前保存的单 Key 文件投影为 `acc_primary` 并继续作为镜像目标，已有安装不需要重新录入。
+- **目录**：当前选中 Key 的 `GET /v1/models` 决定可用 id；公开 `/api/pricing` 只补充分组、端点、vendor 与媒体元数据。快照按 Key 指纹隔离，后台 TTL 刷新，内容变化才通知模型选择器。
 - **协议**：OpenAI 优先 `/v1/responses`，Claude 优先 `/v1/messages`，其他对话模型使用 `/v1/chat/completions`。仅明确协议不支持且在流输出前回退。
-- **额度**：通过官方 `GET /api/usage/token` 读取当前 Key 的授予/已用/剩余额度，结合 `/api/status` 的 `quota_per_unit` 显示百分比与美元；无限令牌与有限账户余额并存时取有效较小值。
+- **额度**：通过官方 `GET /api/usage/token` 读取当前选中 Key 的授予/已用/剩余额度，结合 `/api/status` 的 `quota_per_unit` 显示百分比与美元；无限令牌与有限账户余额并存时取有效较小值。切换 Key 后会重新读取。
 - **会话粘性**：同一 Key、模型和 DSH 会话使用稳定的匿名标识：Responses 及 GPT 的 Chat 回退发送 `prompt_cache_key`，Anthropic Messages 发送 `metadata.user_id`。身份不明或辅助请求不共用主会话键。是否复用渠道取决于网关配置；缓存读取量以实际 `usage` 为准。
 - **GPT 本地策略**：默认上下文 272K，可覆盖 500K；完整推理档位原值透传，覆盖值作为独立元数据显示，不改变模型名。
-- **路由**：`GET status`、`PUT/DELETE credentials`、`GET/PATCH settings`、`POST catalog/refresh`、`POST connection/test`；写操作全部同源校验。
+- **路由**：`GET status`、`PUT/DELETE credentials`、`POST accounts`（`add` / `test` / `use` / `set-primary` / `set-alias` / `delete` / `clear-cooldown`）、`GET/PATCH settings`、`POST catalog/refresh`、`POST connection/test`；写操作全部同源校验。号池存在时旧的 `PUT credentials` 等价于 `add`（先验证再入库）。
 - **验证边界**：公开契约与离线 mock 已验证；没有真实 Key 时不声称付费生成成功。
 
 ## 17. Claude API：`claude-api`
@@ -360,3 +363,17 @@
 - **不做**：额度显示与输入框徽章、账号池、原生 API 形态、阈值压缩、任务预算。
 - **路由**：`GET status`、`POST settings`、`POST key`、`DELETE key`、`POST test`、`POST catalog/refresh`；写操作全部同源校验。
 - **验证边界**：第一方字段和 cch 有抓包/算法及离线最终 body 验证；旧能力曾兼容网关实测。新形态未直连官方端点实测，真实订阅 cache_touch、交互式多轮计数器、部分模型快速模式和 Mythos 可用性未验证。
+
+## 18. OpenCode Go（订阅）：`opencode-go`
+
+- **鉴权**：OpenCode Console 创建的个人或服务账号 API Key，Bearer 认证。凭据只落在 Windows DPAPI / macOS Keychain / Linux Secret Service（或设置里选的 DSH 凭据库），状态 DTO 不带 Key。已存在的单 Key 安装以 `OPENCODE_API_KEY` 投影为主账号并继续作为镜像目标，无需重新录入。
+- **号池**：复用共享号池内核，按「预计额度压力」排序：月度用量限额（`go` / `go-plus` / `go-teams`，来自目录的 `go.monthly_usage`）与三个额度窗口的已用比例，加上本轮 allowance 记录，算出一个压力值；没有事实的账号不参与排序。设置页选中的账号永远优先。401/403 标记该账号凭据失效，429 记 60 秒冷却，两者都只在主轮次尚无输出时换下一个账号。
+- **目录**：当前账号的 `GET /v1/models` 决定可用 id，只接受 `type: 'chat'` 条目；上下文窗口、输出上限、思考档位、工具支持、图像输入、训练/ZDR/区域限制标记、月度用量都从条目读。条目自带的 `api.base_url` 只有落在官方四个 Go 端点时才被采用，其余一律回落 Chat，避免把 Key 发到目录声明的任意来源。快照按账号隔离，刷新后内容变化才通知模型选择器。
+- **四协议面**：每个模型条目声明一种协议——Chat Completions、Responses、Anthropic Messages、Gemini `generateContent`，请求体由各自的 mapper 构造。非 Chat 协议被上游明确拒绝时（404 且不是「模型不存在」、405、415，或 400/422 里的 unsupported api/protocol/endpoint 一类语句）在流输出前降级到 Chat 重发一次；上下文溢出、超限与普通 400 不算协议不支持。
+- **思考档位**：七档 `none/minimal/low/medium/high/xhigh/max` 原样透传，但只有模型条目声明了的档位才会发送；设置页的默认档位也遵守同一条规则。Messages 面按模型条目的自适应思考策略决定 `thinking` 形状与预算，预算不足时抬高 `max_tokens` 而不是缩小思考。
+- **会话粘性**：同一 DSH 会话在同一账号下复用稳定的 `x-opencode-session`（`ses_dsh_` + 账号与会话的哈希），换账号即换标识；辅助请求不共用主会话标识。
+- **额度**：`GET /v1/usage` 的 rolling（5 小时）、weekly、monthly 三个窗口，账号卡片画月度共享额度加两个短窗口，并按窗口长度区分；流里的 `usage.opencode.billing_source` / `allowance` 反写账号的套餐与平均消耗，下一次排序立即使用。额度读取失败只在卡片上报错，不把账号标坏。
+- **缓存**：只声明静态前缀排序（bootstrap 提醒置前），没有本地 TTL 或预热契约，因此不发送 keepalive，也不声称缓存命中率。
+- **宿主路由（`/opencode-go/api`）**：`GET /status` · `GET /models` · `POST /accounts`（新增或替换，先用 `/v1/models` 验证 Key）· `POST /accounts/action`（`set-primary` / `set-alias` / `delete` / `clear-cooldown` / `strategy`）· `GET|POST|PATCH /settings` · `POST /models/refresh` · `POST /quota/refresh` · `POST /connection/test`。所有写操作校验 Origin + Host 同源。
+- **验证边界**：协议形状、目录解析、号池排序、路由与设置卡由离线 mock 覆盖；没有真实 Key 时不声称付费生成或真实额度已验证。
+

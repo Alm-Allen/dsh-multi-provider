@@ -20,7 +20,7 @@ export function installGlmCodingPlanStyles(): void {
 /* 登录流程块是**临时内容**：idle 时整块不渲染，因此它是一条顶部分隔线加间距，
    不再有底边——下面紧接着就是兜底入口行，两条线会把中间那一段夹成夹心。 */
 .dshglm-flow{border-top:0.5px solid var(--dsw-alias-border-l2);display:flex;flex-direction:column;gap:10px;margin-top:12px;padding-top:12px}
-.dshglm-flow-url{background:var(--dsw-alias-bg-layer-1,rgba(127,127,127,.14));border:0.5px solid var(--dsw-alias-border-l2);border-radius:7px;color:var(--dsw-alias-label-primary);font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11px;overflow-wrap:anywhere;padding:8px 10px;user-select:all}
+.dshglm-flow-url{background:var(--dsw-alias-bg-layer-1,rgba(127,127,127,.14));border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);color:var(--dsw-alias-label-primary);font-family:var(--ds-font-family-code);font-size:11px;overflow-wrap:anywhere;padding:8px 10px;user-select:all}
 /* 兜底入口行：闲置时只有一行——idle 说明占左侧剩余宽度，手工粘贴开关在右侧。
    展开的面板用 flex-basis:100% 折到下一行占满整宽，所以窄屏回落是自然换行，
    不需要额外的媒体查询（写法与共享 .dsha-account-add-actions 同一套节奏）。 */
@@ -29,7 +29,7 @@ export function installGlmCodingPlanStyles(): void {
 .dshglm-paste-body{display:flex;flex:1 1 100%;flex-direction:column;gap:8px}
 .dshglm-paste-row{align-items:center;display:flex;flex-wrap:wrap;gap:8px}
 .dshglm-paste-row input{flex:1 1 260px;min-width:200px}
-.dshglm-mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11px;overflow-wrap:anywhere}
+.dshglm-mono{font-family:var(--ds-font-family-code);font-size:11px;overflow-wrap:anywhere}
 .dshglm-model-meta{color:var(--dsw-alias-label-tertiary);font-size:11px;margin-left:5px}
 .dsha-badge.glm-adopted{background:color-mix(in srgb,var(--dsw-alias-button-info-fill,#397ee8) 16%,var(--dsw-alias-bg-layer-1));border-color:color-mix(in srgb,var(--dsw-alias-button-info-fill,#397ee8) 45%,var(--dsw-alias-border-l2));color:var(--dsw-alias-label-primary)}
 

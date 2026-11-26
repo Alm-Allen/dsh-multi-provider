@@ -199,9 +199,9 @@ $env:DSH_PROVIDER_CONCURRENCY = '{"default":2,"codex-chatgpt":1,"ollama":2,"queu
 
 ## RelayOne
 
-RelayOne 在设置卡粘贴单个 API Key。保存后自动读取该 Key 当前分组可用的模型；无需手工填写分组或协议。可配置对话模型勾选、上下文窗口覆盖、默认推理等级和独立代理。
+RelayOne 在设置卡粘贴 API Key，可以添加多个，并在账号卡片里手动切换；没有自动轮询——一条请求只会用当前选中的那把 Key。每个 Key 保存前先向 `/v1/models` 验证。保存后自动读取该 Key 当前分组可用的模型，无需手工填写分组或协议。可配置对话模型勾选、上下文窗口覆盖、默认推理等级和独立代理。
 
-目录快照只用于同一 Key 的冷启动，不会跨 Key 复用。
+目录与额度快照只用于同一 Key，不会跨 Key 复用；切换 Key 会重新读取。
 
 ## Claude API
 

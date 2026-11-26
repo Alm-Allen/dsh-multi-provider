@@ -15,7 +15,7 @@ export type HubProviderId =
   | 'chatgpt' | 'command-code' | 'kimi-code'
   | 'minimax-code' | 'glm-coding-plan' | 'claude' | 'ollama'
   | 'step-code' | 'cline-pass' | 'qoder' | 'opendesign' | 'workbuddy' | 'qianwen-token-plan' | 'relayone'
-  | 'claude-api'
+  | 'claude-api' | 'opencode-go'
 
 /**
  * GLM（ZCode 账号）这张卡自带的标记：智谱官方 logo.svg 里那个方形标记，逐字转录。
@@ -195,6 +195,9 @@ export const PROVIDER_BRANDS: Record<HubProviderId, ProviderBrand> = {
   // Claude API: the same vendor as the `claude` card, so it repeats that entry's mark,
   // color and tile verbatim (a user decision) - no second artwork and no monogram.
   'claude-api': { mark: 'claude', color: '#D97757', tile: '#D97757' },
+  // OpenCode Go: the OpenCode mark shipped with the upstream subscription line,
+  // kept verbatim so both builds draw the same card.
+'opencode-go': { image: { src: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAABzUlEQVR4AeycQQrCQBAEF1+g6J/0o5LPCXmCnnNx0E2nNqGEPciw024VffV0PZ/fHo7BqflBCSgAxd+aAhQAE4DjbYACYAJwvA1QAEwAjrcBCgAIDBRpA2AZClAATACOtwEKgAnA8TZAATABOD7egNc8tz2ftJ+4gPQD9r5fAbDBDQXALx00XgGwGAUoACYAx9sABcAE4HgboACYABxvAxSwJHC7XFryLNP4bzYg7KBar4CKUHiugDDgar0CKkLhuQLCgKv1CqgIhecKCAOu1iugIhSeKyAMuFqvgIpQeK6AMOBq/XAC7o9H6z5fdlRAtp4PJ2BrAHSeAmADClAATACOtwEKgAnA8TZAATABON4GKAAmAMev2AD4JTuNVwAsTgEKgAnA8TZAATABON4GKAAmAMfbAAXABOB4G9ApoPe6AnoJdt5XQCfA3uvDCXhOU0ueXmBr3x9OwNoPHH2fAmBDClAATACOtwEKgAnA8TZAAX8QONAVGwDLVIACYAJwfLwByf/+2WJ32k9cQPoBe9+vANigAhQAE4DjbYACYAJw/A8NgH/pQeMVAItVgAJgAnC8DVAATACOtwEKgAnA8TZAATABON4GFALS4w8AAAD//x7wkLQAAAAGSURBVAMAKj5LkLSa6SQAAAAASUVORK5CYII=', fit: 'contain' }, tile: '#FFFFFF' },
 }
 
 /** One brand mark at a given box size; the artwork is decorative. */

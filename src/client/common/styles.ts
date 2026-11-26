@@ -40,7 +40,7 @@ export function installPoolStyles(): void {
    (kimi/sibling); only the shared variant fills are kept here, and
    .dsha-badge.danger stays defined above in this same sheet. */
 .dsha-accounts-list{display:flex;flex-direction:column;gap:10px;margin-top:10px}
-.dsha-account-card{background:var(--dsw-alias-bg-layer-2);border:0.5px solid var(--dsw-alias-border-l2);border-radius:8px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;transition:border-color .15s ease}
+.dsha-account-card{background:var(--dsw-alias-bg-layer-2);border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);padding:12px 14px;display:flex;flex-direction:column;gap:8px;transition:border-color .15s ease}
 .dsha-account-card.active{border-color:color-mix(in srgb,var(--dsw-alias-button-info-fill,#397ee8) 60%,var(--dsw-alias-border-l2))}
 .dsha-account-header{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .dsha-account-identity{display:flex;align-items:center;gap:8px;min-width:0}

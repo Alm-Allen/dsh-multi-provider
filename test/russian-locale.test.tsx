@@ -28,6 +28,7 @@ import { dictionaries as workbuddyDicts, NS_WORKBUDDY } from '../src/client/work
 import { dictionaries as qianwenDicts, NS_QIANWEN } from '../src/client/qianwen-token-plan/locales.ts'
 import { dictionaries as relayOneDicts, NS_RELAYONE } from '../src/client/relayone/locales.ts'
 import { dictionaries as claudeApiDicts, NS_CLAUDE_API } from '../src/client/claude-api/locales.ts'
+import { dictionaries as openCodeGoDicts, NS_OPENCODE_GO } from '../src/client/opencode-go/locales.ts'
 import { dictionaries as hubDicts, NS } from '../src/client/locales.ts'
 import { ClaudeSection } from '../src/client/claude/ClaudeSection.tsx'
 import { installLineLocale } from '../src/client/common/line-locale.ts'
@@ -47,6 +48,7 @@ import { dictionary as workbuddyRu } from '../src/client/locales-ru/workbuddy.ts
 import { dictionary as qianwenRu } from '../src/client/locales-ru/qianwen-token-plan.ts'
 import { dictionary as relayOneRu } from '../src/client/locales-ru/relayone.ts'
 import { dictionary as claudeApiRu } from '../src/client/locales-ru/claude-api.ts'
+import { dictionary as openCodeGoRu } from '../src/client/locales-ru/opencode-go.ts'
 
 /** Every namespace this pack covers, with all three dictionaries beside each other. */
 const NAMESPACES = [
@@ -67,6 +69,7 @@ const NAMESPACES = [
   { ns: NS_QIANWEN, zh: qianwenDicts.zh as Record<string, string>, en: qianwenDicts.en as Record<string, string>, ru: qianwenRu },
   { ns: NS_RELAYONE, zh: relayOneDicts.zh as Record<string, string>, en: relayOneDicts.en as Record<string, string>, ru: relayOneRu },
   { ns: NS_CLAUDE_API, zh: claudeApiDicts.zh as Record<string, string>, en: claudeApiDicts.en as Record<string, string>, ru: claudeApiRu },
+  { ns: NS_OPENCODE_GO, zh: openCodeGoDicts.zh as Record<string, string>, en: openCodeGoDicts.en as Record<string, string>, ru: openCodeGoRu },
 ]
 
 /** `{name}` placeholders in a template, in the order they appear. */

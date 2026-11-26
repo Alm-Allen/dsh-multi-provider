@@ -154,6 +154,7 @@ import { registerQianwenTokenPlanRoutes } from './host/qianwen-token-plan/routes
 import { QianwenCredentialStore, QianwenSettingsStore } from './host/qianwen-token-plan/token-store.ts'
 import { QIANWEN_MODEL_CATALOG, catalogModelOptions as qianwenCatalogModelOptions } from './host/qianwen-token-plan/model-catalog.ts'
 import { PROVIDER_ID as QIANWEN_PROVIDER_ID, PROVIDER_NAME as QIANWEN_PROVIDER_NAME } from './host/qianwen-token-plan/types.ts'
+import { RelayOneAccountPool } from './host/relayone/account-pool.ts'
 import { RelayOneAdapter } from './host/relayone/adapter.ts'
 import { registerRelayOneRoutes, warmRelayOneCatalogOnStartup } from './host/relayone/routes.ts'
 import { RelayOneCredentialStore, RelayOneSettingsStore } from './host/relayone/token-store.ts'
@@ -161,6 +162,12 @@ import { RelayOneCatalogManager } from './host/relayone/catalog-manager.ts'
 import { relayOneModelOptions } from './host/relayone/model-catalog.ts'
 import { PROVIDER_ID as RELAYONE_PROVIDER_ID, PROVIDER_NAME as RELAYONE_PROVIDER_NAME } from './host/relayone/types.ts'
 import { RelayOneQuotaReader } from './host/relayone/quota.ts'
+import { OpenCodeGoAccountPool } from './host/opencode-go/account-pool.ts'
+import { OpenCodeGoAdapter } from './host/opencode-go/adapter.ts'
+import { OpenCodeGoCatalogManager, openCodeGoModelOptions } from './host/opencode-go/model-catalog.ts'
+import { registerOpenCodeGoRoutes } from './host/opencode-go/routes.ts'
+import { OpenCodeGoSettingsStore } from './host/opencode-go/token-store.ts'
+import { OPENCODE_GO_PROVIDER_ID, OPENCODE_GO_PROVIDER_NAME } from './shared/opencode-go-contracts.ts'
 import { ClaudeApiAdapter } from './host/claude-api/adapter.ts'
 import { registerClaudeApiRoutes, warmClaudeApiCatalogOnStartup } from './host/claude-api/routes.ts'
 import { ClaudeApiCredentialStore, ClaudeApiSettingsStore } from './host/claude-api/token-store.ts'
@@ -850,28 +857,60 @@ export function apply(ctx: Context, pluginConfig: Config = {}): void {
       conflict: () => qianwenClaim.conflict(),
     })
 
-    // RelayOne: one encrypted key, credential-scoped live groups and three wire protocols. No pool.
+    // RelayOne: a multi-key pool over one line, credential-scoped live groups and
+    // three wire protocols. Keys are switched by hand — a RelayOne token is billed
+    // per key, so a request silently landing on an unselected key is the wrong
+    // behaviour — and the pool mirrors its primary key into the pre-pool
+    // single-key file, so an existing install keeps working without re-entering it.
     const relayOneStore = new RelayOneCredentialStore()
     const relayOneSettings = new RelayOneSettingsStore()
-    const relayOneCatalog = new RelayOneCatalogManager(relayOneStore, {
+    const relayOnePool = new RelayOneAccountPool({ store: relayOneStore })
+    const relayOneCatalog = new RelayOneCatalogManager(relayOnePool, {
       fetchFn: proxyFetchFor(RELAYONE_PROVIDER_ID),
       onChanged: () => ctx.emit?.('llm/adapters-updated'),
     })
-    const relayOneQuota = new RelayOneQuotaReader(relayOneStore, { fetchFn: proxyFetchFor(RELAYONE_PROVIDER_ID) })
+    const relayOneQuota = new RelayOneQuotaReader(relayOnePool, { fetchFn: proxyFetchFor(RELAYONE_PROVIDER_ID) })
     const relayOneAdapter = new RelayOneAdapter(relayOneStore, relayOneSettings, relayOneCatalog, {
       fetchFn: modelFetch[RELAYONE_PROVIDER_ID],
       attachments: ctx.attachments,
       promptCache: promptCacheOverrides[RELAYONE_PROVIDER_ID],
+      accountPool: relayOnePool,
     })
     const relayOneClaim = claimProviderRoute(ctx, {
       providerId: RELAYONE_PROVIDER_ID, label: RELAYONE_PROVIDER_NAME, adapter: relayOneAdapter,
     })
     const disposeRelayOneRoutes = registerRelayOneRoutes(ctx, relayOneStore, relayOneSettings, relayOneCatalog, {
       quota: relayOneQuota,
+      accountPool: relayOnePool,
+      // Verifying a new key goes through the line's proxy: a direct probe would
+      // judge a usable key rejected on a deployment that routes through one.
+      fetchFn: proxyFetchFor(RELAYONE_PROVIDER_ID),
       serving: () => relayOneClaim.serving(),
       conflict: () => relayOneClaim.conflict(),
     })
     void warmRelayOneCatalogOnStartup(relayOneCatalog).catch(() => undefined)
+
+    // OpenCode Go: pooled API keys over one live catalog, and four native wire
+    // protocols chosen per model entry (chat, Responses, Messages, Gemini). The
+    // pool rotates by projected allowance pressure, which needs the catalog, so
+    // the adapter hands the picked account's model entry to the selection hint.
+    const openCodeGoSettings = new OpenCodeGoSettingsStore()
+    const openCodeGoPool = new OpenCodeGoAccountPool()
+    const openCodeGoCatalog = new OpenCodeGoCatalogManager()
+    const openCodeGoAdapter = new OpenCodeGoAdapter(openCodeGoSettings, openCodeGoCatalog, {
+      fetchFn: modelFetch[OPENCODE_GO_PROVIDER_ID],
+      attachments: ctx.attachments,
+      accountPool: openCodeGoPool,
+      promptCache: promptCacheOverrides[OPENCODE_GO_PROVIDER_ID],
+    })
+    const openCodeGoClaim = claimProviderRoute(ctx, {
+      providerId: OPENCODE_GO_PROVIDER_ID, label: OPENCODE_GO_PROVIDER_NAME, adapter: openCodeGoAdapter,
+    })
+    const disposeOpenCodeGoRoutes = registerOpenCodeGoRoutes(ctx, openCodeGoPool, openCodeGoSettings, openCodeGoCatalog, {
+      fetchFn: proxyFetchFor(OPENCODE_GO_PROVIDER_ID),
+      serving: () => openCodeGoClaim.serving(),
+      conflict: () => openCodeGoClaim.conflict(),
+    })
 
     // Claude API: one encrypted key, custom endpoint, official Claude Code request shape. No pool.
     const claudeApiStore = new ClaudeApiCredentialStore()
@@ -1248,15 +1287,34 @@ export function apply(ctx: Context, pluginConfig: Config = {}): void {
       {
         id: 'relayone', providerId: RELAYONE_PROVIDER_ID, canToggle: true,
         read: async () => {
-          const [current, credentials] = await Promise.all([relayOneSettings.read(), relayOneStore.read(), relayOneCatalog.warm()])
+          const [current, accounts] = await Promise.all([relayOneSettings.read(), relayOnePool.listAccounts().catch(() => []), relayOneCatalog.warm()])
           const models = relayOneModelOptions(relayOneCatalog.snapshot().entries, current).filter(model => model.kind === 'chat')
           const total = catalogTotal(models.length)
           return {
             enabled: current.enabled,
-            accountCount: credentials === null ? 0 : 1,
-            authenticated: credentials !== null,
-            enabledModelCount: credentials === null ? null : models.filter(model => model.enabled).length,
-            totalModelCount: credentials === null ? null : total,
+            accountCount: accounts.length,
+            authenticated: accounts.length > 0,
+            enabledModelCount: accounts.length === 0 ? null : models.filter(model => model.enabled).length,
+            totalModelCount: accounts.length === 0 ? null : total,
+          }
+        },
+      },
+      {
+        id: 'opencode-go', providerId: OPENCODE_GO_PROVIDER_ID, canToggle: true,
+        read: async () => {
+          const [current, data] = await Promise.all([openCodeGoSettings.read(), openCodeGoPool.read()])
+          const activeId = current.selectedAccountId ?? data.activeAccountId ?? data.accounts.find(account => account.isPrimary)?.id ?? data.accounts[0]?.id
+          if (activeId !== undefined) await openCodeGoCatalog.restore(activeId)
+          const accounts = openCodeGoPool.summariesOf(data)
+          const models = openCodeGoModelOptions(openCodeGoCatalog.snapshot().entries, current)
+          const enabledModels = models.filter(model => model.enabled)
+          return {
+            enabled: current.enabled,
+            accountCount: accounts.length,
+            authenticated: accounts.length > 0,
+            enabledModelCount: enabledModels.length,
+            totalModelCount: catalogTotal(models.length),
+            ...(enabledModels.length > 0 ? { modelIds: enabledModels.map(model => model.id) } : {}),
           }
         },
       },
@@ -1346,6 +1404,8 @@ export function apply(ctx: Context, pluginConfig: Config = {}): void {
       qianwenClaim.dispose()
       disposeRelayOneRoutes()
       relayOneClaim.dispose()
+      disposeOpenCodeGoRoutes()
+      openCodeGoClaim.dispose()
       disposeClaudeApiRoutes()
       claudeApiClaim.dispose()
       stopClaudeApiVersion()
@@ -2116,6 +2176,12 @@ export { RelayOneCredentialStore, RelayOneSettingsStore } from './host/relayone/
 export { RelayOneCatalogManager } from './host/relayone/catalog-manager.ts'
 export { RelayOneQuotaReader } from './host/relayone/quota.ts'
 export * from './shared/relayone-contracts.ts'
+export { OpenCodeGoAdapter } from './host/opencode-go/adapter.ts'
+export { OpenCodeGoAccountPool, parseOpenCodeGoPoolData } from './host/opencode-go/account-pool.ts'
+export { OpenCodeGoCatalogManager } from './host/opencode-go/model-catalog.ts'
+export { OpenCodeGoSettingsStore } from './host/opencode-go/token-store.ts'
+export { registerOpenCodeGoRoutes, getOpenCodeGoWebStatus } from './host/opencode-go/routes.ts'
+export * from './shared/opencode-go-contracts.ts'
 export { ClaudeApiAdapter } from './host/claude-api/adapter.ts'
 export { registerClaudeApiRoutes, getClaudeApiWebStatus, warmClaudeApiCatalogOnStartup } from './host/claude-api/routes.ts'
 export { ClaudeApiCredentialStore, ClaudeApiSettingsStore } from './host/claude-api/token-store.ts'

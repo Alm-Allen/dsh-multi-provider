@@ -43,6 +43,8 @@ import { dictionaries as relayOneDicts, NS_RELAYONE, type RelayOneLocaleKey } fr
 import { installRelayOneStyles } from './relayone/styles.ts'
 import { dictionaries as claudeApiDicts, NS_CLAUDE_API, type ClaudeApiLocaleKey } from './claude-api/locales.ts'
 import { installClaudeApiStyles } from './claude-api/styles.ts'
+import { dictionaries as openCodeGoDicts, NS_OPENCODE_GO, type OpenCodeGoLocaleKey } from './opencode-go/locales.ts'
+import { installOpenCodeGoStyles } from './opencode-go/styles.ts'
 
 declare module '@deepseek-ai/dsh-client-ui-slots' {
   /**
@@ -69,6 +71,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
     'dsh-qianwen-token-plan': QianwenLocaleKey
     'dsh-relayone': RelayOneLocaleKey
     'dsh-claude-api': ClaudeApiLocaleKey
+    'dsh-opencode-go': OpenCodeGoLocaleKey
   }
 
   /**
@@ -189,6 +192,11 @@ ctx.effect(() => installHostLocaleMirror(ctx.locale), 'dsh-multi-provider: host 
     installClaudeApiStyles()
     return () => {}
   }, 'dsh-claude-api: styles')
+  ctx.effect(() => ctx.locale.register(NS_OPENCODE_GO, openCodeGoDicts), 'dsh-opencode-go: dictionaries')
+  ctx.effect(() => {
+    installOpenCodeGoStyles()
+    return () => {}
+  }, 'dsh-opencode-go: styles')
   // Badge variants the shared account-pool card adds on top of each provider's
   // own stylesheet; additive, so it never restyles an existing tab.
   ctx.effect(() => {
