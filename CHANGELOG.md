@@ -4,6 +4,8 @@ All notable changes to this package are recorded here.
 
 ## Unreleased
 
+## 0.90.2 - 2026-11-28
+
 ### Added
 
 - OpenCode Go (`opencode-go`): sixteen lines now. A key pool over one live
