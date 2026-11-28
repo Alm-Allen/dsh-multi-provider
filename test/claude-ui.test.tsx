@@ -72,9 +72,12 @@ function status(overrides: Partial<ClaudeWebStatus> = {}): ClaudeWebStatus {
       },
     ],
     contextWindowOverrides: {},
+    maxTokensOverrides: {},
     defaultReasoningEffort: null,
-    // Nothing stored: the route falls back to the subscription's one-hour tier.
+    // Nothing stored: the route falls back to the subscription's one-hour tier,
+    // and to the official five minutes outside the main conversation.
     cacheTtl: null,
+    subagentCacheTtl: null,
     fastMode: false,
     cacheKeepalive: false,
     selectedAccountId: null,
@@ -173,7 +176,9 @@ describe('claude card with nothing held back', () => {
       .find(section => section.querySelector('h3')?.textContent === zh.enhanced)
     expect(enhanced).not.toBeUndefined()
     const rows = [...enhanced!.querySelectorAll(':scope > .dsha-pref-row')]
-    expect(rows).toHaveLength(4)
+    // Default effort, the main-conversation cache tier, the tier outside it, and
+    // the two switches.
+    expect(rows).toHaveLength(5)
     const fast = enhanced!.querySelector<HTMLInputElement>(`input[aria-label="${zh.fastMode}"]`)
     const keepalive = enhanced!.querySelector<HTMLInputElement>(`input[aria-label="${zh.cacheKeepalive}"]`)
     expect(fast?.type).toBe('checkbox')
@@ -270,6 +275,133 @@ describe('claude model and context settings', () => {
     expect(JSON.parse(String(settingsCalls[settingsCalls.length - 1]?.[1]?.body))).toEqual({
       contextWindowOverrides: { 'claude-opus-4-6': null },
     })
+  })
+})
+
+describe('claude output limit and the cache tier outside the main conversation', () => {
+  /** The section a heading names; both editors share the same row markup. */
+  function sectionByHeading(node: HTMLElement, heading: string): HTMLElement {
+    const section = [...node.querySelectorAll<HTMLElement>('.dsha-group')]
+      .find(candidate => candidate.querySelector('h3')?.textContent === heading)
+    if (section === undefined) throw new Error(`no section headed ${heading}`)
+    return section
+  }
+
+  /** Every settings write the card posted, decoded, in the order it posted them. */
+  function settingsWrites(fetchMock: { mock: { calls: unknown[][] } }): unknown[] {
+    return fetchMock.mock.calls
+      .filter((entry) => String(entry[0]).endsWith('/claude/api/settings'))
+      .map((entry) => JSON.parse(String((entry[1] as { body?: string } | undefined)?.body)))
+  }
+
+  /** One capacity input, by the aria-label its row gives it. */
+  function capacityInput(section: HTMLElement, label: string): HTMLInputElement {
+    const input = section.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)
+    if (input === null) throw new Error(`no capacity input labelled ${label}`)
+    return input
+  }
+
+  /** One restore button, by the aria-label its row gives it. */
+  function restoreButton(section: HTMLElement, label: string): HTMLButtonElement {
+    const button = section.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)
+    if (button === null) throw new Error(`no restore button labelled ${label}`)
+    return button
+  }
+
+  /** The editor's batch restore, the only button in its action row. */
+  function batchRestore(section: HTMLElement): HTMLButtonElement {
+    const button = [...section.querySelectorAll<HTMLButtonElement>('.dsha-actions button')]
+      .find(candidate => candidate.textContent === zh.contextWindowResetAll)
+    if (button === undefined) throw new Error('no batch restore button')
+    return button
+  }
+
+  it('posts the subagent cache duration from its own row, empty meaning follow the official', async () => {
+    const { node, fetchMock } = await mountSection(status())
+    const enhanced = sectionByHeading(node, zh.enhanced)
+    const select = enhanced.querySelector<HTMLSelectElement>(`.dsha-select[aria-label="${zh.subagentCacheTtl}"]`)
+    // '' is "follow the official five minutes", which is where a fresh card starts.
+    expect(select?.value).toBe('')
+    expect(select === null ? [] : [...select.options].map((option) => option.textContent)).toEqual([
+      zh.subagentCacheTtlOfficial, zh.cacheTtl1h, zh.cacheTtl5m,
+    ])
+    // The main conversation keeps a row of its own: one control writes one field.
+    const main = enhanced.querySelector<HTMLSelectElement>(`.dsha-select[aria-label="${zh.cacheTtl}"]`)
+    expect(main).not.toBeNull()
+    expect(main).not.toBe(select)
+
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set?.call(select, '5m')
+      select?.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    expect(settingsWrites(fetchMock)).toEqual([{ subagentCacheTtl: '5m' }])
+  })
+
+  it('seeds each row from the model own limit and posts the number a user saves', async () => {
+    const { node, fetchMock } = await mountSection(status())
+    const section = sectionByHeading(node, zh.maxTokensSection)
+
+    // Nothing is stored, so the row shows the limit the host would send.
+    const input = capacityInput(section, 'Claude Opus 4.6 max output tokens')
+    expect(input.value).toBe('32768')
+    // An unchecked model gets no row, exactly as in the context-window editor.
+    expect([...section.querySelectorAll('.dsha-context-row')]).toHaveLength(1)
+
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, '64000')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(async () => {
+      section.querySelector<HTMLButtonElement>('.dsha-context-row .dsha-context-save')?.click()
+    })
+    expect(settingsWrites(fetchMock)).toEqual([{ maxTokensOverrides: { 'claude-opus-4-6': 64_000 } }])
+  })
+
+  it('refuses a draft that is not a capacity and writes nothing', async () => {
+    const { node, fetchMock } = await mountSection(status())
+    const section = sectionByHeading(node, zh.maxTokensSection)
+    const input = capacityInput(section, 'Claude Opus 4.6 max output tokens')
+
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, 'lots')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(async () => {
+      section.querySelector<HTMLButtonElement>('.dsha-context-row .dsha-context-save')?.click()
+    })
+
+    expect(settingsWrites(fetchMock)).toEqual([])
+    expect(node.querySelector('.dsha-error')?.textContent).toBe(zh.maxTokensInvalid.replace('{value}', 'lots'))
+  })
+
+  it('restores one model to its own limit and every stored limit at once', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const { node, fetchMock } = await mountSection(status({
+      maxTokensOverrides: { 'claude-opus-4-6': 64_000, 'claude-haiku-4-5': 16_000 },
+    }))
+    const section = sectionByHeading(node, zh.maxTokensSection)
+
+    // A stored limit wins over the model's own.
+    expect(capacityInput(section, 'Claude Opus 4.6 max output tokens').value).toBe('64K')
+
+    const reset = restoreButton(section, `Claude Opus 4.6 ${zh.maxTokensSection} ${zh.contextWindowReset}`)
+    expect(reset.disabled).toBe(false)
+    await act(async () => reset.click())
+    expect(settingsWrites(fetchMock)).toEqual([{ maxTokensOverrides: { 'claude-opus-4-6': null } }])
+
+    // The batch button counts every stored limit, the unchecked model included.
+    const batch = batchRestore(section)
+    expect(batch.disabled).toBe(false)
+    await act(async () => batch.click())
+    expect(confirm).toHaveBeenCalledWith(zh.maxTokensResetAllConfirm)
+    expect(settingsWrites(fetchMock)[1]).toEqual({
+      maxTokensOverrides: { 'claude-opus-4-6': null, 'claude-haiku-4-5': null },
+    })
+  })
+
+  it('leaves the batch restore disabled when no limit is stored', async () => {
+    const { node } = await mountSection(status())
+    expect(batchRestore(sectionByHeading(node, zh.maxTokensSection)).disabled).toBe(true)
   })
 })
 

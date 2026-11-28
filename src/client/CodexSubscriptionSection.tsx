@@ -15,7 +15,7 @@ import { quotaWindows } from './quota.ts'
 
 type Props = PropsLocale<typeof NS>
 type BusyAction = 'login' | 'device-login' | 'token' | 'quota' | 'reset-credit' | 'test' | 'logout' | 'preferences'
-  | 'set-primary' | 'delete' | 'clear-cooldown' | 'strategy' | 'adopt' | 'adopt-disable' | 'storage' | null
+  | 'set-primary' | 'delete' | 'clear-cooldown' | 'strategy' | 'adopt' | 'adopt-disable' | 'file-import' | 'storage' | null
 type Translate = Props['t']
 
 /**
@@ -70,6 +70,8 @@ function poolStorageUnavailableLabel(storage: PoolStorageDto, t: Translate): str
 export function CodexSubscriptionSection({ t }: Props): React.JSX.Element {
   const apiRef = useRef(new SubscriptionApi())
   const eventSourceRef = useRef<EventSource | null>(null)
+  /** The hidden file picker behind the CPA / sub2api import button. */
+  const credentialFileInputRef = useRef<HTMLInputElement>(null)
   /**
    * The flow the card knows it started.
    *
@@ -96,6 +98,7 @@ export function CodexSubscriptionSection({ t }: Props): React.JSX.Element {
   /** Ticked once a second, so the panel's countdown is a clock and not a snapshot. */
   const [now, setNow] = useState(() => Date.now())
   const [resetCreditNotice, setResetCreditNotice] = useState<string | null>(null)
+  const [credentialImportNotice, setCredentialImportNotice] = useState<string | null>(null)
   const [connection, setConnection] = useState<{ latencyMs: number; checkedAt: number } | null>(null)
   const [contextDrafts, setContextDrafts] = useState<Record<string, string>>({})
 
@@ -475,6 +478,26 @@ export function CodexSubscriptionSection({ t }: Props): React.JSX.Element {
     })
   }
 
+  /**
+   * Import a CPA ZIP or a sub2api export the user picked from disk.
+   *
+   * The route answers with the refreshed status, so the pool re-renders from
+   * this one reply, and the notice repeats the file's own counts: an import
+   * that quietly dropped half a backup would otherwise look complete.
+   */
+  const importCredentialFile = async (file: File): Promise<void> => {
+    setCredentialImportNotice(null)
+    await run('file-import', async () => {
+      const result = await apiRef.current.importCredentialFile(file)
+      setStatus(result.status)
+      setCredentialImportNotice(formatPoolLabel(t('credentialFileImportResult'), {
+        format: result.format === 'cpa' ? 'CPA' : 'sub2api',
+        count: result.imported,
+        skipped: result.skipped,
+      }))
+    })
+  }
+
   const setRotationStrategy = async (strategy: AccountRotationStrategy): Promise<void> => {
     await run('strategy', async () => {
       const next = await apiRef.current.accountAction('strategy', { strategy })
@@ -592,7 +615,7 @@ export function CodexSubscriptionSection({ t }: Props): React.JSX.Element {
           // The first button REPRODUCES the shared card's default login button
           // (same classes, same label, same disable rule), because taking the row
           // over means reproducing it — nothing about signing in changes here.
-          <div className="dsha-account-add-actions">
+          <div className="dsha-account-add-actions dsh-codex-login-actions">
             <button
               className="dsha-btn dsha-btn-primary"
               disabled={busy !== null}
@@ -621,10 +644,10 @@ export function CodexSubscriptionSection({ t }: Props): React.JSX.Element {
                 starts are mutually exclusive on the host, and a button that
                 stays clickable while its request is in flight is a second
                 request nobody meant to send. */}
-            {/* Three entries share one row, so each one's visible text is the
-                short form and its aria-label keeps the full sentence: the row
-                has to fit without wrapping on a normal settings pane, and a row
-                that wraps stops reading as a set of alternatives. */}
+            {/* Four entries share one row, so each one's visible text is the
+                short form and its aria-label keeps the full sentence. The row
+                shrinks and ellipsizes its buttons instead of pushing the last
+                entry out; a narrow pane wraps the whole group, not a label. */}
             <button
               className="dsha-btn"
               disabled={busy !== null}
@@ -643,6 +666,33 @@ export function CodexSubscriptionSection({ t }: Props): React.JSX.Element {
             >
               {busy === 'adopt' ? t('localCodexLoginImporting') : t('localCodexLoginImport')}
             </button>
+            {/* The fourth entry: an account backup from another tool, instead of
+                a sign-in this machine can perform. The picker is a hidden input
+                driven by the button beside it, so the control reads as one
+                button in the row — a native file input would bring its own
+                label and break the row. Its value is cleared after each pick,
+                because picking the same file twice must upload it twice. */}
+            <input
+              ref={credentialFileInputRef}
+              type="file"
+              hidden
+              accept=".zip,.json,application/zip,application/json"
+              aria-label={t('credentialFileImportDetail')}
+              onChange={(event) => {
+                const file = event.currentTarget.files?.[0]
+                event.currentTarget.value = ''
+                if (file !== undefined) void importCredentialFile(file)
+              }}
+            />
+            <button
+              className="dsha-btn"
+              disabled={busy !== null}
+              aria-label={t('credentialFileImportDetail')}
+              title={t('credentialFileImportDetail')}
+              onClick={() => credentialFileInputRef.current?.click()}
+            >
+              {busy === 'file-import' ? t('credentialFileImporting') : t('credentialFileImport')}
+            </button>
           </div>
         )}
         renderDetails={(entry) => (
@@ -651,6 +701,7 @@ export function CodexSubscriptionSection({ t }: Props): React.JSX.Element {
           </>
         )}
       >
+        {credentialImportNotice !== null ? <p className="dsh-codex-success" role="status">{credentialImportNotice}</p> : null}
         {login?.active && deviceLogin === null ? <p className="dsha-muted" role="status">{t('pending')}</p> : null}
         {deviceLogin !== null ? (
           <div className="dsh-codex-device" role="group" aria-label={t('deviceCodeLogin')}>

@@ -1,6 +1,7 @@
 import { ROUTE_PREFIX } from '../compat.ts'
 import type {
   ApiEnvelope,
+  CodexCredentialImportResultDto,
   DeviceLoginStartDto,
   LoginEventDto,
   LoginStartDto,
@@ -61,6 +62,21 @@ export class SubscriptionApi {
    */
   adoptLocalLogin(source: 'codex'): Promise<PluginStatusDto> {
     return post<PluginStatusDto>(`${ROUTE_PREFIX}/adopt`, { source })
+  }
+
+  /**
+   * Import a CPA ZIP or a sub2api JSON file without exposing its credentials in a DTO.
+   *
+   * The bytes are the body, so this one skips the JSON envelope every other
+   * mutation uses; the host answers with the refreshed status plus the file's own
+   * counts, and never echoes a token back.
+   */
+  importCredentialFile(file: Blob): Promise<CodexCredentialImportResultDto> {
+    return request<CodexCredentialImportResultDto>(`${ROUTE_PREFIX}/accounts/import`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/octet-stream' },
+      body: file,
+    })
   }
 
   /** Forget every imported snapshot. The CLIs' own files are never touched. */

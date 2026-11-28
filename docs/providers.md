@@ -87,7 +87,8 @@
 - **登录方式**：
   - 浏览器 OAuth（PKCE S256，一次性监听 `http://localhost:1455/auth/callback`，5 分钟超时）；
   - 设备码登录（无本地浏览器或远程主机场景）；
-  - 只读导入本机 Codex CLI 登录态。
+  - 只读导入本机 Codex CLI 登录态；
+  - 批量导入 CPA ZIP / sub2api JSON，有效账号进入现有账号池，可正常刷新、轮换与删除。
 - **上游固定端点**（无自定义 baseURL 覆盖，保障凭据边界）：
   - OAuth 令牌：`https://auth.openai.com/oauth/token`
   - 模型响应：`https://chatgpt.com/backend-api/codex/responses`（携带 `openai-beta: responses=experimental`）
@@ -120,6 +121,7 @@
 | `POST` | `/login/cancel` | 取消进行中的登录 |
 | `POST` | `/adopt` / `/adopt/disable` | 导入或清除本机 Codex CLI 登录快照 |
 | `POST` | `/accounts` | 号池操作（设为主账号、别名、冷却清理、轮换策略等） |
+| `POST` | `/accounts/import` | 导入 CPA ZIP / sub2api JSON（原始文件上传，自动识别格式） |
 | `POST` | `/storage` | 切换全局号池存储后端（`keyring` / `credentials`） |
 | `POST` | `/logout` | 注销并清理凭据与额度缓存 |
 | `POST` | `/token/refresh` | 手动刷新访问令牌 |
@@ -141,7 +143,8 @@
   - 本地预检 `minCliVersion`（如 Opus 5.5 要求 `>= 2.1.280`，插件默认申报版本高于表内全部门槛，亦可用 `DSH_CLAUDE_CLI_VERSION` 覆盖）；
   - 四档思考形态按模型精确匹配：`mid-convo`（adaptive + `block_binding: drop_block` + `output_config.effort`）、`adaptive`（绑定前缀模型自动附带 `block_binding: drop_block`）、`budget`（`budget_tokens`，为正文至少预留 1024 token）、`none`；带签名的 `thinking` / `redacted_thinking` 块原样回放；
   - 支持合法位置的会话中途原生 `role: 'system'` 消息；单图 5 MiB base64 防线与整请求 8 MiB 图片预算独立执行；
-  - **提示缓存 TTL** 可选「跟随官方（1h）/ 1 小时 / 5 分钟」；快速模式与 cache-keepalive 是两个独立、默认关闭的开关。开启后者时仅 1h 主请求携带 cache-keepalive beta，并可按上一响应的 request-id 调用 cache_touch；touch 固定产生该响应的账号。
+  - **单次输出上限**：默认发送模型本身的上限；设置卡可按模型改成更小的值（含思考），作用同官方 `CLAUDE_CODE_MAX_OUTPUT_TOKENS`，可给对话多留上下文，但回复写到上限会被截断、本轮随之结束。
+  - **提示缓存 TTL** 分两档设置：主对话可选「跟随官方（1h）/ 1 小时 / 5 分钟」；主对话以外的请求（子代理会话按会话血缘判定，压缩、生成标题等辅助请求按 `purpose` 判定）单独设置，默认「跟随官方（5 分钟）」，与官方 Claude Code 一致；快速模式与 cache-keepalive 是两个独立、默认关闭的开关。开启后者时仅 1h 主请求携带 cache-keepalive beta，并可按上一响应的 request-id 调用 cache_touch；touch 固定产生该响应的账号。
   - 官方 context_management、尾部 assistant 防护、thinking-token-count 摘除重试与按账号+模型的 7 天能力记忆均已接入；压缩请求跟随会话最近主轮次 effort。cache_touch 的真实订阅直连效果尚未验证。
 - **额度与换号约束**：
   - 合并 `GET /api/oauth/usage`（0–100 百分比）与 `/v1/messages` 响应头（0–1 分数）双源额度；

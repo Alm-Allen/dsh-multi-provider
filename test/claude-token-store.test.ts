@@ -623,10 +623,12 @@ describe('claude model settings', () => {
       enabled: false,
       enabledModelIds: ['claude-sonnet-5'],
       contextWindowOverrides: { 'claude-opus-5': 500_000 },
+      maxTokensOverrides: {},
       defaultReasoningEffort: 'high',
       // A legacy document states no cache tier, and "no tier stored" is the
       // subscription default rather than a value the reader has to invent.
       cacheTtl: null,
+      subagentCacheTtl: null,
       fastMode: false,
       cacheKeepalive: false,
       deviceId: '',
@@ -798,4 +800,12 @@ describe.skipIf(process.platform !== 'win32')('claude credential storage / Windo
     expect(saved.credentials.refreshToken).toBe('rotated-token')
     expect(await new FileCredentialStore(path).read()).toEqual(await store.read())
   }, 30_000)
+})
+
+describe('Claude max_tokens overrides', () => {
+  it('keeps positive whole numbers and drops everything else', () => {
+    expect(parseClaudeModelSettings({ maxTokensOverrides: { a: 32_000.7, b: -1, c: 'x', d: 0 } }).maxTokensOverrides)
+      .toEqual({ a: 32_000 })
+    expect(parseClaudeModelSettings({}).maxTokensOverrides).toEqual({})
+  })
 })

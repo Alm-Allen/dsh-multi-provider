@@ -73,6 +73,8 @@ export interface ClaudeSectionView {
     contextDrafts: Record<string, string>
     /** Model id whose context-window save or restore is in flight. */
     savingModel: string | null
+    /** One free-text max_tokens draft per model, keyed by model id. */
+    maxTokensDrafts: Record<string, string>
   }
   /** Facts read straight off the current status answer. */
   derived: {
@@ -84,6 +86,8 @@ export interface ClaudeSectionView {
     contextModels: ClaudeModelOption[]
     /** How many stored overrides exist, whether or not a row still shows them. */
     overrideCount: number
+    /** Models whose max_tokens is saved, whether or not a row still shows them. */
+    maxTokensOverrideCount: number
     /** The displayed account's quota snapshot, when the host has one. */
     quota: ClaudeAccountQuota | null | undefined
     /** Windows of that snapshot, shortest first. */
@@ -122,11 +126,18 @@ export interface ClaudeSectionView {
     setAllModels(selectAll: boolean): void
     updateEffort(effort: ClaudeReasoningEffort | null): Promise<void>
     updateCacheTtl(ttl: ClaudeCacheTtl | null): Promise<void>
+    /** The tier outside the main conversation; `null` follows the official five minutes. */
+    updateSubagentCacheTtl(ttl: ClaudeCacheTtl | null): Promise<void>
     updateFastMode(checked: boolean): Promise<void>
     updateCacheKeepalive(checked: boolean): Promise<void>
     saveContextWindow(modelId: string): Promise<void>
     resetContextWindow(modelId: string): Promise<void>
     resetAllContextWindows(): Promise<void>
+    /** Edit one output-limit draft mid-typing; the editor never parses it. */
+    updateMaxTokensDraft(modelId: string, draft: string): void
+    saveMaxTokens(modelId: string): Promise<void>
+    resetMaxTokens(modelId: string): Promise<void>
+    resetAllMaxTokens(): Promise<void>
     /** Edit one capacity draft mid-typing; the editor never parses it. */
     updateContextDraft(modelId: string, draft: string): void
     /** Edit the manual-paste box. */
@@ -142,8 +153,26 @@ export function useClaudeSection({ onModelChange, loadModelDirectory }: ClaudeSe
   const [flow, setFlow] = useState<ClaudeLoginFlowDto | null>(null)
   const [pasteValue, setPasteValue] = useState('')
   const [contextDrafts, setContextDrafts] = useState<Record<string, string>>({})
+  const [maxTokensDrafts, setMaxTokensDrafts] = useState<Record<string, string>>({})
   const [savingModel, setSavingModel] = useState<string | null>(null)
   const [connection, setConnection] = useState<ClaudeConnectionDto | null>(null)
+
+  // The output-limit drafts follow the host answer, but only a saved value or a
+  // model's own limit re-seeds them: the 60-second status poll must not wipe the
+  // number a user is halfway through typing.
+  const maxTokensSeed = status === null ? null : {
+    overrides: status.maxTokensOverrides ?? {},
+    models: status.models.map((model) => ({ id: model.id, limit: model.defaultMaxTokens })),
+  }
+  const maxTokensSeedKey = JSON.stringify(maxTokensSeed)
+  useEffect(() => {
+    if (maxTokensSeed === null) return
+    const drafts: Record<string, string> = {}
+    for (const model of maxTokensSeed.models) {
+      drafts[model.id] = formatCapacity(maxTokensSeed.overrides[model.id] ?? model.limit)
+    }
+    setMaxTokensDrafts(drafts)
+  }, [maxTokensSeedKey])
 
   /** Follow-up poll owed while the host refreshes the quota behind an answer. */
   const quotaFollowUp = useRef<QuotaFollowUp | null>(null)
@@ -484,6 +513,19 @@ export function useClaudeSection({ onModelChange, loadModelDirectory }: ClaudeSe
     }
   }
 
+  const updateSubagentCacheTtl = async (ttl: ClaudeCacheTtl | null) => {
+    try {
+      const updated = await api.request<ClaudeWebStatus>('/settings', {
+        method: 'POST',
+        body: JSON.stringify({ subagentCacheTtl: ttl }),
+      })
+      setStatus(updated)
+      notifyChange()
+    } catch (err) {
+      reportError(err)
+    }
+  }
+
   const updateBooleanSetting = async (field: 'fastMode' | 'cacheKeepalive', checked: boolean) => {
     try {
       const updated = await api.request<ClaudeWebStatus>('/settings', {
@@ -572,6 +614,56 @@ export function useClaudeSection({ onModelChange, loadModelDirectory }: ClaudeSe
     }
   }
 
+  /**
+   * Post one max_tokens patch.
+   *
+   * A null `modelId` is the batch case: it clears every saved limit at once, so
+   * the batch button owns the shared busy flag instead of one row's.
+   */
+  const postMaxTokens = async (patch: Record<string, number | null>, modelId: string | null) => {
+    try {
+      if (modelId === null) setBusy('maxTokens')
+      else setSavingModel(modelId)
+      setError(null)
+      const updated = await api.request<ClaudeWebStatus>('/settings', {
+        method: 'POST',
+        body: JSON.stringify({ maxTokensOverrides: patch }),
+      })
+      setStatus(updated)
+      notifyChange()
+    } catch (err) {
+      reportError(err)
+    } finally {
+      if (modelId === null) setBusy(null)
+      else setSavingModel(null)
+    }
+  }
+
+  const saveMaxTokens = async (modelId: string) => {
+    const raw = maxTokensDrafts[modelId] || ''
+    const parsed = parsePositiveCapacity(raw)
+    if (parsed === null) {
+      setError(t.maxTokensInvalid.replace('{value}', raw))
+      return
+    }
+    await postMaxTokens({ [modelId]: parsed }, modelId)
+  }
+
+  /** `null` restores the model's own limit; the host deletes the saved value. */
+  const resetMaxTokens = (modelId: string) => postMaxTokens({ [modelId]: null }, modelId)
+
+  /** Clear every saved limit, including models the picker no longer shows. */
+  const resetAllMaxTokens = async () => {
+    const models = Object.keys(status?.maxTokensOverrides ?? {})
+    if (models.length === 0) return
+    if (typeof window !== 'undefined' && !window.confirm(t.maxTokensResetAllConfirm)) return
+    await postMaxTokens(Object.fromEntries(models.map((model) => [model, null])), null)
+  }
+
+  const updateMaxTokensDraft = (modelId: string, draft: string): void => {
+    setMaxTokensDrafts((prev) => ({ ...prev, [modelId]: draft }))
+  }
+
   const updateContextDraft = (modelId: string, draft: string): void => {
     setContextDrafts((prev) => ({ ...prev, [modelId]: draft }))
   }
@@ -580,6 +672,7 @@ export function useClaudeSection({ onModelChange, loadModelDirectory }: ClaudeSe
   const hasAdopted = accounts.some((account) => account.adopted === true || account.removable === false)
   const contextModels = status?.models.filter((model) => model.enabled) ?? []
   const overrideCount = Object.keys(status?.contextWindowOverrides ?? {}).length
+  const maxTokensOverrideCount = Object.keys(status?.maxTokensOverrides ?? {}).length
   const quota = status?.quota
   const windows: ClaudeQuotaWindow[] = quota?.windows ?? []
 
@@ -593,6 +686,7 @@ export function useClaudeSection({ onModelChange, loadModelDirectory }: ClaudeSe
       connection,
       pasteValue,
       contextDrafts,
+      maxTokensDrafts,
       savingModel,
     },
     derived: {
@@ -600,6 +694,7 @@ export function useClaudeSection({ onModelChange, loadModelDirectory }: ClaudeSe
       hasAdopted,
       contextModels,
       overrideCount,
+      maxTokensOverrideCount,
       quota,
       windows,
       poolLabels: t,
@@ -620,11 +715,16 @@ export function useClaudeSection({ onModelChange, loadModelDirectory }: ClaudeSe
       setAllModels,
       updateEffort,
       updateCacheTtl,
+      updateSubagentCacheTtl,
       updateFastMode,
       updateCacheKeepalive,
       saveContextWindow,
       resetContextWindow,
       resetAllContextWindows,
+      updateMaxTokensDraft,
+      saveMaxTokens,
+      resetMaxTokens,
+      resetAllMaxTokens,
       updateContextDraft,
       setPasteValue,
     },

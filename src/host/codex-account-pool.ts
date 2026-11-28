@@ -469,6 +469,20 @@ export class CodexAccountPool extends AccountPoolCore<StoredOAuthCredentials, Co
   }
 
   /**
+   * Add or update a file's accounts in one storage transaction.
+   *
+   * One transaction rather than a loop over {@link addAccount}, because a batch
+   * that runs out of capacity half way must land NOTHING: the caller reports
+   * "the pool is full" and the pool is left exactly as it was, instead of
+   * holding an arbitrary prefix of the backup.
+   */
+  async importAccounts(credentials: readonly StoredOAuthCredentials[]): Promise<void> {
+    await this.updatePool((data) => {
+      for (const credential of credentials) this.addAccountToPool(data, credential)
+    })
+  }
+
+  /**
    * Force one account's token refresh and persist the rotated pair.
    *
    * Used after a 401: the core refreshes proactively when a token is close to

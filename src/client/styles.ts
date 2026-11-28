@@ -3,15 +3,23 @@ import { installPluginStyle } from './common/plugin-style.ts'
 const CSS = `
 .dsh-codex-page{box-sizing:border-box;color:var(--dsw-alias-label-primary);display:flex;flex-direction:column;gap:20px;max-width:780px;min-width:0;padding:2px 0 30px}
 .dsh-codex-page *{box-sizing:border-box}
-/* The pool card's login row holds three entries. They must stay on ONE line: a
-   wrapped row stops reading as a set of alternatives, and the third entry is the
-   one that gets pushed out. .dsha-btn carries white-space:nowrap, so shrinking
-   the row means letting the buttons shrink and ellipsizing the label inside —
-   the accessible name stays whole in aria-label/title, which is where the full
-   sentence lives. flex-basis 0 keeps the three of them sharing the width evenly
+/* A login row whose entries are alternatives must stay on ONE line: a wrapped
+   row stops reading as a set of alternatives, and the last entry is the one
+   that gets pushed out. .dsha-btn carries white-space:nowrap, so shrinking the
+   row means letting the buttons shrink and ellipsizing the label inside — the
+   accessible name stays whole in aria-label/title, which is where the full
+   sentence lives. flex-basis 0 keeps the entries sharing the width evenly
    instead of the longest one claiming it. */
-.dsh-codex-page :where(.dsha-account-add-actions){flex-wrap:nowrap;min-width:0}
-.dsh-codex-page :where(.dsha-account-add-actions) > .dsha-btn{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.dsh-codex-page :where(.dsha-account-add-actions:not(.dsh-codex-login-actions)){flex-wrap:nowrap;min-width:0}
+.dsh-codex-page :where(.dsha-account-add-actions:not(.dsh-codex-login-actions)) > .dsha-btn{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis}
+/* The Codex login row opts out: its four entries name different mechanisms
+   rather than one decision, so hiding two of them behind an ellipsis is worse
+   than wrapping. Smaller type and tighter padding buy the room first, and the
+   heading wraps with the actions as a unit when even that is not enough. */
+.dsha-grouphead:has(> .dsh-codex-login-actions){flex-wrap:wrap;gap:6px 8px}
+.dsha-grouphead:has(> .dsh-codex-login-actions) > h3 > .dsha-muted{font-size:12px}
+.dsh-codex-page .dsh-codex-login-actions{gap:4px;max-width:100%}
+.dsh-codex-login-actions > .dsha-btn{font-size:12px;padding-inline:6px}
 .dsh-codex-title{font-size:15px;font-weight:600;line-height:1.4;margin:0 0 5px}
 .dsh-codex-intro,.dsh-codex-muted{color:var(--dsw-alias-label-secondary);font-size:13px;line-height:1.55;margin:0}
 .dsh-codex-group{border-top:0.5px solid var(--dsw-alias-border-l2);min-width:0}

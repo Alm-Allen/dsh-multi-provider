@@ -154,6 +154,22 @@ export interface PluginStatusDto {
   error?: PublicErrorDto
 }
 
+/**
+ * The answer to a CPA / sub2api file import.
+ *
+ * Carries the refreshed status — the same one every other pool mutation answers
+ * with — so the card re-renders the new rows from this single reply. The two
+ * counts are the file's own verdict: `skipped` is records the export carried
+ * that were not a usable ChatGPT OAuth account, and saying so is the difference
+ * between "nothing was in my file" and "one of my four accounts was broken".
+ */
+export interface CodexCredentialImportResultDto {
+  status: PluginStatusDto
+  format: 'cpa' | 'sub2api'
+  imported: number
+  skipped: number
+}
+
 export type OAuthStatusDto = Omit<PluginStatusDto, 'quota' | 'preferences'>
 
 export type SearchProviderPreference = 'dsh' | 'codex'

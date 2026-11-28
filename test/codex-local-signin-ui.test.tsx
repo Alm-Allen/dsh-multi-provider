@@ -10,6 +10,7 @@ const t = ((key: keyof typeof zh) => zh[key]) as never
 
 const STATUS = `${ROUTE_PREFIX}/status`
 const ADOPT = `${ROUTE_PREFIX}/adopt`
+const FILE_IMPORT = `${ROUTE_PREFIX}/accounts/import`
 
 const harness: { container?: HTMLElement; teardown?: () => Promise<void> } = {}
 const originalFetch = globalThis.fetch
@@ -70,7 +71,14 @@ async function mount(options: {
   globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
     const method = init?.method ?? 'GET'
-    calls.push({ url, method, ...(init?.body === undefined ? {} : { body: JSON.parse(String(init.body)) }) })
+    // The file import posts the bytes themselves, so only a JSON body parses.
+    const rawBody = init?.body
+    const body = typeof rawBody === 'string' ? JSON.parse(rawBody) : rawBody
+    calls.push({ url, method, ...(rawBody === undefined ? {} : { body }) })
+    if (url === FILE_IMPORT) {
+      accounts = [...accounts, managed('file-imported-1')]
+      return Response.json({ ok: true, value: { status: read(), format: 'sub2api', imported: 1, skipped: 0 } })
+    }
     if (url === ADOPT) {
       if (options.adopt !== undefined && options.adopt !== 'ok') {
         return Response.json({ ok: false, error: { code: 'bad-request', message: options.adopt } }, { status: 400 })
@@ -108,8 +116,8 @@ function loginRow(): HTMLElement {
 /**
  * Every entry in the login row, in order.
  *
- * Three of them since the device-code sign-in landed: the browser login, the
- * same sign-in without a loopback listener, and the local CLI import.
+ * Four of them: the browser login, the same sign-in without a loopback
+ * listener, the local CLI import, and the CPA / sub2api file import.
  */
 function loginRowButtons(): HTMLButtonElement[] {
   return [...loginRow().querySelectorAll<HTMLButtonElement>('button')]
@@ -122,9 +130,16 @@ function deviceButton(): HTMLButtonElement {
   return button!
 }
 
-/** The import button, the last entry: login first, then the other ways in. */
+/** The local sign-in import button. */
 function importButton(): HTMLButtonElement {
   const button = loginRowButtons()[2]
+  expect(button).toBeDefined()
+  return button!
+}
+
+/** The credential-file import button: a sign-in this machine cannot perform. */
+function fileImportButton(): HTMLButtonElement {
+  const button = loginRowButtons()[3]
   expect(button).toBeDefined()
   return button!
 }
@@ -133,17 +148,19 @@ describe('the local sign-in import button, beside the login button', () => {
   it('sits in the pool card login row, beside the login button', async () => {
     await mount()
     const buttons = loginRowButtons()
-    // Three entries, side by side and in this order: the browser login, the
+    // Four entries, side by side and in this order: the browser login, the
     // device-code login (the same sign-in, for a host with no reachable
-    // localhost), then the import. A row, not a block of its own with a heading
-    // above it — which is the Claude layout.
-    expect(buttons).toHaveLength(3)
+    // localhost), the local CLI import, then the credential-file import. A row,
+    // not a block of its own with a heading above it — which is the Claude layout.
+    expect(buttons).toHaveLength(4)
     expect(buttons[0]!.textContent).toBe(zh.addAccount)
     expect(buttons[1]!.textContent).toBe(zh.deviceCodeLogin)
     expect(buttons[2]!.textContent).toBe(zh.localCodexLoginImport)
-    // The row has to fit on one line. The full sentence lives in aria-label, so
-    // the visible text is the short form and must stay short: these bounds are
-    // what keeps a future reword from silently reintroducing the wrap.
+    expect(buttons[3]!.textContent).toBe(zh.credentialFileImport)
+    expect(buttons[3]!.className).toBe('dsha-btn')
+    // The full sentence lives in aria-label, so the visible text is the short
+    // form and must stay short: these bounds are what keeps a future reword
+    // from silently turning the row into a paragraph.
     for (const label of [zh.deviceCodeLogin, zh.localCodexLoginImport]) {
       expect(label.length).toBeLessThanOrEqual(8)
     }
@@ -251,3 +268,84 @@ describe('the local sign-in import button, beside the login button', () => {
     expect(harness.container!.querySelectorAll('.dsha-account-card')).toHaveLength(0)
   })
 })
+
+describe('CPA and sub2api file import', () => {
+  it('uses the same secondary action style and uploads the selected file', async () => {
+    const calls = await mount()
+    const input = loginRow().querySelector<HTMLInputElement>('input[type="file"]')
+    expect(input).not.toBeNull()
+    // Hidden, because a native file input brings its own label and would break
+    // the row: the visible control is the button beside it.
+    expect(input!.hidden).toBe(true)
+    expect(input!.accept).toContain('.zip')
+    expect(input!.accept).toContain('.json')
+    expect(fileImportButton().getAttribute('aria-label')).toBe(zh.credentialFileImportDetail)
+    expect(fileImportButton().getAttribute('title')).toBe(zh.credentialFileImportDetail)
+
+    const file = new File([JSON.stringify({ type: 'sub2api-data', accounts: [] })], 'accounts.json', { type: 'application/json' })
+    Object.defineProperty(input!, 'files', { configurable: true, value: [file] })
+    await act(async () => {
+      input!.dispatchEvent(new Event('change', { bubbles: true }))
+      await Promise.resolve()
+    })
+    await act(async () => Promise.resolve())
+
+    // The bytes themselves are the body: no JSON envelope, nothing re-encoded.
+    const upload = calls.find((call) => call.url === FILE_IMPORT)
+    expect(upload).toMatchObject({ method: 'POST', body: file })
+    // The file's own counts, so a partial import does not look complete.
+    expect(harness.container!.querySelector('.dsh-codex-success')?.textContent)
+      .toBe('已导入 1 个 sub2api 账号，跳过 0 个。')
+    // And the pool re-rendered from the answer the import carried.
+    expect(harness.container!.querySelectorAll('.dsha-account-card')).toHaveLength(1)
+  })
+
+  it('clears a stale success notice when the next file is refused', async () => {
+    let refuse = false
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url === FILE_IMPORT) {
+        if (refuse) {
+          return Response.json({
+            ok: false,
+            error: { code: 'bad-request', message: 'The file is neither a sub2api JSON export nor a CPA ZIP archive.' },
+          }, { status: 400 })
+        }
+        return Response.json({
+          ok: true,
+          value: { status: status({ accounts: [managed('file-imported-1')] }), format: 'cpa', imported: 1, skipped: 0 },
+        })
+      }
+      return Response.json({ ok: true, value: status() })
+    }) as typeof fetch
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    await act(async () => root.render(createElement(CodexSubscriptionSection, { t } as never)))
+    harness.container = container
+    harness.teardown = async () => { await act(async () => root.unmount()); container.remove() }
+
+    const input = loginRow().querySelector<HTMLInputElement>('input[type="file"]')!
+    const pick = async (): Promise<void> => {
+      Object.defineProperty(input, 'files', { configurable: true, value: [new File(['x'], 'backup.zip')] })
+      await act(async () => {
+        input.dispatchEvent(new Event('change', { bubbles: true }))
+        await Promise.resolve()
+      })
+      await act(async () => Promise.resolve())
+    }
+
+    await pick()
+    expect(harness.container!.querySelector('.dsh-codex-success')?.textContent).toContain('已导入 1 个 CPA 账号')
+
+    refuse = true
+    await pick()
+    // The sentence from before the retry is gone: a success notice left standing
+    // beside a failure is a card claiming two contradictory things at once.
+    expect(harness.container!.querySelector('.dsh-codex-success')).toBeNull()
+    expect(harness.container!.querySelector('[role="alert"]')?.textContent)
+      .toContain('neither a sub2api JSON export')
+  })
+})
+

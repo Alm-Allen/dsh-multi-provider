@@ -14,6 +14,13 @@ All notable changes to this package are recorded here.
   hand, with the pre-pool single-key file projected as the primary account. No
   automatic rotation — a RelayOne token is billed per key — and a new key is
   verified against `/v1/models` before it is stored.
+- Codex (`codex-chatgpt`): batch import of CPA ZIP and sub2api JSON account
+  backups. Valid accounts join the existing pool and refresh, rotate and delete
+  like any other; expired or disabled entries are skipped and counted.
+- Claude (`claude-subscription`): a per-model output ceiling on the settings card
+  — a smaller final `max_tokens`, thinking included, like the official
+  `CLAUDE_CODE_MAX_OUTPUT_TOKENS` — and a separate prompt-cache tier for
+  everything outside the main conversation.
 
 ### Fixed
 
@@ -23,6 +30,23 @@ All notable changes to this package are recorded here.
   dropping its slice on a failed read.
 - OpenCode Go claims the static-prefix ordering in `prompt-cache-policy`, so the
   bootstrap reminder sorts ahead of the user task like every other line.
+- A Claude request is signed in the billing block only: the same characters
+  quoted in history (a tool result, a pasted header) reach the wire unchanged,
+  so the message stops being rewritten on every later request and the prefix
+  cache matches again.
+- A global-scoped system cache block no longer leaves an ephemeral marker on the
+  last tool declaration, which upstream refused as "a global block was found
+  after content with a narrower cache scope".
+- Auxiliary requests (compaction, Timeline reports, auto-review) reuse the
+  session's main-turn reasoning effort instead of falling back to a settings
+  default, so their body matches the prefix the main turns cached; Kimi Code no
+  longer answers a long-context compaction with 429.
+- OpenCode Go keeps a tool's declared name across argument-only stream deltas
+  that carry an empty name.
+- OpenDesign adds the object root to all-object `oneOf` tool schemas on the wire
+  copy, which the gateway requires even though every branch states it.
+- Kimi Code drops a tool result no declared call answers instead of forwarding
+  it, which the gateway rejects with "tool_call_id is not found".
 
 ### Changed
 

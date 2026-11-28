@@ -31,6 +31,15 @@ const MIN_COOLDOWN_MS = 10_000
 export const DEFAULT_MAX_POOL_ACCOUNTS = 20
 
 /**
+ * A new account would exceed the configured pool capacity.
+ *
+ * Its own class so a caller can tell "no room" from "the write failed": a batch
+ * import answers 409 for the former and must not leave the user believing their
+ * file was broken.
+ */
+export class AccountPoolCapacityError extends Error {}
+
+/**
  * The parts of a pooled account every provider line agrees on.
  *
  * A provider's own account type extends this with whatever non-secret display
@@ -682,7 +691,7 @@ export class AccountPoolCore<
       : data.accounts.findIndex((account) => this.hooks.dedupeKey?.(account.credentials) === key)
     const maxAccounts = this.hooks.maxAccounts ?? DEFAULT_MAX_POOL_ACCOUNTS
     if (existingIndex < 0 && data.accounts.length >= maxAccounts) {
-      throw new Error(t('pool.maxAccounts', { provider: this.hooks.displayName, max: maxAccounts }))
+      throw new AccountPoolCapacityError(t('pool.maxAccounts', { provider: this.hooks.displayName, max: maxAccounts }))
     }
 
     const existing = existingIndex >= 0 ? data.accounts[existingIndex] : undefined

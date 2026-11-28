@@ -308,6 +308,47 @@ export const Config: z<ConfigInput, Config> = z.object({
     .description('在本插件自有线路上跳过自动会话标题的额外一次模型请求（不触达模型、零消耗），标题改用首条消息的确定性回退标题；默认开启。'),
 })
 
+/**
+ * Whether a Session belongs to a delegated agent, as the Claude line asks it to
+ * pick a prompt-cache tier.
+ *
+ * Read through `ctx.get('agents')` rather than declared in `inject`: this plugin
+ * does not depend on the agent package, and injecting a service it only consults
+ * optionally would hold the whole plugin back on a host that does not ship it.
+ *
+ * The verdict is durable Session data — `origin === 'subagent'` or a non-zero
+ * `delegationDepth`, both written by the harness on every in-process child
+ * (subagent/child-agent.ts) and both surviving a restart (SessionHeader). The
+ * live-host fallbacks a dispatch guard needs — `subagents.rootOf` and
+ * `agents.roots()` — are not consulted: this asks about a Session's lineage, not
+ * about who dispatched a call. Anything unreadable — no service, an id that is
+ * not a live Session here, a lookup that throws — counts as a main conversation:
+ * demoting a main turn to the shorter cache tier costs real cache hits, while
+ * keeping a subagent on the longer one only costs a little.
+ *
+ * The service is resolved on EVERY call for the same reason the credentials seam
+ * is read lazily: `agents` is not in `inject`, so nothing orders it before this
+ * `apply`, and a service captured here would stay `undefined` for the life of the
+ * process on a host that mounts it a moment later.
+ */
+export function delegatedSessionLookup(ctx: Context): (sessionId: string) => boolean {
+  return (sessionId: string): boolean => {
+    try {
+      const agents = ctx.get('agents') as { get?: (sessionId: string) => unknown } | undefined
+      if (typeof agents?.get !== 'function') return false
+      const agent = agents.get(sessionId) as
+        | { session?: { header?: { origin?: unknown; delegationDepth?: unknown } } }
+        | undefined
+      const header = agent?.session?.header
+      if (header === undefined) return false
+      if (header.origin === 'subagent') return true
+      return typeof header.delegationDepth === 'number' && header.delegationDepth > 0
+    } catch {
+      return false
+    }
+  }
+}
+
 export const inject = ['webServer', 'llm', 'attachments', 'tools', 'settings', 'loader']
 
 export function apply(ctx: Context, pluginConfig: Config = {}): void {
@@ -671,7 +712,14 @@ export function apply(ctx: Context, pluginConfig: Config = {}): void {
       claudeStore,
       claudeModelSettings,
       claudePreferences,
-      { fetchFn: modelFetch.claude, attachments: ctx.attachments, accountPool: claudeAccountPool, promptCache: promptCacheOverrides.claude, version: claudeCodeVersion },
+      {
+        fetchFn: modelFetch.claude,
+        attachments: ctx.attachments,
+        accountPool: claudeAccountPool,
+        promptCache: promptCacheOverrides.claude,
+        version: claudeCodeVersion,
+        isDelegatedSession: delegatedSessionLookup(ctx),
+      },
     )
     // Registered unconditionally: there is no acknowledgement, flag or other
     // prior state that can hold this line back. The only thing that can keep the

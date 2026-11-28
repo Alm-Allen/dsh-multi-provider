@@ -35,6 +35,7 @@ DeepSeek Harness 的多订阅接入插件。**一条插件行挂 16 条相互隔
 - `src/host/kimi-code/warmup-streak.ts` 双轨判据（0.97 比例轨 + 前缀完整延续轨）算缓存命中连击，写进会话记录给设置卡显示。
 - `src/host/glm-coding-plan/mapper-anthropic.ts` 的签名思考块回放：只有上游原发、带有效 `signature` 且 provider/route/model/内容指纹全部匹配时原样回放，否则静默跳过，绝不发无签名 thinking 块。
 - `src/host/session-title-guard/` 在本插件自有线路上短路 DSH 的自动会话标题请求（`llm/stream` 瀑布层直接返回空 `stop`），不触达适配器、零消耗。
+- `src/host/common/session-effort-memory.ts` 让不带档位的辅助请求（压缩、Timeline、自动审阅）沿用会话主回合的档位：档位会渲染进请求体，档位不一致等于让整段前缀缓存失配。claude 与 claude-api 有各自的会话档位记忆，不接这条。
 
 ## 先读哪里
 
@@ -67,7 +68,7 @@ DeepSeek Harness 的多订阅接入插件。**一条插件行挂 16 条相互隔
 
 ## 从上游拉改动时的判据
 
-上游是 `@eddyskywalker/dsh-chatgpt-subscription`（本机检出在 `../dsh-chatgpt-subscription`）。对比基线是 `v0.82.1`。
+上游是 `@eddyskywalker/dsh-chatgpt-subscription`（本机检出在 `../dsh-chatgpt-subscription`）。对比基线是 `v0.90.2`（本仓库已移植到该版本；更早的 `v0.82.1`、`v0.88.0` 两轮已合入）。
 
 **拿**：模型适配器与 mapper 的协议形状、新增模型目录条目、凭据/号池/额度的修正、省掉一次上游请求的短路（如会话标题）、上游新增的 provider 线路（若属于订阅反向代理）。
 

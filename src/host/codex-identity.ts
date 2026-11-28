@@ -44,6 +44,8 @@ export const CODEX_AUTH_CLAIMS_KEY = 'https://api.openai.com/auth'
  * plugin accepted from the issuer is the input either way.
  */
 export interface OAuthClaims {
+  /** Unix seconds. Read by 'codex-file-import.ts' to date an imported credential. */
+  exp?: unknown
   email?: unknown
   sub?: unknown
   chatgpt_account_id?: unknown

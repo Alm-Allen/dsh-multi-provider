@@ -4,8 +4,8 @@ This is a reproducible offline test index, not a claim that every upstream subsc
 
 | Route | Text / tools / replay / usage | Request lifecycle / errors | Boundaries |
 | --- | --- | --- | --- |
-| Codex | [mapper](<../test/responses-mapper.test.ts>), [cache accounting](<../test/cache-accounting.test.ts>), [routing state](<../test/codex-turn-state.test.ts>) | [stream](<../test/responses-client.test.ts>), [account pool](<../test/codex-account-pool.test.ts>), [concurrency](<../test/codex-concurrency.test.ts>) | Human-turn continuity unavailable; request-local fallback only |
-| Claude | [mapper](<../test/claude-mapper.test.ts>) | [adapter](<../test/claude-adapter.test.ts>) | Existing block binding/cache markers preserved; new server features unverified |
+| Codex | [mapper](<../test/responses-mapper.test.ts>), [cache accounting](<../test/cache-accounting.test.ts>), [routing state](<../test/codex-turn-state.test.ts>) | [stream](<../test/responses-client.test.ts>), [account pool](<../test/codex-account-pool.test.ts>), [concurrency](<../test/codex-concurrency.test.ts>), [CPA / sub2api file import](<../test/codex-file-import.test.ts>), [import route](<../test/codex-routes.test.ts>) | Human-turn continuity unavailable; request-local fallback only |
+| Claude | [mapper](<../test/claude-mapper.test.ts>) | [adapter](<../test/claude-adapter.test.ts>), [delegated-session cache tier](<../test/claude-delegated-session.test.ts>) | Existing block binding/cache markers preserved; new server features unverified |
 | Kimi | [mapper](<../test/kimi-code-mapper.test.ts>) | [adapter](<../test/kimi-code-adapter.test.ts>) | Existing preserved thinking/dynamic tools kept; no new Files entitlement claim |
 | MiniMax | [mapper](<../test/minimax-code-mapper.test.ts>), [scoped replay](<../test/minimax-thinking-replay.test.ts>) | [review regressions](<../test/minimax-code-review-fixes.test.ts>), [credential rotation](<../test/minimax-code-token-contention.test.ts>) | Native replay structure tested offline; subscription acceptance/benefit needs authorization |
 | Command Code | [mapper](<../test/command-code-mapper.test.ts>), [Responses](<../test/command-code-responses.test.ts>) | [adapter](<../test/command-code-adapter.test.ts>), [plugin](<../test/command-code-plugin.test.ts>) | Three wires remain distinct; reasoning replay not fabricated |
@@ -26,6 +26,7 @@ This is a reproducible offline test index, not a claim that every upstream subsc
 
 - [Model request limits](<../test/model-request-control.test.ts>): each route wrapper; FIFO credential isolation, queued timeout/abort, active abort, body EOF/error/cancel, disabled passthrough and zero eager reads.
 - [Compatibility seam](<../test/llm-compat.test.ts>): old/new message vocabulary normalized once.
+- [Session effort memory](<../test/session-effort-memory.test.ts>): an auxiliary request reuses the session's main-turn named effort; a title request neither reads nor writes the memory.
 - [Capability evidence](<../test/capabilities.test.ts>): explicit provider/wire/model/auth matching, fail-closed unverified features.
 - [Diagnostics](<../test/request-diagnostics.test.ts>): exact zero/missing semantics, endpoint-aware usage, original abort reasons, bounded parser, privacy-safe metadata and tool-prefix changes.
 - [Command Code ZDR](<../test/command-code-adapter.test.ts>): actual request headers on all three wires, privacy refusal, generic 422, permissions vs credential rotation.

@@ -32,7 +32,7 @@
 
 | Provider ID | 订阅 / 服务 | 传输协议 | 登录与凭据方式 | 模型目录来源 |
 | --- | --- | --- | --- | --- |
-| `codex-chatgpt` | ChatGPT（Plus / Pro / Business 等） | OpenAI Responses / Responses Lite | 浏览器 OAuth（`localhost:1455`）/ 设备码 / 只读导入 Codex CLI | 实时 `/backend-api/codex/models` + 随包兜底 |
+| `codex-chatgpt` | ChatGPT（Plus / Pro / Business 等） | OpenAI Responses / Responses Lite | 浏览器 OAuth（`localhost:1455`）/ 设备码 / 只读导入 Codex CLI、CPA / sub2api 文件 | 实时 `/backend-api/codex/models` + 随包兜底 |
 | `command-code` | Command Code | Anthropic Messages（`claude-*`）/ OpenAI Chat Completions（其余） | 浏览器 loopback OAuth（`127.0.0.1:5959` 起顺延）/ 粘贴 Studio API Key | 实时 `/provider/v1/models` + 随包能力表 |
 | `kimi-code` | Kimi Code 编程订阅 | OpenAI Chat Completions（可选 Anthropic Messages） | RFC 8628 设备码授权（国区 / 国际区）/ 套餐 API Key | 实时 `/v1/models` + 随包兜底 |
 | `minimax-code` | MiniMax Code 编程订阅 | Anthropic Messages | 复用 / 导入本机桌面端 `auth.json`，或 RFC 8628 设备码 | 随包硬编码目录（上游未开放订阅侧 `/v1/models`） |
