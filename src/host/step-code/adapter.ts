@@ -56,6 +56,7 @@ import { promptCachePolicyOf, type PromptCacheOverride } from '../common/prompt-
 import { fetchWithPrefixCoordination, PrefixRequestCoordinator } from '../common/prefix-request-coordinator.ts'
 import { requestImageTargetOrOriginal, type AttachmentImageReader } from '../common/request-images.ts'
 import { retryAfterMs } from '../wire-auth.ts'
+import { SessionEffortMemory } from '../common/session-effort-memory.ts'
 import { NOISE_FLOOR_TOKENS, promptTokensOf, type StepCodeCacheUsage } from './cache-stats.ts'
 import { promptCacheActivityStore } from '../common/cache-activity.ts'
 import { evaluateCacheHint } from '../common/cache-hint.ts'
@@ -74,6 +75,7 @@ import {
   catalogSize,
   declaredMaxOutputTokensFor,
   defaultContextWindowFor,
+  defaultStepCodeReasoningEffort,
   parseStepCodeModelListing,
   resolveStepCodeModel,
   type StepCodeModelEntry,
@@ -116,7 +118,7 @@ export const STEP_CODE_RETRY_POLICY_CONFIG: {
 } = {
   mode: 'normal',
   maxRetries: 3,
-  retryableCodes: ['RATE_LIMIT', 'SERVER', 'TIMEOUT', 'TRANSPORT'],
+  retryableCodes: ['RATE_LIMIT', 'SERVER', 'TIMEOUT', 'TRANSPORT', 'INVALID_TOOL_ARGUMENTS'],
   backoff: { initialDelayMs: 1_500, maxDelayMs: 15_000, jitterRatio: 0.2 },
 }
 
@@ -150,8 +152,8 @@ export function stepCodeModelCatalogFrom(
     ...(entry.maxInputTokens === undefined ? {} : { max_input_tokens: entry.maxInputTokens }),
     // 真实输出上限：端点报了就带走，没报就没有（窗口不是上限）。
     ...(entry.maxOutputTokens === undefined ? {} : { max_output_tokens: entry.maxOutputTokens }),
-    enable_reason: entry.reasoning,
-    enable_vision_input: entry.vision,
+    ...(entry.reasoning === undefined ? {} : { enable_reason: entry.reasoning }),
+    ...(entry.vision === undefined ? {} : { enable_vision_input: entry.vision }),
     reasoning_effort_support_list: entry.efforts,
     description: entry.description,
   })))
@@ -274,6 +276,8 @@ export class StepCodeAdapter extends LlmAdapter {
   private readonly preferences: StepCodePreferenceStore | undefined
   private readonly accountPool: StepCodeAccountPool | null
   private readonly options: StepCodeAdapterOptions
+  /** 辅助请求（压缩摘要等）不带档位，靠这里沿用主回合的档位，否则请求体与缓存前缀不一致。 */
+  private readonly effortMemory = new SessionEffortMemory()
 
   constructor(
     store: StepCodeCredentialStore = new StepCodeCredentialStore(),
@@ -411,8 +415,9 @@ export class StepCodeAdapter extends LlmAdapter {
       ? override
       : defaultContextWindowFor(model, catalog)
     const efforts = entry.reasoningEfforts
-    // 用户配置的那一档优先；模型不认就交回上游自己的默认（发一个上游拒收的值更糟）。
-    const configured = settings.defaultReasoningEffort
+    // 用户配置的那一档优先；未配置时用模型自己的默认（Step 5 系列是 high）。
+    // 模型不认就交回上游自己的默认——发一个上游拒收的值更糟。
+    const configured = settings.defaultReasoningEffort ?? defaultStepCodeReasoningEffort(model)
     const defaultEffortId = configured !== null && configured !== undefined && efforts.includes(configured)
       ? ReasoningEffortId(configured)
       : undefined
@@ -428,6 +433,7 @@ export class StepCodeAdapter extends LlmAdapter {
       id: model,
       name: entry.name,
       inputModalities: entry.supportsImages ? ['text', 'image'] : ['text'],
+      toolUpdate: 'in-history',
       context: { contextWindow: contextWindow > 0 ? contextWindow : defaultContextWindowFor(model, catalog) },
       ...(declaredCap === undefined
         ? {}
@@ -453,8 +459,9 @@ export class StepCodeAdapter extends LlmAdapter {
   }
 
   async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
+    const followed = this.effortMemory.follow(options)
     yield* wrapStreamWithWatchdog(
-      (watchdogSignal, activity) => this.requestStream(options, watchdogSignal, activity),
+      (watchdogSignal, activity) => this.requestStream(followed, watchdogSignal, activity),
       options.signal,
       STREAM_IDLE_TIMEOUT_MS,
       STREAM_IDLE_TIMEOUT_CODE,

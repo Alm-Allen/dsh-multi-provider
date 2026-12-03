@@ -4,7 +4,7 @@
  * 钉的是这条线路不同于任何兄弟线路的地方：
  *
  *   1. 信封字段集与取值（agent_id 常量、session_type 'qodercli'、version '3'、
- *      system 同时进顶层字段与领头消息）；
+ *      顶层 system 只保留字段形状，正文只在领头 system 消息里发一份）；
  *   2. 思考控制只在推理模型上发出，档位先收敛到模型真实梯子；
  *   3. 响应是**信封 SSE**：外层 data:{body: "<inner json>"}，inner 才是 OpenAI chunk；
  *      [DONE] 两种形态都结束，event:finish 是权威终止；
@@ -18,6 +18,7 @@ import {
   classifyQoderFailure,
   closeQoderStream,
   createQoderStreamState,
+  neutralizeQoderIdentityPhrases,
   parseQoderUsage,
   processQoderStreamLine,
   qoderSessionId,
@@ -56,8 +57,8 @@ describe('buildQoderChatRequest', () => {
     expect(body.task_id).toBe('common')
     expect(body.chat_task).toBe('FREE_INPUT')
     expect(body.custom_model).toBeNull()
-    // system 两处都填（官方 CLI 的形状；服务端实测忽略顶层字段，消息里那条才生效）。
-    expect(body.system).toBe('be helpful')
+    // 顶层 system 只保留字段形状；正文只在领头消息里发一份，避免大提示把请求体翻倍。
+    expect(body.system).toBe('')
     const messages = body.messages as Array<Record<string, unknown>>
     expect(messages[0]).toEqual({ role: 'system', content: 'be helpful' })
     expect(messages[1]).toEqual({ role: 'user', content: '你好' })
@@ -103,6 +104,25 @@ describe('buildQoderChatRequest', () => {
     expect(qoderWireToolCallId('x'.repeat(80))).toHaveLength(64)
   })
 
+  it('中和品牌身份句：上游 p1 硬拒绝的触发句不进入出站文本', () => {
+    const system = 'You are an AI agent powered by DeepSeek Harness. You are ZCode, and you help. You are Qoder, an assistant.'
+    const body = buildQoderChatRequest(
+      options({ system }),
+      undefined as never,
+      DEFAULT_QODER_WIRE_REQUEST_OPTIONS,
+      CTX,
+    )
+    const messages = body.messages as Array<Record<string, unknown>>
+    const guarded = String(messages[0]!.content)
+    expect(guarded).toContain('powered by DeepSeek Harness .')
+    expect(guarded).toContain('You are ZCode ,')
+    // 自家品牌豁免，普通 Qoder 请求的前缀缓存不被无谓扰动。
+    expect(guarded).toContain('You are Qoder,')
+    expect(body.system).toBe('')
+    // 幂等：再次经过守卫不会继续插空格。
+    expect(neutralizeQoderIdentityPhrases(guarded)).toBe(guarded)
+  })
+
   it('参数：max_tokens 永远在；temperature 只在调用方给的时候发', () => {
     const withTemp = buildQoderChatRequest(
       options({ temperature: 0.5, maxTokens: 1000 }),
@@ -112,7 +132,15 @@ describe('buildQoderChatRequest', () => {
     )
     expect(withTemp.parameters).toEqual({ max_tokens: 1000, temperature: 0.5 })
     const plain = buildQoderChatRequest(options(), undefined as never, DEFAULT_QODER_WIRE_REQUEST_OPTIONS, CTX)
-    expect(plain.parameters).toEqual({ max_tokens: 131072 })
+    expect(plain.parameters).toEqual({ max_tokens: 32768 })
+    // DSH 的模型元数据仍可能给 131072：发送前必须钳到上游接受的 [1, 32768]。
+    const oversized = buildQoderChatRequest(
+      options({ maxTokens: 131_072 }),
+      undefined as never,
+      DEFAULT_QODER_WIRE_REQUEST_OPTIONS,
+      CTX,
+    )
+    expect(oversized.parameters).toEqual({ max_tokens: 32768 })
   })
 })
 

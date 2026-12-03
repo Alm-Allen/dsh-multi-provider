@@ -16,6 +16,7 @@ import { installRussianLocale } from './locales-ru/index.ts'
 import { installStyles } from './styles.ts'
 import { installHubStyles } from './hub/hub-styles.ts'
 import { installModelChecklistStyles } from './common/model-checklist-styles.ts'
+import { dictionaries as modelChecklistDicts, NS_MODEL_CHECKLIST, type ModelChecklistLocaleKey } from './common/model-checklist-labels.ts'
 import { installPoolStyles } from './common/styles.ts'
 import { dictionaries as claudeDicts, NS_CLAUDE, type ClaudeLocaleKey } from './claude/locales.ts'
 import { installClaudeStyles } from './claude/styles.ts'
@@ -45,6 +46,28 @@ import { dictionaries as claudeApiDicts, NS_CLAUDE_API, type ClaudeApiLocaleKey 
 import { installClaudeApiStyles } from './claude-api/styles.ts'
 import { dictionaries as openCodeGoDicts, NS_OPENCODE_GO, type OpenCodeGoLocaleKey } from './opencode-go/locales.ts'
 import { installOpenCodeGoStyles } from './opencode-go/styles.ts'
+import { dictionaries as longcatDicts, NS_LONGCAT, type LongcatLocaleKey } from './longcat/locales.ts'
+import { installLongcatStyles } from './longcat/styles.ts'
+import { dictionaries as qianfanTokenPlanDicts, NS_QIANFAN, type QianfanLocaleKey } from './qianfan-token-plan/locales.ts'
+import { installQianfanStyles } from './qianfan-token-plan/styles.ts'
+import { dictionaries as xiaomiMimoDicts, NS_XIAOMI_MIMO, type XiaomiMimoLocaleKey } from './xiaomi-mimo/locales.ts'
+import { installXiaomiMimoStyles } from './xiaomi-mimo/styles.ts'
+import { dictionaries as tokenHubDicts, NS_TOKENHUB, type TokenHubLocaleKey } from './tencent-tokenhub/locales.ts'
+import { installTokenHubStyles } from './tencent-tokenhub/styles.ts'
+import { dictionaries as atpDicts, NS_ATP, type AtpLocaleKey } from './alibaba-token-plan/locales.ts'
+import { installAtpStyles } from './alibaba-token-plan/styles.ts'
+import { dictionaries as arkDicts, NS_ARK, type ArkLocaleKey } from './volcengine-ark/locales.ts'
+import { installArkStyles } from './volcengine-ark/styles.ts'
+import { dictionaries as zenDicts, NS_OPENCODE_ZEN, type ZenLocaleKey } from './opencode-zen/locales.ts'
+import { installZenStyles } from './opencode-zen/styles.ts'
+import { dictionaries as copilotDicts, NS_COPILOT, type CopilotLocaleKey } from './copilot/locales.ts'
+import { installCopilotStyles } from './copilot/styles.ts'
+import { dictionaries as sub2ApiDicts, NS_SUB2API, type Sub2ApiLocaleKey } from './sub2api/locales.ts'
+import { installSub2ApiStyles } from './sub2api/styles.ts'
+import { dictionaries as chatGptApiDicts, NS_CHATGPT_API, type ChatGptApiLocaleKey } from './chatgpt-api/locales.ts'
+import { installChatGptApiStyles } from './chatgpt-api/styles.ts'
+import { dictionaries as grokDicts, NS_GROK, type GrokLocaleKey } from './grok/locales.ts'
+import { installGrokStyles } from './grok/styles.ts'
 
 declare module '@deepseek-ai/dsh-client-ui-slots' {
   /**
@@ -57,6 +80,8 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
    */
   interface LocaleNamespaceMap {
     'dsh-multi-provider': LocaleKey
+    /** The shared model checklist's own split-view wording; not a provider line. */
+    'dsh-model-checklist': ModelChecklistLocaleKey
     'dsh-claude': ClaudeLocaleKey
     'dsh-command-code': CommandCodeLocaleKey
     'dsh-kimi-code': KimiCodeLocaleKey
@@ -72,6 +97,9 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
     'dsh-relayone': RelayOneLocaleKey
     'dsh-claude-api': ClaudeApiLocaleKey
     'dsh-opencode-go': OpenCodeGoLocaleKey
+    'dsh-longcat': LongcatLocaleKey
+    'dsh-qianfan-token-plan': QianfanLocaleKey
+    'dsh-xiaomi-mimo': XiaomiMimoLocaleKey
   }
 
   /**
@@ -128,6 +156,9 @@ ctx.effect(() => installHostLocaleMirror(ctx.locale), 'dsh-multi-provider: host 
     installModelChecklistStyles()
     return () => {}
   }, 'dsh-multi-provider: hub styles')
+  // The shared checklist owns its six split-view words, so no provider line
+  // carries a copy of them; every tab reads them through this namespace.
+  ctx.effect(() => ctx.locale.register(NS_MODEL_CHECKLIST, modelChecklistDicts), 'dsh-model-checklist: dictionaries')
   ctx.effect(() => ctx.locale.register(NS_CLAUDE, claudeDicts), 'dsh-claude: dictionaries')
   ctx.effect(() => {
     installClaudeStyles()
@@ -197,6 +228,61 @@ ctx.effect(() => installHostLocaleMirror(ctx.locale), 'dsh-multi-provider: host 
     installOpenCodeGoStyles()
     return () => {}
   }, 'dsh-opencode-go: styles')
+  ctx.effect(() => ctx.locale.register(NS_LONGCAT, longcatDicts), 'dsh-longcat: dictionaries')
+  ctx.effect(() => {
+    installLongcatStyles()
+    return () => {}
+  }, 'dsh-longcat: styles')
+  ctx.effect(() => ctx.locale.register(NS_QIANFAN, qianfanTokenPlanDicts), 'dsh-qianfan-token-plan: dictionaries')
+  ctx.effect(() => {
+    installQianfanStyles()
+    return () => {}
+  }, 'dsh-qianfan-token-plan: styles')
+  ctx.effect(() => ctx.locale.register(NS_XIAOMI_MIMO, xiaomiMimoDicts), 'dsh-xiaomi-mimo: dictionaries')
+  ctx.effect(() => {
+    installXiaomiMimoStyles()
+    return () => {}
+  }, 'dsh-xiaomi-mimo: styles')
+  ctx.effect(() => ctx.locale.register(NS_TOKENHUB, tokenHubDicts), 'dsh-tencent-tokenhub: dictionaries')
+  ctx.effect(() => {
+    installTokenHubStyles()
+    return () => {}
+  }, 'dsh-tencent-tokenhub: styles')
+  ctx.effect(() => ctx.locale.register(NS_ATP, atpDicts), 'dsh-alibaba-token-plan: dictionaries')
+  ctx.effect(() => {
+    installAtpStyles()
+    return () => {}
+  }, 'dsh-alibaba-token-plan: styles')
+  ctx.effect(() => ctx.locale.register(NS_ARK, arkDicts), 'dsh-volcengine-ark: dictionaries')
+  ctx.effect(() => {
+    installArkStyles()
+    return () => {}
+  }, 'dsh-volcengine-ark: styles')
+  ctx.effect(() => ctx.locale.register(NS_OPENCODE_ZEN, zenDicts), 'dsh-opencode-zen: dictionaries')
+  ctx.effect(() => {
+    installZenStyles()
+    return () => {}
+  }, 'dsh-opencode-zen: styles')
+  ctx.effect(() => ctx.locale.register(NS_COPILOT, copilotDicts), 'dsh-copilot: dictionaries')
+  ctx.effect(() => {
+    installCopilotStyles()
+    return () => {}
+  }, 'dsh-copilot: styles')
+  ctx.effect(() => ctx.locale.register(NS_SUB2API, sub2ApiDicts), 'dsh-sub2api: dictionaries')
+  ctx.effect(() => {
+    installSub2ApiStyles()
+    return () => {}
+  }, 'dsh-sub2api: styles')
+  ctx.effect(() => ctx.locale.register(NS_CHATGPT_API, chatGptApiDicts), 'dsh-chatgpt-api: dictionaries')
+  ctx.effect(() => {
+    installChatGptApiStyles()
+    return () => {}
+  }, 'dsh-chatgpt-api: styles')
+  ctx.effect(() => ctx.locale.register(NS_GROK, grokDicts), 'dsh-grok: dictionaries')
+  ctx.effect(() => {
+    installGrokStyles()
+    return () => {}
+  }, 'dsh-grok: styles')
   // Badge variants the shared account-pool card adds on top of each provider's
   // own stylesheet; additive, so it never restyles an existing tab.
   ctx.effect(() => {

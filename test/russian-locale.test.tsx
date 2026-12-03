@@ -30,6 +30,18 @@ import { dictionaries as relayOneDicts, NS_RELAYONE } from '../src/client/relayo
 import { dictionaries as claudeApiDicts, NS_CLAUDE_API } from '../src/client/claude-api/locales.ts'
 import { dictionaries as openCodeGoDicts, NS_OPENCODE_GO } from '../src/client/opencode-go/locales.ts'
 import { dictionaries as hubDicts, NS } from '../src/client/locales.ts'
+import { dictionaries as modelChecklistDicts, NS_MODEL_CHECKLIST } from '../src/client/common/model-checklist-labels.ts'
+import { dictionaries as longcatDicts, NS_LONGCAT } from '../src/client/longcat/locales.ts'
+import { dictionaries as qianfanDicts, NS_QIANFAN } from '../src/client/qianfan-token-plan/locales.ts'
+import { dictionaries as xiaomiMimoDicts, NS_XIAOMI_MIMO } from '../src/client/xiaomi-mimo/locales.ts'
+import { dictionaries as tencentTokenhubDicts, NS_TOKENHUB } from '../src/client/tencent-tokenhub/locales.ts'
+import { dictionaries as alibabaTokenPlanDicts, NS_ATP } from '../src/client/alibaba-token-plan/locales.ts'
+import { dictionaries as arkDicts, NS_ARK } from '../src/client/volcengine-ark/locales.ts'
+import { dictionaries as openCodeZenDicts, NS_OPENCODE_ZEN } from '../src/client/opencode-zen/locales.ts'
+import { dictionaries as copilotDicts, NS_COPILOT } from '../src/client/copilot/locales.ts'
+import { dictionaries as sub2ApiDicts, NS_SUB2API } from '../src/client/sub2api/locales.ts'
+import { dictionaries as chatGptApiDicts, NS_CHATGPT_API } from '../src/client/chatgpt-api/locales.ts'
+import { dictionaries as grokDicts, NS_GROK } from '../src/client/grok/locales.ts'
 import { ClaudeSection } from '../src/client/claude/ClaudeSection.tsx'
 import { installLineLocale } from '../src/client/common/line-locale.ts'
 import { RU_LOCALE, installRussianLocale } from '../src/client/locales-ru/index.ts'
@@ -49,9 +61,24 @@ import { dictionary as qianwenRu } from '../src/client/locales-ru/qianwen-token-
 import { dictionary as relayOneRu } from '../src/client/locales-ru/relayone.ts'
 import { dictionary as claudeApiRu } from '../src/client/locales-ru/claude-api.ts'
 import { dictionary as openCodeGoRu } from '../src/client/locales-ru/opencode-go.ts'
+import { dictionary as modelChecklistRu } from '../src/client/locales-ru/model-checklist.ts'
+import { dictionary as longcatRu } from '../src/client/locales-ru/longcat.ts'
+import { dictionary as qianfanRu } from '../src/client/locales-ru/qianfan-token-plan.ts'
+import { dictionary as xiaomiMimoRu } from '../src/client/locales-ru/xiaomi-mimo.ts'
+import { dictionary as tencentTokenHubRu } from '../src/client/locales-ru/tencent-tokenhub.ts'
+import { dictionary as alibabaTokenPlanRu } from '../src/client/locales-ru/alibaba-token-plan.ts'
+import { dictionary as arkRu } from '../src/client/locales-ru/volcengine-ark.ts'
+import { dictionary as openCodeZenRu } from '../src/client/locales-ru/opencode-zen.ts'
+import { dictionary as copilotRu } from '../src/client/locales-ru/copilot.ts'
+import { dictionary as sub2ApiRu } from '../src/client/locales-ru/sub2api.ts'
+import { dictionary as chatgptApiRu } from '../src/client/locales-ru/chatgpt-api.ts'
+import { dictionary as grokRu } from '../src/client/locales-ru/grok.ts'
 
 /** Every namespace this pack covers, with all three dictionaries beside each other. */
 const NAMESPACES = [
+  // 共享命名空间紧挨着 hub 登记（见 'locales-ru/index.ts' 的注册表）：模型勾选表是
+  // 多条线路共用的那张清单，各线路只覆盖自己的行。
+  { ns: NS_MODEL_CHECKLIST, zh: modelChecklistDicts.zh as Record<string, string>, en: modelChecklistDicts.en as Record<string, string>, ru: modelChecklistRu },
   { ns: NS, zh: hubDicts.zh as Record<string, string>, en: hubDicts.en as Record<string, string>, ru: hubRu },
   { ns: NS_CLAUDE, zh: claudeDicts.zh as Record<string, string>, en: claudeDicts.en as Record<string, string>, ru: claudeRu },
   { ns: NS_COMMAND_CODE, zh: commandCodeDicts.zh as Record<string, string>, en: commandCodeDicts.en as Record<string, string>, ru: commandCodeRu },
@@ -70,6 +97,18 @@ const NAMESPACES = [
   { ns: NS_RELAYONE, zh: relayOneDicts.zh as Record<string, string>, en: relayOneDicts.en as Record<string, string>, ru: relayOneRu },
   { ns: NS_CLAUDE_API, zh: claudeApiDicts.zh as Record<string, string>, en: claudeApiDicts.en as Record<string, string>, ru: claudeApiRu },
   { ns: NS_OPENCODE_GO, zh: openCodeGoDicts.zh as Record<string, string>, en: openCodeGoDicts.en as Record<string, string>, ru: openCodeGoRu },
+  // 追加，绝不插入：新线路接在既有线路之后，已发布线路的注册顺序不动。
+  { ns: NS_LONGCAT, zh: longcatDicts.zh as Record<string, string>, en: longcatDicts.en as Record<string, string>, ru: longcatRu },
+  { ns: NS_QIANFAN, zh: qianfanDicts.zh as Record<string, string>, en: qianfanDicts.en as Record<string, string>, ru: qianfanRu },
+  { ns: NS_XIAOMI_MIMO, zh: xiaomiMimoDicts.zh as Record<string, string>, en: xiaomiMimoDicts.en as Record<string, string>, ru: xiaomiMimoRu },
+  { ns: NS_TOKENHUB, zh: tencentTokenhubDicts.zh as Record<string, string>, en: tencentTokenhubDicts.en as Record<string, string>, ru: tencentTokenHubRu },
+  { ns: NS_ATP, zh: alibabaTokenPlanDicts.zh as Record<string, string>, en: alibabaTokenPlanDicts.en as Record<string, string>, ru: alibabaTokenPlanRu },
+  { ns: NS_ARK, zh: arkDicts.zh as Record<string, string>, en: arkDicts.en as Record<string, string>, ru: arkRu },
+  { ns: NS_OPENCODE_ZEN, zh: openCodeZenDicts.zh as Record<string, string>, en: openCodeZenDicts.en as Record<string, string>, ru: openCodeZenRu },
+  { ns: NS_COPILOT, zh: copilotDicts.zh as Record<string, string>, en: copilotDicts.en as Record<string, string>, ru: copilotRu },
+  { ns: NS_SUB2API, zh: sub2ApiDicts.zh as Record<string, string>, en: sub2ApiDicts.en as Record<string, string>, ru: sub2ApiRu },
+  { ns: NS_CHATGPT_API, zh: chatGptApiDicts.zh as Record<string, string>, en: chatGptApiDicts.en as Record<string, string>, ru: chatgptApiRu },
+  { ns: NS_GROK, zh: grokDicts.zh as Record<string, string>, en: grokDicts.en as Record<string, string>, ru: grokRu },
 ]
 
 /** `{name}` placeholders in a template, in the order they appear. */

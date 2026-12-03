@@ -150,9 +150,22 @@ export const QODER_BUNDLED_COSY_VERSION = '1.1.72'
  */
 export const QODER_OPENAPI_COSY_VERSION = '1.0.1'
 
-/** `Cosy-ClientType` / `Cosy-MachineType` 的取值（逐字 fixture 的 18 头集合）。 */
-export const COSY_CLIENT_TYPE = '5'
-export const COSY_MACHINE_TYPE = '5'
+/**
+ * `Cosy-ClientType` 的取值。
+ *
+ * 上游按 **(clienttype, cosy-version) 这一对**决定下发哪套模型清单：三份同源实现一致记录，
+ * 旧协议的 `clienttype=5` 只拿得到 13 个模型、看不到新的档位；`clienttype=10` 搭配新版
+ * Cosy-Version 才会下发完整清单（2026-10 / 2026-11 记录）。版本这一半我们本来就是跟随
+ * CLI release 的，只有 clienttype 被写死在旧值上——两半不一致时按旧协议处理。
+ *
+ * 但**不要**把这里直接改成别的值来"升级"：本线路有 `client-type.ts` 的探测机制
+ * （`COSY_CLIENT_TYPE_LEGACY` 与 `activeClientType` 探针，见 client.ts 的 `resolveQoderCatalog`），
+ * 它会按上游实际接受度在两者之间选择。硬改主值会绕过探针，让目录探测走另一条路径。
+ * 要升级协议族，改探针策略而不是改这个常量。
+ */
+export const COSY_CLIENT_TYPE = '10'
+/** 旧协议族：目录更少，但确认可用。运行时的取舍见 `client-type.ts`（本进程记住一次判定）。 */
+export const COSY_CLIENT_TYPE_LEGACY = '5'
 
 /** 场景四元组（逐字 inference-protocol.md §2 的默认值与 fixture 的 scene 块）。 */
 export const COSY_SCENE = {
@@ -268,13 +281,14 @@ export const QODER_ADOPT_KEY_LENGTH = 16
 // ---------------------------------------------------------------------------
 
 /**
- * 输出上限兜底：131072。
+ * 输出上限兜底：32768。
  *
- * 目录不报输出上限；逐字 pi-provider `catalog.ts` 的 `MAX_OUTPUT_TOKENS`（依据：
- * Aliyun Model Studio——Qoder CN 目录背后的上游——文档对 qwen3.8/3.7 全系给出
- * Max Output Length = 131072；qodercli 自带的 32K 默认过于保守）。
+ * 目录不报输出上限，而上游的参数校验明确要求 `max_tokens ∈ [1, 32768]`：
+ * 实机把 65536 / 131072 发给 Step-5 会直接得到 400
+ * `Range of max_tokens should be [1, 32768]`。qodercli2api 与 qoder2api
+ * 的桥接层也都把上限压在 32768；发得更大不会换来更长输出，只会在模型之前被拒。
  */
-export const QODER_MAX_OUTPUT_TOKENS = 131_072
+export const QODER_MAX_OUTPUT_TOKENS = 32_768
 
 /**
  * 上下文窗口兜底（目录缺 `context_config` 时）。

@@ -42,6 +42,28 @@ import { ClaudeApiSection } from '../claude-api/ClaudeApiSection.tsx'
 import { CLAUDE_API_PROVIDER_NAME, CLAUDE_API_ROUTE_PREFIX } from '../../shared/claude-api-contracts.ts'
 import { OpenCodeGoSection } from '../opencode-go/OpenCodeGoSection.tsx'
 import { OPENCODE_GO_PROVIDER_NAME, OPENCODE_GO_ROUTE_PREFIX } from '../../shared/opencode-go-contracts.ts'
+import { LongcatSection } from '../longcat/LongcatSection.tsx'
+import { LONGCAT_PROVIDER_NAME, LONGCAT_ROUTE_PREFIX } from '../../shared/longcat-contracts.ts'
+import { QianfanTokenPlanSection } from '../qianfan-token-plan/QianfanSection.tsx'
+import { QIANFAN_TOKEN_PLAN_PROVIDER_NAME, QIANFAN_TOKEN_PLAN_ROUTE_PREFIX } from '../../shared/qianfan-token-plan-contracts.ts'
+import { XiaomiMimoTokenPlanSection } from '../xiaomi-mimo/MimoSection.tsx'
+import { XIAOMI_MIMO_PROVIDER_NAME, XIAOMI_MIMO_ROUTE_PREFIX } from '../../shared/xiaomi-mimo-contracts.ts'
+import { TencentTokenHubSection } from '../tencent-tokenhub/TokenHubSection.tsx'
+import { TENCENT_TOKENHUB_PROVIDER_NAME, TENCENT_TOKENHUB_ROUTE_PREFIX } from '../../shared/tencent-tokenhub-contracts.ts'
+import { AlibabaTokenPlanSection } from '../alibaba-token-plan/AtpSection.tsx'
+import { ALIBABA_TOKEN_PLAN_PROVIDER_NAME, ALIBABA_TOKEN_PLAN_ROUTE_PREFIX } from '../../shared/alibaba-token-plan-contracts.ts'
+import { VolcengineArkSection } from '../volcengine-ark/ArkSection.tsx'
+import { VOLCENGINE_ARK_PROVIDER_NAME, VOLCENGINE_ARK_ROUTE_PREFIX } from '../../shared/volcengine-ark-contracts.ts'
+import { OpenCodeZenSection } from '../opencode-zen/OpenCodeZenSection.tsx'
+import { OPENCODE_ZEN_PROVIDER_NAME, OPENCODE_ZEN_ROUTE_PREFIX } from '../../shared/opencode-zen-contracts.ts'
+import { CopilotSection } from '../copilot/CopilotSection.tsx'
+import { COPILOT_PROVIDER_NAME, COPILOT_ROUTE_PREFIX } from '../../shared/copilot-contracts.ts'
+import { Sub2ApiSection } from '../sub2api/Sub2ApiSection.tsx'
+import { SUB2API_PROVIDER_NAME, SUB2API_ROUTE_PREFIX } from '../../shared/sub2api-contracts.ts'
+import { ChatGptApiSection } from '../chatgpt-api/ChatGptApiSection.tsx'
+import { CHATGPT_API_PROVIDER_NAME, CHATGPT_API_ROUTE_PREFIX } from '../../shared/chatgpt-api-contracts.ts'
+import { GrokSection } from '../grok/GrokSection.tsx'
+import { GROK_PROVIDER_NAME, GROK_ROUTE_PREFIX } from '../../shared/grok-contracts.ts'
 import type { HubProviderId } from './brand-icons.tsx'
 
 /** What the detail page hands to a mounted section. */
@@ -235,6 +257,64 @@ export const HUB_PROVIDERS: readonly HubProviderDescriptor[] = [
     id: 'opencode-go', proxyLine: 'opencode-go', name: OPENCODE_GO_PROVIDER_NAME,
     setEnabled: (enabled) => postLineSettings(OPENCODE_GO_ROUTE_PREFIX, { enabled }),
     renderDetail: ({ onModelChange }) => <OpenCodeGoSection onModelChange={onModelChange} />,
+  },
+  // The plan lines added from upstream 1.3.x: appended in order, so no existing
+  // card position moves.
+  {
+    id: 'longcat', proxyLine: 'longcat', name: LONGCAT_PROVIDER_NAME,
+    setEnabled: (enabled) => postLineSettings(LONGCAT_ROUTE_PREFIX, { enabled }),
+    renderDetail: ({ onModelChange }) => <LongcatSection onModelChange={onModelChange} />,
+  },
+  {
+    id: 'qianfan-token-plan', proxyLine: 'qianfan-token-plan', name: QIANFAN_TOKEN_PLAN_PROVIDER_NAME,
+    setEnabled: (enabled) => postLineSettings(QIANFAN_TOKEN_PLAN_ROUTE_PREFIX, { enabled }),
+    renderDetail: ({ onModelChange }) => <QianfanTokenPlanSection onModelChange={onModelChange} />,
+  },
+  {
+    id: 'xiaomi-mimo', proxyLine: 'xiaomi-mimo', name: XIAOMI_MIMO_PROVIDER_NAME,
+    setEnabled: (enabled) => postLineSettings(XIAOMI_MIMO_ROUTE_PREFIX, { enabled }),
+    renderDetail: ({ onModelChange }) => <XiaomiMimoTokenPlanSection onModelChange={onModelChange} />,
+  },
+  {
+    id: 'tencent-tokenhub', proxyLine: 'tencent-tokenhub', name: TENCENT_TOKENHUB_PROVIDER_NAME,
+    setEnabled: (enabled) => postLineSettings(TENCENT_TOKENHUB_ROUTE_PREFIX, { enabled }),
+    renderDetail: ({ onModelChange }) => <TencentTokenHubSection onModelChange={onModelChange} />,
+  },
+  {
+    id: 'alibaba-token-plan', proxyLine: 'alibaba-token-plan', name: ALIBABA_TOKEN_PLAN_PROVIDER_NAME,
+    setEnabled: (enabled) => postLineSettings(ALIBABA_TOKEN_PLAN_ROUTE_PREFIX, { enabled }),
+    renderDetail: ({ onModelChange }) => <AlibabaTokenPlanSection onModelChange={onModelChange} />,
+  },
+  {
+    id: 'volcengine-ark', proxyLine: 'volcengine-ark', name: VOLCENGINE_ARK_PROVIDER_NAME,
+    setEnabled: (enabled) => postLineSettings(VOLCENGINE_ARK_ROUTE_PREFIX, { enabled }),
+    renderDetail: ({ onModelChange }) => <VolcengineArkSection onModelChange={onModelChange} />,
+  },
+  {
+    // The one line that works without a credential: its free models need no key.
+    id: 'opencode-zen', proxyLine: 'opencode-zen', name: OPENCODE_ZEN_PROVIDER_NAME,
+    setEnabled: (enabled) => postLineSettings(OPENCODE_ZEN_ROUTE_PREFIX, { enabled }),
+    renderDetail: ({ onModelChange }) => <OpenCodeZenSection onModelChange={onModelChange} />,
+  },
+  {
+    id: 'copilot', proxyLine: 'copilot', name: COPILOT_PROVIDER_NAME,
+    setEnabled: (enabled) => postLineSettings(COPILOT_ROUTE_PREFIX, { enabled }),
+    renderDetail: ({ onModelChange }) => <CopilotSection onModelChange={onModelChange} />,
+  },
+  {
+    id: 'sub2api', proxyLine: 'sub2api', name: SUB2API_PROVIDER_NAME,
+    setEnabled: (enabled) => postLineSettings(SUB2API_ROUTE_PREFIX, { enabled }),
+    renderDetail: ({ onModelChange }) => <Sub2ApiSection onModelChange={onModelChange} />,
+  },
+  {
+    id: 'chatgpt-api', proxyLine: 'chatgpt-api', name: CHATGPT_API_PROVIDER_NAME,
+    setEnabled: (enabled) => postLineSettings(CHATGPT_API_ROUTE_PREFIX, { enabled }),
+    renderDetail: ({ onModelChange }) => <ChatGptApiSection onModelChange={onModelChange} />,
+  },
+  {
+    id: 'grok', proxyLine: 'grok', name: GROK_PROVIDER_NAME,
+    setEnabled: (enabled) => postLineSettings(GROK_ROUTE_PREFIX, { enabled }),
+    renderDetail: ({ onModelChange }) => <GrokSection onModelChange={onModelChange} />,
   },
 ]
 

@@ -21,26 +21,37 @@
 ```text
 .
 ├── src/
-│   ├── index.ts                  # 唯一宿主入口：Config schema、16 条线路接线、公开类型再导出
+│   ├── index.ts                  # 唯一宿主入口：Config schema、27 条线路接线、公开类型再导出
 │   ├── compat.ts                 # 跨层常量：ROUTE_PREFIX、PLUGIN_VERSION、Codex 的 OAuth 与上游端点
 │   ├── host/                     # Node.js 宿主侧实现
-│   │   ├── common/               # 共享内核（号池、存储、代理、看门狗、图片预算、i18n 等）
+│   │   ├── common/               # 共享内核（号池、存储、代理、看门狗、图片预算、思考档位记忆、i18n 等）
 │   │   ├── claude/               # Claude（订阅）线路
-│   │   ├── claude-api/           # Claude API：单 Key、官方 Claude Code 形态、服务端压缩
-│   │   ├── cline-pass/           # Cline Pass 线路
-│   │   ├── command-code/         # Command Code 线路
-│   │   ├── glm-coding-plan/      # GLM（ZCode 账号）线路
+│   │   ├── claude-api/           # Claude API：加密账号池、官方 Claude Code 形态、服务端压缩
 │   │   ├── kimi-code/            # Kimi Code 线路
 │   │   ├── minimax-code/         # MiniMax Code 线路
-│   │   ├── ollama/               # Ollama Cloud 线路
-│   │   ├── opencode-go/          # OpenCode Go：多 Key 号池、四协议面、额度窗口
-│   │   ├── opendesign/           # OpenDesign 线路
-│   │   ├── qianwen-token-plan/   # Qwen Token Plan：单 Key、显式缓存与密文思考回放
-│   │   ├── qoder/                # Qoder 线路
-│   │   ├── relayone/             # RelayOne：动态分组、三协议、Key 号池（手动切换）
+│   │   ├── command-code/         # Command Code 线路
+│   │   ├── glm-coding-plan/      # GLM（ZCode 账号）线路
 │   │   ├── step-code/            # Step Code 线路
+│   │   ├── cline-pass/           # Cline Pass 线路
+│   │   ├── qoder/                # Qoder 线路
+│   │   ├── opendesign/           # OpenDesign 线路
 │   │   ├── workbuddy/            # WorkBuddy 线路
-│   │   └── <根目录文件>           # Codex（ChatGPT 订阅）线路本体：adapter / oauth-service / responses-client / routes 等
+│   │   ├── ollama/               # Ollama Cloud 线路
+│   │   ├── qianwen-token-plan/   # Qwen Token Plan：单 Key、显式缓存与密文思考回放
+│   │   ├── relayone/             # RelayOne：动态分组、三协议、Key 号池（手动切换）
+│   │   ├── opencode-go/          # OpenCode Go：多 Key 号池、四协议面、额度窗口
+│   │   ├── copilot/              # GitHub Copilot 订阅线路
+│   │   ├── grok/                 # Grok 线路（媒体工具不导入）
+│   │   ├── sub2api/              # Sub2API 线路：按账号协议四形状
+│   │   ├── chatgpt-api/          # ChatGPT API 线路：Responses 单面
+│   │   ├── opencode-zen/         # OpenCode Zen 线路：免 Key 与三形状
+│   │   ├── longcat/              # LongCat 线路
+│   │   ├── qianfan-token-plan/   # 千帆 Token Plan（百度）线路
+│   │   ├── xiaomi-mimo/          # 小米 MiMo Token Plan 线路
+│   │   ├── tencent-tokenhub/     # 腾讯 TokenHub 线路
+│   │   ├── alibaba-token-plan/   # 阿里云百炼 Token Plan 线路
+│   │   ├── volcengine-ark/       # 火山方舟（Ark 套餐）线路
+│   │   └── <根目录文件>           # Codex（ChatGPT 订阅）线路本体：adapter / oauth-service / responses-client / responses-mapper / codex-account-pool / codex-file-import / routes 等
 │   ├── client/                   # Web 浏览器侧实现（React + CSS-in-TS + Slots）
 │   │   ├── index.tsx             # 唯一浏览器入口（打包为 lib/client.js）
 │   │   ├── hub/                  # 订阅服务总览页与线路卡片注册表
@@ -52,7 +63,7 @@
 └── docs/                         # 参考手册
 ```
 
-`src/host/` 根目录下的文件就是 Codex 线路本身（`adapter.ts`、`oauth-service.ts`、`responses-client.ts`、`responses-mapper.ts`、`codex-account-pool.ts`、`codex-catalog.ts`、`routes.ts`）；其余 15 条线路各占一个子目录。新增线路时按 `.dsh/skills/add-subscription-line/SKILL.md` 的接缝清单推进。
+`src/host/` 根目录下的文件就是 Codex 线路本身（`adapter.ts`、`oauth-service.ts`、`responses-client.ts`、`responses-mapper.ts`、`codex-account-pool.ts`、`codex-catalog.ts`、`routes.ts`）；其余 26 条线路各占一个子目录。新增线路时按 `.dsh/skills/add-subscription-line/SKILL.md` 的接缝清单推进。
 
 ### 包导出（`package.json#exports`）
 
@@ -92,6 +103,8 @@
 - **并发与请求形状（`concurrency-gate.ts` + `model-request-control.ts` + `context-budget-fetch.ts`）**：按凭据指纹限制在途生成请求，认证、续期、目录与额度查询绕行闸门；`model-request-control` 统一收口受控线路的出站 fetch 与请求体上限。
 - **诊断与错误（`request-diagnostics.ts` + `failure-classification.ts` + `stream-error.ts`）**：脱敏耗时与 token 统计、跨线路错误分类与流内错误解析。
 - **工具声明（`tool-schema.ts`）**：各 mapper 共用同一套工具 schema 归一逻辑，避免同一条线路上两个协议面声明不一致。
+- **思考档位记忆（`session-effort-memory.ts`）**：压缩摘要、时间线报告这类辅助请求沿用本会话主轮次用过的 `reasoningEffort`。档位本身就是上游缓存前缀的一部分，辅助请求换档等于把整段对话冷读一遍；自动会话标题不参与（它是另一条被短路的请求）。
+- **思考回放判定（`reasoning-seed-replay.ts` + `llm-compat.ts`）**：Chat 协议面的 `reasoning_content` 只回放同一线路、同一模型自己的历史思考；别人的思考会被模型当成自己的风格学走。工具增删产生的同轮消息统一渲染成 `<system-reminder>` 回合，避免网关不认 `developer` 角色时丢缓存。
 - **三语运行时（`i18n/`）**：宿主侧文案集中在这里，`en` 与 `ru` 以 `keyof typeof zh` 做编译期校验。
 
 ---
@@ -126,7 +139,7 @@
 - **插件管理页上的配置页（`plugins.row.config`）**：`ProviderHubSection` 以总览页为首页，一卡一条线路，展示启用开关、账号数与额度；点开卡片进入该线路的设置卡（`src/client/hub/providers.tsx` 是唯一的线路注册表，加线路只改这张表）。
 - **共享号池 UI（`src/client/common/AccountPoolSection.tsx`）**：轮转策略、主账号、别名、冷却清理与存储后端切换在各线路卡片里复用同一份实现。
 - **全栈三语国际化（`zh` / `en` / `ru`）**：
-  - 客户端共 16 个强类型 `LocaleNamespaceMap` 命名空间（一个主命名空间加 15 条线路的命名空间）；
+  - 客户端共 28 个强类型 `LocaleNamespaceMap` 命名空间（一个主命名空间加 27 条线路的命名空间）；
   - 客户端通过 `installHostLocaleMirror` 把当前激活语言同步到宿主 `POST /api/dsh-multi-provider/i18n/locale`，使宿主侧的线路显示名、号池报错、登录引导与限流文案同步支持三种语言。
 
 ---

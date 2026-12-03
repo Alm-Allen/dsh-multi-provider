@@ -21,6 +21,17 @@ const NAME_KEYS: ReadonlyMap<string, HostLocaleKey> = new Map<string, HostLocale
   ['minimax-code', 'provider.minimax-code'],
   ['qoder', 'provider.qoder'],
   ['step-code', 'provider.step-code'],
+  ['copilot', 'provider.copilot'],
+  ['volcengine-ark', 'provider.volcengine-ark'],
+  ['qianfan-token-plan', 'provider.qianfan-token-plan'],
+  ['longcat', 'provider.longcat'],
+  ['xiaomi-mimo', 'provider.xiaomi-mimo'],
+  ['tencent-tokenhub', 'provider.tencent-tokenhub'],
+  ['alibaba-token-plan', 'provider.alibaba-token-plan'],
+  ['opencode-zen', 'provider.opencode-zen'],
+  ['chatgpt-api', 'provider.chatgpt-api'],
+  ['grok', 'provider.grok'],
+  ['sub2api', 'provider.sub2api'],
 ])
 
 /**

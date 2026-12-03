@@ -84,6 +84,26 @@ promptCacheOverrides:
   - macOS：登录钥匙串条目（如 `security delete-generic-password -s dsh-chatgpt-subscription -a oauth`）；
   - Linux：`$DSH_HOME/storages/`（默认 `~/.dsh/storages/`）下的 `0600` 凭据文件或 Secret Service 对应条目。
 
+### 本次新增 11 条线路的凭据与设置落点
+
+下表只列本次移植进来的 11 条线路。文件名以 `src/host/<line>/token-store.ts` 与 `src/host/<line>/account-pool.ts`（或 `pool.ts`）里的路径为准，全部位于 `$DSH_HOME/storages/`。号池文档仍按上表两种后端存放：`keyring` 时以上面的路径为标识写进系统密钥环，`credentials` 时落到 `$DSH_HOME/.credentials.yaml` 的 `dsh-chatgpt-subscription/pool-<sha256>` 键，**不会**在 `storages/` 下多留一份明文池文件。
+
+| 线路 | 凭据 / 号池文件 | 设置文件 | 目录快照与其他 |
+| --- | --- | --- | --- |
+| `copilot` | 号池 `copilot-pool.json`（一个账号一行，没有独立的 `-credentials.json`） | `copilot-settings.json` | 目录快照 `copilot-<作用域>-catalog.json` |
+| `grok` | 单账号 `grok-credentials.json`（Windows 上落成 `.dpapi`）与号池 `grok-pool.json` | `grok-settings.json` | 目录快照 `grok-api-catalog.json` |
+| `sub2api` | 号池 `sub2api-pool.json`（凭据里带部署 URL） | `sub2api-settings.json` | 目录快照按账号隔离 |
+| `chatgpt-api` | 号池 `chatgpt-api-pool.json`（每账号独立 Key + Base URL） | `chatgpt-api-settings.json` | 会话亲和 `chatgpt-api-affinity.json`、目录快照按账号与端点隔离 |
+| `opencode-zen` | `opencode-zen-credentials.json`（可为空：免费模型不需要 Key，无号池） | `opencode-zen-settings.json` | 目录快照按 keyless / keyed 两档隔离 |
+| `longcat` | `longcat-credentials.json` | `longcat-settings.json` | 目录快照 `longcat-api-catalog.json` |
+| `qianfan-token-plan` | `qianfan-token-plan-credentials.json` | `qianfan-token-plan-settings.json` | 套餐无 listing，没有目录快照 |
+| `xiaomi-mimo` | `xiaomi-mimo-credentials.json` | `xiaomi-mimo-settings.json` | 套餐无 listing，没有目录快照 |
+| `tencent-tokenhub` | `tencent-tokenhub-credentials.json`（可含账号 SecretId / SecretKey） | `tencent-tokenhub-settings.json` | 套餐无 listing，没有目录快照 |
+| `alibaba-token-plan` | `alibaba-token-plan-credentials.json`（可含账号 AccessKey 对） | `alibaba-token-plan-settings.json` | 套餐无 listing，没有目录快照 |
+| `volcengine-ark` | `volcengine-ark-credentials.json`（可含账号 AccessKey 对） | `volcengine-ark-settings.json` | 套餐无 listing，没有目录快照 |
+
+单凭据线路（`longcat`、`qianfan-token-plan`、`xiaomi-mimo`、`tencent-tokenhub`、`alibaba-token-plan`、`volcengine-ark`、`opencode-zen`）与其余线路一样走平台加密存储：Windows CurrentUser DPAPI、macOS 登录钥匙串、Linux Secret Service 与 `0600` 独占文件。控制面凭据（腾讯的 SecretId / SecretKey、阿里云与方舟的 AccessKey 对）与推理 Key 存在同一个凭据文档里，只发往各自的控制面，不进任何 web 响应。
+
 ---
 
 ## 3. 统一网络代理与网页抓取
@@ -124,7 +144,7 @@ promptCacheOverrides:
 $env:DSH_PROVIDER_CONCURRENCY = '{"default":2,"codex-chatgpt":1,"ollama":2,"queueTimeoutMs":120000}'
 ```
 
-- 支持键：`default`、`queueTimeoutMs`，以及任意线路键：`codex-chatgpt`、`claude`、`kimi-code`、`minimax-code`、`command-code`、`ollama`、`glm-coding-plan`、`step-code`、`cline-pass`、`qoder`、`opendesign`、`workbuddy-subscription`、`qianwen-token-plan`、`relayone`、`claude-api`。
+- 支持键：`default`、`queueTimeoutMs`，以及任意线路键：`codex-chatgpt`、`claude`、`kimi-code`、`minimax-code`、`command-code`、`ollama`、`glm-coding-plan`、`step-code`、`cline-pass`、`qoder`、`opendesign`、`workbuddy-subscription`、`qianwen-token-plan`、`relayone`、`claude-api`、`opencode-go`、`copilot`、`volcengine-ark`、`qianfan-token-plan`、`longcat`、`xiaomi-mimo`、`tencent-tokenhub`、`alibaba-token-plan`、`opencode-zen`、`chatgpt-api`、`grok`、`sub2api`（共 27 条，与 `src/host/common/model-request-control.ts` 的 `CONTROLLED_PROVIDERS` 一致；Claude 订阅线路在这一层用的是 `claude`，不是路由 id `claude-subscription`）。
 - `0` 或缺省表示不限制；非法 JSON 或未知字段会在启动时直接报错拒绝（fail-closed）。
 
 ### 脱敏请求诊断日志（`DSH_PROVIDER_DIAGNOSTICS`）
@@ -186,6 +206,9 @@ $env:DSH_PROVIDER_CONCURRENCY = '{"default":2,"codex-chatgpt":1,"ollama":2,"queu
 | **WorkBuddy** | `CODEBUDDY_AUTH_DIR` / `WORKBUDDY_CONFIG_DIR` / `CODEBUDDY_CONFIG_DIR` | 覆盖本机 CodeBuddy / WorkBuddy 桌面端凭据与密钥目录 |
 | **Claude API** | `DSH_CLAUDE_API_CLI_VERSION` | 两条 Claude 线路共享版本的兼容别名；与订阅变量冲突会报错。仅自动采用已有 cch 种子的 npm 版本，双方均超过各自缓存 TTL 后切换 |
 | | `DSH_CLAUDE_CCH_SEED` | 与未知版本的显式 pin 成对提供 cch 种子（64 位 hex）；没有种子的 pin 不会发出可能错误的签名 |
+| **Grok** | `GROK_AUTH_PATH` | 覆盖只读导入的 Grok Build 凭据路径（默认 `~/.grok/auth.json`）；导入后从不写回该文件 |
+
+本次新增的其余 10 条线路（`copilot`、`volcengine-ark`、`qianfan-token-plan`、`longcat`、`xiaomi-mimo`、`tencent-tokenhub`、`alibaba-token-plan`、`opencode-zen`、`chatgpt-api`、`sub2api`）没有专用环境变量：套餐 / 部署 / 区域都在设置卡里选，凭据只走各线路的凭据路由（`/credentials`、`/access-key`、`/secret-key`、`/cookie` 或 `/login/*`）。
 
 ---
 

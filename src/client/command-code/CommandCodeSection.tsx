@@ -314,6 +314,30 @@ export function CommandCodeSection({ onModelChange, loadModelDirectory }: Props)
     }
   }
 
+  /**
+   * Switch Zero Data Retention for the whole line.
+   *
+   * The host pins it when an environment variable or a host option decides the
+   * value, and reports that as `zeroDataRetentionLocked`; the checkbox is disabled
+   * then, so this only ever sends a value the user actually chose.
+   */
+  const handleUpdateZdr = async (zeroDataRetention: boolean) => {
+    try {
+      setBusy('zdr')
+      setError(null)
+      const updated = await api.request<CommandCodeWebStatus>('/settings', {
+        method: 'POST',
+        body: JSON.stringify({ zeroDataRetention }),
+      })
+      setStatus(updated)
+      notifyChange()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy(null)
+    }
+  }
+
   const handleSaveContextWindow = async (modelId: string) => {
     const raw = contextDrafts[modelId] || ''
     const parsed = parsePositiveCapacity(raw)
@@ -509,6 +533,22 @@ export function CommandCodeSection({ onModelChange, loadModelDirectory }: Props)
               <option key={effort} value={effort}>{EFFORT_LABELS[effort]}</option>
             ))}
           </select>
+        </div>
+        <div className="dsha-pref-row">
+          <div>
+            <strong>{t.zdrToggle}</strong>
+            <p className="dsha-muted">
+              {status?.zeroDataRetentionLocked === true ? t.zdrLocked : t.zdrToggleHint}
+            </p>
+          </div>
+          <input
+            type="checkbox"
+            aria-label={t.zdrToggle}
+            data-testid="command-code-zdr-toggle"
+            checked={status?.zeroDataRetention === true}
+            disabled={busy !== null || status === null || status.zeroDataRetentionLocked === true}
+            onChange={(event) => { void handleUpdateZdr(event.currentTarget.checked) }}
+          />
         </div>
       </section>
 

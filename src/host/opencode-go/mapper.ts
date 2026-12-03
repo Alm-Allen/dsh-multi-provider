@@ -2,6 +2,7 @@ import { extractSystemText, formatMidConversationSystemReminder, LlmError, type 
 import { toToolCallId } from '../common/brand-compat.ts'
 import { stripMetaSchema } from '../common/tool-schema.ts'
 import { attachmentLabel, imageBlockToInline, offloadOldestRequestImages, unavailableImageText, type ResolvedRequestImages } from '../common/request-images.ts'
+import { chatReasoningReplayText } from '../common/reasoning-seed-replay.ts'
 import { OPENCODE_GO_MAX_REQUEST_IMAGE_BYTES } from './types.ts'
 import { isOpenCodeGoReasoningEffort } from '../../shared/opencode-go-contracts.ts'
 import type { OpenCodeGoModelEntry } from './model-catalog.ts'
@@ -107,7 +108,9 @@ export function buildOpenCodeGoChatRequest(options: GenerateOptions, images: Res
         return { id, type: 'function', function: { name: block.name, arguments: argsText(block.arguments) } }
       })
       const content = chatContent(message, images, false)
-      if (content !== '' || toolCalls.length > 0) messages.push({ role: 'assistant', content, ...(toolCalls.length > 0 ? { tool_calls: toolCalls } : {}) })
+      // Go's DeepSeek chat route reads `reasoning_content` (models.dev `interleaved`).
+      const seedReasoning = chatReasoningReplayText(message, options.provider, options.model)
+      if (content !== '' || toolCalls.length > 0 || seedReasoning !== null) messages.push({ role: 'assistant', content, ...(toolCalls.length > 0 ? { tool_calls: toolCalls } : {}), ...(seedReasoning === null ? {} : { reasoning_content: seedReasoning }) })
       continue
     }
     messages.push({ role: 'user', content: chatContent(message, images, entry.supportsImages) })
@@ -219,11 +222,19 @@ export function feedOpenCodeGoChatPayload(state: OpenCodeGoChatStreamState, payl
         state.blocks.push({ type: 'tool-call', id: toToolCallId(tool.id), name: tool.name, arguments: '' })
       }
       tool.id = stringValue(raw.id) ?? tool.id
-      tool.name = stringValue(fn.name) ?? tool.name
+      // Argument-only deltas can carry an empty name; it must not erase the initial tool name.
+      const name = stringValue(fn.name)
+      if (name !== undefined && name !== '') tool.name = name
       const args = stringValue(fn.arguments) ?? ''
       if (!tool.started) { tool.started = true; out.push({ type: 'block-start', index: tool.index, blockType: 'tool-call' }) }
       tool.arguments += args
-      out.push({ type: 'tool-call-delta', index: tool.index, id: toToolCallId(tool.id), name: tool.name || undefined, argumentsDelta: args })
+      out.push({
+        type: 'tool-call-delta',
+        index: tool.index,
+        id: toToolCallId(tool.id),
+        ...(tool.name === '' ? {} : { name: tool.name }),
+        argumentsDelta: args,
+      })
     })
   }
   const finish = stringValue(choice.finish_reason)

@@ -525,6 +525,13 @@ export class CodexAccountPool extends AccountPoolCore<StoredOAuthCredentials, Co
     })
   }
 
+  /** Add or update a file's accounts in one storage transaction. */
+  async importAccounts(credentials: readonly StoredOAuthCredentials[]): Promise<void> {
+    await this.updatePool((data) => {
+      for (const credential of credentials) this.addAccountToPool(data, credential)
+    })
+  }
+
   /** The single-credential store this pool mirrors its primary account into. */
   mirrorStore(): TokenStore {
     return this.store

@@ -144,6 +144,7 @@ import type {} from '@deepseek-ai/dsh-attachment'
 import { randomUUID } from 'node:crypto'
 import {
   API_BASE,
+  CLAUDE_SUBAGENT_CACHE_TTL,
   CLAUDE_SUBSCRIPTION_CACHE_TTL,
   DEFAULT_CONTEXT_WINDOW,
   ERROR_CODE_CLIENT_VERSION_TOO_OLD,
@@ -216,7 +217,7 @@ import {
   claudeCodeSessionUuid,
   type ClaudeCodeFirstPartyContext,
 } from '../common/claude-code-first-party.ts'
-import { signClaudeCodeCch } from '../common/claude-code-cch.ts'
+import { signClaudeCodeRequest } from '../common/claude-code-cch.ts'
 import { ClaudeCapabilityMemory, claudeCapabilityMemoryPath } from '../common/claude-capability-memory.ts'
 import {
   isClaudeSpeedNeedsBeta,
@@ -241,7 +242,7 @@ import {
 const RETRY_POLICY = resolveRetryPolicy({
   mode: 'normal',
   maxRetries: 3,
-  retryableCodes: ['RATE_LIMIT', 'SERVER', 'TIMEOUT', 'TRANSPORT'],
+  retryableCodes: ['RATE_LIMIT', 'SERVER', 'TIMEOUT', 'TRANSPORT', 'INVALID_TOOL_ARGUMENTS'],
   backoff: { initialDelayMs: 1_500, maxDelayMs: 15_000, jitterRatio: 0.2 },
 }, 'dsh-multi-provider.claude.retry')
 
@@ -351,6 +352,12 @@ export interface ClaudeAccountPoolLike {
   markAuthFailed(accountId: string, reason: string): Promise<void>
 }
 
+/** The model's saved max_tokens, capped at its limit; undefined when none is saved. */
+function savedMaxTokensFor(settings: ClaudeModelSettings | null, modelId: string, limit: number): number | undefined {
+  const saved = settings?.maxTokensOverrides?.[modelId]
+  return typeof saved === 'number' && Number.isFinite(saved) && saved > 0 ? Math.min(Math.floor(saved), limit) : undefined
+}
+
 export interface ClaudeAdapterOptions {
   fetchFn?: typeof fetch
   /** Attachment seam: durable images become inline bytes for one request. */
@@ -369,6 +376,12 @@ export interface ClaudeAdapterOptions {
   /** Shared with claude-api in production; isolated defaults keep unit tests independent. */
   version?: ClaudeCodeVersionResolver
   capabilityMemory?: ClaudeCapabilityMemory
+  /**
+   * Whether a session belongs to a delegated agent. Its requests, like every
+   * request that names a purpose, are outside the main conversation and use
+   * that cache tier. Absent treats every session as a main conversation.
+   */
+  isDelegatedSession?: (sessionId: string) => boolean
 }
 
 const claudePrefixRequests = new PrefixRequestCoordinator()
@@ -585,7 +598,7 @@ export class ClaudeAdapter extends LlmAdapter {
       name: entry.name,
       inputModalities: entry.supportsImage ? ['text', 'image'] : ['text'],
       context: { contextWindow: contextWindow || DEFAULT_CONTEXT_WINDOW },
-      ...outputReservation(contextWindow || DEFAULT_CONTEXT_WINDOW, maxOutputTokensFor(modelId, catalog)),
+      ...outputReservation(contextWindow || DEFAULT_CONTEXT_WINDOW, savedMaxTokensFor(settings, modelId, maxOutputTokensFor(modelId, catalog)) ?? maxOutputTokensFor(modelId, catalog)),
       // `toolUpdate: 'in-history'` for models that accept a mid-conversation
       // system message: a tool change then rides a `tool_addition` /
       // `tool_removal` block in that message, the declaration list at the head
@@ -709,10 +722,23 @@ export class ClaudeAdapter extends LlmAdapter {
    *
    * @param settings - the document the caller already read for this turn.
    */
-  private static cacheTtlFor(settings: ClaudeModelSettings | null): ClaudeCacheTtl {
+  private static cacheTtlFor(settings: ClaudeModelSettings | null, mainConversation = true): ClaudeCacheTtl {
     // A settings read that failed falls back with everything else: a request
     // must not fail because a preference document could not be read.
+    // Outside the main conversation the official client uses five minutes.
+    if (!mainConversation) return settings?.subagentCacheTtl ?? CLAUDE_SUBAGENT_CACHE_TTL
     return settings?.cacheTtl ?? CLAUDE_SUBSCRIPTION_CACHE_TTL
+  }
+
+  /** Outside the main conversation: any named purpose, or a delegated agent's session. */
+  private isMainConversation(options: NormalizedGenerateOptions, sessionId: string | undefined): boolean {
+    if (options.purpose !== undefined) return false
+    if (sessionId === undefined) return true
+    try {
+      return this.options.isDelegatedSession?.(sessionId) !== true
+    } catch {
+      return true
+    }
   }
 
   private async attemptRequest(
@@ -728,6 +754,7 @@ export class ClaudeAdapter extends LlmAdapter {
     deviceId: string,
     accountId: string | undefined,
     corrections: ClaudeProtocolCorrections,
+    cacheTtl: ClaudeCacheTtl,
   ): Promise<Response> {
     // Resolved ONCE and used for both halves of the request: the marker in the
     // body and the beta in the header. They license the same capability, and a
@@ -735,10 +762,9 @@ export class ClaudeAdapter extends LlmAdapter {
     // refused — so deriving the header from the body is the only way the two
     // cannot drift.
     //
-    // `null` (nothing stored) means "follow the official subscription client",
-    // which requests the one-hour tier while the plan is drawing on included
-    // usage. See CLAUDE_SUBSCRIPTION_CACHE_TTL.
-    const cacheTtl = ClaudeAdapter.cacheTtlFor(settings)
+    // The caller resolves it once per call (see cacheTtlFor): the main
+    // conversation and everything else follow separate settings, each `null`
+    // meaning "as the official client".
     const catalog = await this.catalog(credentials)
     const capabilityScope = accountId ?? credentials.account?.uuid ?? 'single'
     const remembered = this.capabilityMemory.get(capabilityScope, requestOptions.model)
@@ -752,10 +778,18 @@ export class ClaudeAdapter extends LlmAdapter {
       ...(systemRoleUnsupported ? { midConversationSystem: false } : {}),
     }
     const effectiveCatalog = [entry, ...catalog.filter(candidate => candidate.id !== entry.id)]
+    // A saved max_tokens is the final ceiling of a reply that uses the route's
+    // default, as the official CLAUDE_CODE_MAX_OUTPUT_TOKENS; a caller's own cap
+    // keeps its handling and is only lowered to it. Nothing saved: unchanged.
+    const modelLimit = maxOutputTokensFor(requestOptions.model, catalog)
+    const saved = savedMaxTokensFor(settings, requestOptions.model, modelLimit)
+    const asked = requestOptions.maxTokens
+    const usesDefault = saved !== undefined && (asked === undefined || asked === saved || asked === modelLimit)
     const payload = buildClaudeRequestBody({
       ...requestOptions,
-      maxTokens: requestOptions.maxTokens ?? maxOutputTokensFor(requestOptions.model, catalog),
+      maxTokens: usesDefault ? saved : (asked ?? modelLimit),
     }, images, {
+      ...(saved === undefined ? {} : usesDefault ? { maxTokensFinal: true } : { maxOutputLimit: saved }),
       // THE SAME table createStreamState is given — see the module note. Built
       // once by the caller and handed to both sides.
       toolNames,
@@ -809,7 +843,7 @@ export class ClaudeAdapter extends LlmAdapter {
             cacheTtl,
             method: 'POST',
           }),
-          body: signClaudeCodeCch(JSON.stringify(payload), version.seed),
+          body: signClaudeCodeRequest(payload, version.seed),
           signal,
         },
       )
@@ -972,7 +1006,8 @@ export class ClaudeAdapter extends LlmAdapter {
         callOptions = { ...requestOptions, reasoningEffort: ReasoningEffortId(remembered) }
       }
     }
-    this.version.noteActivity(ClaudeAdapter.cacheTtlFor(settings), 'claude')
+    const cacheTtl = ClaudeAdapter.cacheTtlFor(settings, this.isMainConversation(requestOptions, sessionId))
+    this.version.noteActivity(cacheTtl, 'claude')
     const deviceId = await this.modelSettings.ensureDeviceId()
     const sessionUuid = sessionId === undefined ? randomUUID() : claudeCodeSessionUuid(sessionId, 'dsh-claude-subscription-session:')
     const firstParty = this.firstParty.begin(sessionUuid, sessionId ?? sessionUuid)
@@ -985,7 +1020,7 @@ export class ClaudeAdapter extends LlmAdapter {
     const waitSessionId = sessionId
     const mainTurn = requestOptions.purpose === undefined && waitSessionId !== undefined
     if (mainTurn) this.rememberSessionEffort(waitSessionId, namedEffort ?? settings?.defaultReasoningEffort ?? null)
-    const waitTtlMs = ClaudeAdapter.cacheTtlFor(settings) === '1h' ? 60 * 60_000 : 5 * 60_000
+    const waitTtlMs = cacheTtl === '1h' ? 60 * 60_000 : 5 * 60_000
     let issuedAt = 0
 
     const pool = this.accountPool
@@ -1029,7 +1064,7 @@ export class ClaudeAdapter extends LlmAdapter {
         issuedAt = Date.now()
         claudeCacheActivity.record(waitSessionId, claudeCacheActivity.read(waitSessionId)?.totalTokens ?? 0, issuedAt, waitTtlMs)
       }
-      response = await this.attemptRequest(credentials, callOptions, images, toolNames, settings, signal, fetchFn, version, firstParty, deviceId, accountId, corrections)
+      response = await this.attemptRequest(credentials, callOptions, images, toolNames, settings, signal, fetchFn, version, firstParty, deviceId, accountId, corrections, cacheTtl)
       // Headers are transport activity: the streaming idle budget starts at the
       // hand-off, so a slow prefill is not spent from it.
       activity?.pulse()

@@ -201,6 +201,17 @@ export const LINE_PROXY_PROVIDER_IDS = [
   'relayone',
   'claude-api',
   'opencode-go',
+  'copilot',
+  'volcengine-ark',
+  'qianfan-token-plan',
+  'longcat',
+  'xiaomi-mimo',
+  'tencent-tokenhub',
+  'alibaba-token-plan',
+  'opencode-zen',
+  'chatgpt-api',
+  'grok',
+  'sub2api',
 ] as const
 
 export type LineProxyProviderId = typeof LINE_PROXY_PROVIDER_IDS[number]

@@ -498,8 +498,15 @@ function markCacheBreakpoints(body: Record<string, unknown>, settings: ClaudeApi
     }
     for (const block of historyBlocks) block.cache_control = { ...marker }
   }
+  // 工具标记只能排在每一个 system 块之前：线上顺序是 tools 先于 system，所以一个
+  // 'global' 作用域的 system 块排在它前面时，更窄的工具标记会触发上游那条
+  // "a global block was found after content with a narrower cache scope" 400。
+  // global 断点已经覆盖它之前渲染的全部声明，这种情况下直接跳过工具标记。
+  const systemHasGlobal = Array.isArray(system) && system.some(
+    block => isRecord(block) && isRecord(block.cache_control) && block.cache_control.scope === 'global',
+  )
   const tools = body.tools
-  if (Array.isArray(tools)) {
+  if (!systemHasGlobal && Array.isArray(tools)) {
     const last = [...tools].reverse().find(tool => isRecord(tool) && tool.defer_loading !== true)
     if (isRecord(last)) last.cache_control = { ...marker }
   }
@@ -649,6 +656,13 @@ export function buildClaudeApiRequest(
     maxTokens = Math.max(1024, Math.min(entry.maxOutputTokens, Math.max(baseMax, fields.budget + 4096)))
     const budget = Math.min(fields.budget, maxTokens - 1024)
     thinking = budget >= 1024 ? { type: 'enabled', budget_tokens: budget } : undefined
+  }
+  if (entry.thinkingMode === 'adaptive' && fields.enabled) {
+    // Adaptive thinking shares the response ceiling with the answer: a
+    // ceiling below the model's own output cap can end the turn mid-thought (the advisor's
+    // 4096 spent two consultations on thinking and never wrote text). The canonical 2.1.330
+    // request sends the full cap for these models, and max_tokens is a ceiling, not a spend.
+    maxTokens = entry.maxOutputTokens
   }
   const thinkingEnabled = thinking !== undefined && thinking.type !== 'disabled'
   const tools = wireTools(options)

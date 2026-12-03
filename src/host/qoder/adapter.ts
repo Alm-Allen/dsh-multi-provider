@@ -15,8 +15,10 @@
  *
  * 三处刻意如此：
  *
- * 1. **凭据只在 \`credentialFor()\` 一处取。** 有号池时轮转（核心自己处理刷新），
- *    没有池时读单凭据存储（无头 host 与测试的形态）。
+ * 1. **请求凭据只从 \`credentialFor()\` 取，目录元数据只从 \`metadataCredential()\` 取。**
+ *    前者有号池时轮转（核心自己处理刷新），后者刻意走非轮转读取：DSH 会为每个模型
+ *    调用一次元数据解析，元数据读取更新轮转状态就会把一次目录构建放大成多次加密落盘。
+ *    没有池时两者都读单凭据存储（无头 host 与测试的形态）。
  * 2. **请求路径不联网。** 目录只读 \`client.ts\` 的进程内缓存，随包目录兜底；
  *    实时目录是 \`/catalog/refresh\` 与登录/adopt 的产物。
  * 3. **缓存用量在本进程累计。** 累计器住在本文件（流的末端是唯一知道用量帧的地方），
@@ -48,6 +50,7 @@ import {
   normalizeGenerateOptions,
   type GenerateOptions as NormalizedGenerateOptions,
 } from '../common/llm-compat.ts'
+import { SessionEffortMemory } from '../common/session-effort-memory.ts'
 import { outputReservation } from '../common/output-reservation.ts'
 import { requestImageTargetOrOriginal, type AttachmentImageReader } from '../common/request-images.ts'
 import { retryAfterMs } from '../wire-auth.ts'
@@ -75,13 +78,19 @@ import {
   buildQoderChatRequest,
   classifyQoderFailure,
   closeQoderStream,
+  createQoderReplayDiagnostics,
   createQoderStreamState,
+  type QoderReplayDiagnostics,
   isQoderQueueFailure,
+  qoderQueueExhaustedError,
+  qoderQueueHintOf,
+  type QoderQueueHint,
   offloadOldestQoderRequestImages,
   processQoderStreamLine,
   qoderRequestOptionsFor,
   resolveRequestImages,
 } from './mapper.ts'
+import { clearQoderQueuePosition, recordQoderQueuePosition, recordQoderQueueWait } from './queue-state.ts'
 import {
   QoderCredentialStore,
   QoderModelSettingsStore,
@@ -90,6 +99,8 @@ import {
   type QoderPreferenceStore,
 } from './token-store.ts'
 import type { QoderAccountPool } from './account-pool.ts'
+import { qoderAffinityHint, rememberQoderAffinity } from './account-affinity.ts'
+import { readQoderCacheObservations, recordQoderCacheObservation } from './cache-diagnostics.ts'
 import { PROVIDER_ID, PROVIDER_NAME } from './types.ts'
 import type { QoderCacheStatsDto, QoderRegion } from '../../shared/qoder-contracts.ts'
 
@@ -107,7 +118,7 @@ export const QODER_RETRY_POLICY_CONFIG: {
 } = {
   mode: 'normal',
   maxRetries: 3,
-  retryableCodes: ['RATE_LIMIT', 'SERVER', 'TIMEOUT', 'TRANSPORT'],
+  retryableCodes: ['RATE_LIMIT', 'SERVER', 'TIMEOUT', 'TRANSPORT', 'INVALID_TOOL_ARGUMENTS'],
   backoff: { initialDelayMs: 1_500, maxDelayMs: 15_000, jitterRatio: 0.2 },
 }
 
@@ -216,6 +227,24 @@ export function rememberQoderCacheUsage(usage: {
 }
 
 /**
+ * 本进程累计的「被跳过的推理回放」。
+ *
+ * 它不是一个错误计数：跨模型回放本来就不该发生，跳过是正确行为。要能观测是因为
+ * 「提升没有把功能改没了」与「判定过严把同模型的思考也拦掉了」在日志里长得一样，
+ * 只有这个数字能把两者分开。
+ */
+let replayTotals: QoderReplayDiagnostics = { skippedForeignReasoning: 0, skippedUnmarkedReasoning: 0, skippedEmptyReasoning: 0 }
+
+/** 记下一次请求构建时跳过的推理回放（每次请求调用一次）。 */
+export function rememberQoderReplayDiagnostics(diagnostics: QoderReplayDiagnostics): void {
+  replayTotals = {
+    skippedForeignReasoning: replayTotals.skippedForeignReasoning + diagnostics.skippedForeignReasoning,
+    skippedUnmarkedReasoning: replayTotals.skippedUnmarkedReasoning + diagnostics.skippedUnmarkedReasoning,
+    skippedEmptyReasoning: replayTotals.skippedEmptyReasoning + diagnostics.skippedEmptyReasoning,
+  }
+}
+
+/**
  * 卡片要的那份切片；**尚无样本时返回 undefined**。
  *
  * 「还没有样本」与「样本全都没命中」必须能被区分：契约里 \`cacheStats\` 是可选的，
@@ -228,6 +257,8 @@ export function readQoderCacheStats(): QoderCacheStatsDto | undefined {
     missedInputTokens: Math.max(0, cacheTotals.promptTokens - cacheTotals.cacheReadTokens - cacheTotals.cacheWriteTokens),
     cacheWriteTokens: cacheTotals.cacheWriteTokens,
     requests: cacheTotals.requests,
+    replay: { ...replayTotals },
+    recent: readQoderCacheObservations(),
   }
 }
 
@@ -242,11 +273,110 @@ export interface QoderPickedCredential {
   credentials: QoderUpstreamCredential
 }
 
+/**
+ * 排队等待的上限。
+ *
+ * 上游建议 30 秒，而本线路交给 harness 的三次重试（1.5s/3s/6s，合计约 10 秒）在远早于
+ * 建议时间就打完了，用户因此看到一条「终态失败」——真机上同一账号用官方 CLI 立刻能跑通。
+ * 所以等待必须由本线路自己做过，且必须有界。
+ *
+ * 与空闲看门狗的关系：看门狗（STREAM_IDLE_TIMEOUT_MS，120 秒）量的是**上游沉默**，
+ * 本回合自己最多等 45 秒仍落在它之内，因此不需要放宽它；等待期间会 pulse 一次 activity
+ * （排队等待是上游仍在应答的真实活动，不是静默），但等待本身仍受预算与取消约束。
+ */
+export const QODER_QUEUE_WAIT_CAP_MS = 45_000
+/**
+ * 一个回合内因排队累计等待的上限。
+ *
+ * 90 秒的由来：上游真机给的是 \`retryAfterSeconds: 30\`，而 \`QODER_QUEUE_WAITS_MAX\` 是 3 次——
+ * 三次各自按 30 秒等正好用满 90 秒，超过这个数就不再等（一次拥塞窗口通常就是这个量级；
+ * 更长的等待应当由用户自己决定要不要重试，而不是让一个回合挂在那里）。
+ */
+export const QODER_QUEUE_WAIT_TOTAL_CAP_MS = 90_000
+/**
+ * \`serviceAvailable=false\` + \`queueCount=0\` 的服务级排队总预算。
+ *
+ * 这组字段说明当前模型没有分到容量，换模型只会制造更多排队条目；参考实现
+ * （qoder2api / Liki4）都是同账号继续等。这里取 90 秒：足够跨过一次瞬时拥塞，
+ * 又不会让用户在没有反馈的情况下被挂几分钟。
+ */
+export const QODER_OUTAGE_WAIT_TOTAL_CAP_MS = 90_000
+/** 服务级排队最多等待次数（90 秒 / 30 秒）。 */
+export const QODER_OUTAGE_WAITS_MAX = 3
+
+/** 环境开关：fast = 不等待，立即把排队错误交给宿主；wait = 按预算等待。 */
+function qoderQueueMode(): 'fast' | 'wait' {
+  return process.env.DSH_QODER_QUEUE_MODE === 'fast' ? 'fast' : 'wait'
+}
+
+/** 服务级排队预算（默认 90 秒；环境可调到 10 分钟，PTC/宿主的上限之外不无限延长）。 */
+function qoderQueueBudgetMs(): number {
+  const raw = Number(process.env.DSH_QODER_QUEUE_BUDGET_MS)
+  if (!Number.isFinite(raw) || raw <= 0) return QODER_QUEUE_WAIT_TOTAL_CAP_MS
+  return Math.min(600_000, Math.max(30_000, Math.floor(raw)))
+}
+
+/**
+ * 一个回合内最多等几次。
+ *
+ * 保持 3：单次上限 45 秒，累计上限 90 秒会先把第三次折成 0 —— 累计记账与次数上限
+ * 没有对齐时，放宽次数只会被累计上限直接吃掉。真要放宽次数，先把累计记账改成
+ * 「每次按剩余额度分配」。
+ */
+export const QODER_QUEUE_WAITS_MAX = 3
+
+/**
+ * 这一次该等多久；返回 0 表示不再等。
+ *
+ * 只认上游自己给的秒数：没有建议值就不发明等待（宁可沿用既有轮询/失败路径）。
+ */
+export function qoderQueueWaitMs(
+  hint: QoderQueueHint | undefined,
+  waitsSoFar: number,
+  waitedSoFar: number,
+): number {
+  // serviceAvailable=false 且队列为空：当前模型没有分到容量，但换模型只会把账号
+  // 推进更长的队列。按上游建议持续等同一模型，预算由 QODER_OUTAGE_WAIT_TOTAL_CAP_MS 封顶。
+  const serviceUnavailable = hint?.serviceAvailable === false && (hint.queueCount ?? 0) === 0
+  const totalCap = serviceUnavailable ? qoderQueueBudgetMs() : QODER_QUEUE_WAIT_TOTAL_CAP_MS
+  const maxWaits = serviceUnavailable
+    ? Math.max(1, Math.ceil(totalCap / 30_000))
+    : QODER_QUEUE_WAITS_MAX
+  if (waitsSoFar >= maxWaits) return 0
+  const seconds = hint?.retryAfterSeconds
+  if (seconds === undefined || !(seconds > 0)) return 0
+  const remaining = totalCap - waitedSoFar
+  if (remaining <= 0) return 0
+  return Math.min(seconds * 1000, QODER_QUEUE_WAIT_CAP_MS, remaining)
+}
+
+/** 可取消的等待：signal 一响就以 ABORTED 结束，不把用户锁在不可中断的 sleep 里。 */
+export function sleepAbortable(ms: number, signal: AbortSignal): Promise<void> {
+  const aborted = (): LlmError =>
+    new LlmError(t('qo.requestAborted', { provider: PROVIDER_NAME }), 'ABORTED')
+  if (signal.aborted) return Promise.reject(aborted())
+  return new Promise<void>((resolve, reject) => {
+    const onAbort = (): void => {
+      clearTimeout(timer)
+      reject(aborted())
+    }
+    const timer: ReturnType<typeof setTimeout> = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    signal.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
 export interface QoderAdapterOptions {
   fetchFn?: typeof fetch
   attachments?: AttachmentImageReader
   /** 多账号号池；缺省走单凭据路径（无头 host 与测试）。 */
   accountPool?: QoderAccountPool
+  /** 排队等待的实现；测试注入以免真等 30 秒。缺省为可取消的真实定时器。 */
+  queueSleep?: (ms: number, signal: AbortSignal) => Promise<void>
+  /** 同一对话优先回到上一轮账号，保护上游前缀缓存；默认开启。 */
+  cacheAffinity?: () => boolean
 }
 
 /** 单凭据存储读出的凭据 → 上游面认得的切片。 */
@@ -276,6 +406,8 @@ export class QoderAdapter extends LlmAdapter {
   private readonly preferences: QoderPreferenceStore | undefined
   private readonly accountPool: QoderAccountPool | null
   private readonly options: QoderAdapterOptions
+  /** 把主回合的 effort 带给压缩/时间线/评审等辅助请求（否则前缀缓存整段失效）。 */
+  private readonly effortMemory = new SessionEffortMemory()
 
   constructor(
     store: QoderCredentialStore = new QoderCredentialStore(),
@@ -323,10 +455,37 @@ export class QoderAdapter extends LlmAdapter {
    *
    * 有池时轮转（核心自己做刷新）；没有池时读单凭据存储（无头 host 与测试的形态）。
    */
-  private async credentialFor(excludeIds?: ReadonlySet<string>): Promise<QoderPickedCredential> {
+  private cacheAffinityEnabled(): boolean {
+    return this.options.cacheAffinity?.() !== false
+  }
+
+  /** 当前目录里这个公开模型 id 只存在于哪些区域；两区都有时返回两个。 */
+  private modelRegions(model: string): QoderRegion[] {
+    const regions: QoderRegion[] = []
+    for (const region of ['global', 'cn'] as const) {
+      if (this.catalog(region).some((entry) => entry.id === model)) regions.push(region)
+    }
+    return regions
+  }
+
+  private async credentialFor(
+    excludeIds?: ReadonlySet<string>,
+    sessionId?: string,
+    model?: string,
+  ): Promise<QoderPickedCredential> {
     const fetchFn = this.options.fetchFn ?? fetch
     if (this.accountPool !== null) {
-      const effective = await this.accountPool.getEffectiveCredential(excludeIds, fetchFn)
+      const affinity = this.cacheAffinityEnabled() ? qoderAffinityHint(sessionId) : undefined
+      // 模型只在一个区域存在时，先把该区域账号排在前面；两区都有或目录没这个 id
+      // 时保持原来的亲和/轮转顺序，绝不按猜测硬过滤。
+      const modelRegions = model === undefined ? [] : this.modelRegions(model)
+      const regionIds = modelRegions.length === 1
+        ? await this.accountPool.accountIdsInRegions(modelRegions)
+        : []
+      const preferred = [...new Set([...regionIds, ...(affinity?.preferAccountIds ?? [])])]
+      const selection = preferred.length === 0 ? undefined : { preferAccountIds: preferred }
+      const effective = await this.accountPool.getEffectiveCredential(excludeIds, fetchFn, selection)
+      rememberQoderAffinity(sessionId, effective.account.id)
       return {
         accountId: effective.account.id,
         credentials: upstreamCredentialOf(effective.credentials),
@@ -343,14 +502,39 @@ export class QoderAdapter extends LlmAdapter {
     return { accountId: null, credentials: upstreamCredentialOf(stored) }
   }
 
+  /**
+   * 元数据读取用的凭据：只回答区域，不参与轮转记账。
+   *
+   * \`listModels\` / \`resolveModel\` 会被 DSH 的目录构建对每个模型调用一次。
+   * 它们若走 {@link credentialFor}，\`getEffectiveAccount\` 就会为每次调用更新
+   * \`lastUsedAt\` 并落盘；Windows 上一次落盘要三次 DPAPI 子进程，目录构建因此
+   * 从毫秒级变成秒级。这里改用号池的非轮转读取入口（\`getCredentialAccount\`），
+   * 它仍会在凭据临近过期时刷新，但不会改写轮转状态。
+   */
+  private async metadataCredential(): Promise<QoderUpstreamCredential> {
+    if (this.accountPool !== null) {
+      const effective = await this.accountPool.getCredentialAccount(this.options.fetchFn ?? fetch)
+      return upstreamCredentialOf(effective.credentials)
+    }
+    const stored = await this.store.read()
+    if (stored === null) {
+      throw new LlmError(
+        '还没有登录 ' + PROVIDER_NAME
+        + ' 账号。请在设置页点击登录（全球区）、粘贴 PAT，或在本机 qodercli 登录后使用导入。',
+        'MISSING_CREDENTIAL',
+      )
+    }
+    return upstreamCredentialOf(stored)
+  }
+
   async listModels(provider?: string): Promise<readonly LlmModelInfo[]> {
     const prov = provider || PROVIDER_ID
     const settings = await this.settings()
     // 总开关关掉后本线路在选择器里一个模型都不出现（与兄弟线路逐字一致）。
     if (settings.enabled === false) return []
-    const picked = await this.credentialFor().catch(() => null)
-    if (picked === null) return []
-    const region = picked.credentials.region
+    const credentials = await this.metadataCredential().catch(() => null)
+    if (credentials === null) return []
+    const region = credentials.region
     const available = this.catalog(region)
     // 三态：null / undefined = 不过滤（全选），[] = 用户全关，非空 = 白名单。
     //
@@ -387,8 +571,8 @@ export class QoderAdapter extends LlmAdapter {
   async resolveModel(provider: string, model: string, signal?: AbortSignal): Promise<LlmResolvedModelInfo> {
     if (signal?.aborted) throw new LlmError(t('qo.modelResolveAborted', { provider: PROVIDER_NAME }), 'ABORTED')
     const settings = await this.settings()
-    const picked = await this.credentialFor().catch(() => null)
-    const region = picked?.credentials.region ?? 'global'
+    const credentials = await this.metadataCredential().catch(() => null)
+    const region = credentials?.region ?? 'global'
     const catalog = this.catalog(region)
     const entry = resolveQoderModel(model, catalog, region)
     const override = settings.contextWindowOverrides[model]
@@ -431,8 +615,10 @@ export class QoderAdapter extends LlmAdapter {
   }
 
   async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
+    // 辅助请求（compaction 等）不自带 effort，先在解析任何默认值之前对齐主回合的档位。
+    const followed = this.effortMemory.follow(options)
     yield* wrapStreamWithWatchdog(
-      (watchdogSignal, activity) => this.requestStream(options, watchdogSignal, activity),
+      (watchdogSignal, activity) => this.requestStream(followed, watchdogSignal, activity),
       options.signal,
       STREAM_IDLE_TIMEOUT_MS,
       STREAM_IDLE_TIMEOUT_CODE,
@@ -510,30 +696,62 @@ export class QoderAdapter extends LlmAdapter {
     const triedAccounts = new Set<string>()
     const triedModels = new Set<string>([options.model])
     let currentModel = options.model
-    let picked = await this.credentialFor(triedAccounts)
+    let picked = await this.credentialFor(triedAccounts, options.sessionId, currentModel)
+    // 排队等待的本回合记账：次数与累计毫秒，两者都有上限（见 qoderQueueWaitMs）。
+    let queueWaits = 0
+    let queueWaitedMs = 0
+    const queueSleep = this.options.queueSleep ?? sleepAbortable
 
     const handlePreContentFailure = async (
       failure: LlmError,
       responseHeaders?: Headers,
     ): Promise<boolean> => {
       if (isQoderQueueFailure(failure)) {
-        const nextModel = this.nextQueuedFallbackModel(
-          currentModel,
-          triedModels,
-          picked.credentials.region,
-          settings,
-        )
-        if (nextModel !== undefined) {
-          triedModels.add(nextModel)
-          currentModel = nextModel
-          return true
-        }
-        if (picked.accountId !== null && this.accountPool !== null) {
-          if (await this.accountPool.hasAnotherAvailableAccount(triedAccounts)) {
-            picked = await this.credentialFor(triedAccounts)
+        const hint = qoderQueueHintOf(failure)
+        // 让输入框胶囊能看到「排在第 N 位」：只在真的排进队列时记（见 queue-state.ts）。
+        if (recordQoderQueuePosition(hint) === undefined) recordQoderQueueWait(hint)
+        // serviceAvailable=false + queueCount=0 是**账号级托管队列**，不是单模型容量：
+        // 换模型/换账号只会制造更多排队条目，必须留在同一模型上等。
+        // 只有真的排进队列（queueCount > 0）时，换一个不排队的模型才有意义。
+        const serviceOutage = hint !== undefined
+          && hint.serviceAvailable === false
+          && (hint.queueCount ?? 0) === 0
+        if (qoderQueueMode() === 'fast') throw failure
+        if (!serviceOutage) {
+          const nextModel = this.nextQueuedFallbackModel(
+            currentModel,
+            triedModels,
+            picked.credentials.region,
+            settings,
+          )
+          if (nextModel !== undefined) {
+            triedModels.add(nextModel)
+            currentModel = nextModel
             return true
           }
+          if (picked.accountId !== null && this.accountPool !== null) {
+            if (await this.accountPool.hasAnotherAvailableAccount(triedAccounts)) {
+              picked = await this.credentialFor(triedAccounts, options.sessionId, currentModel)
+              return true
+            }
+          }
         }
+        // 没有可换的候选：照上游自己给的秒数等一次，而不是用 1.5s/3s/6s 的退避硬撞。
+        // 等待有界且可取消（signal 与看门狗共用），期间不 pulse activity。
+        const waitMs = qoderQueueWaitMs(hint, queueWaits, queueWaitedMs)
+        if (waitMs > 0) {
+          // 排队等待是上游仍在正常应答的真实活动，不能让 120 秒空闲看门狗
+          // 把一次 5 分钟的同账号等待误判成静默。等待本身仍受预算与取消约束。
+          activity?.pulse()
+          await queueSleep(waitMs, signal)
+          if (signal.aborted) throw new LlmError(t('qo.requestAborted', { provider: PROVIDER_NAME }), 'ABORTED')
+          activity?.pulse()
+          queueWaits += 1
+          queueWaitedMs += waitMs
+          return true
+        }
+        // 已经等过仍然排队：明确告诉用户「等过了」，且不再带等待提示让 harness 重复等一遍。
+        if (queueWaits > 0) throw qoderQueueExhaustedError(failure, queueWaits, queueWaitedMs)
         return false
       }
 
@@ -547,14 +765,14 @@ export class QoderAdapter extends LlmAdapter {
             .markCooldown(picked.accountId, after ?? QODER_POOL_COOLDOWN_MS, reason)
             .catch(() => undefined)
           if (await this.accountPool.hasAnotherAvailableAccount(triedAccounts)) {
-            picked = await this.credentialFor(triedAccounts)
+            picked = await this.credentialFor(triedAccounts, options.sessionId, currentModel)
             return true
           }
         } else if (failure.code === 'AUTH') {
           // 凭据被拒是**这个账号**的事：保留它（重新授权才恢复），把它移出本次请求。
           await this.accountPool.markAuthFailed(picked.accountId, failure.message).catch(() => undefined)
           if (await this.accountPool.hasAnotherAvailableAccount(triedAccounts)) {
-            picked = await this.credentialFor(triedAccounts)
+            picked = await this.credentialFor(triedAccounts, options.sessionId, currentModel)
             return true
           }
         }
@@ -571,6 +789,7 @@ export class QoderAdapter extends LlmAdapter {
         defaultMaxTokens: maxOutputTokensFor(currentModel, catalog),
       })
       // 请求体拼一次、串行化一次；编码与签名都吃这同一份字节。
+      const replay = createQoderReplayDiagnostics()
       const bodyText = JSON.stringify(buildQoderChatRequest(
         requestOptions,
         images,
@@ -582,8 +801,11 @@ export class QoderAdapter extends LlmAdapter {
           sessionId: options.sessionId,
           // 当前账号：会话稳定段按「账号 + 模型」算，换账号就得换一段。
           uid: picked.credentials.uid,
+          // 诊断只进本进程的计数器，不进 body：body 的字节是被签名覆盖的那一份。
+          replay,
         },
       ))
+      rememberQoderReplayDiagnostics(replay)
       const encodedBody = encodeQoderBody(bodyText)
       const url = qoderChatUrl(region)
       const identity = qoderCosyIdentityOf(picked.credentials)
@@ -628,11 +850,14 @@ export class QoderAdapter extends LlmAdapter {
         throw failure
       }
 
+      // 真的拿到内容了：队列已经过去，胶囊上的旧位置该收起来。
+      clearQoderQueuePosition()
       if (response.body === null) throw new LlmError(t('qo.emptyBody', { provider: PROVIDER_NAME }), 'PROVIDER_ERROR')
 
       const reader = response.body.getReader()
       const decoder = new TextDecoder()
-      const state = createQoderStreamState()
+      // 上行模型 key 随状态走：终止时写进 replayState，下一轮据此判断能不能回放思考。
+      const state = createQoderStreamState(entry.upstreamKey)
       let buffer = ''
       let yielded = false
 
@@ -687,6 +912,19 @@ export class QoderAdapter extends LlmAdapter {
           rememberQoderCacheUsage({
             inputTokens: state.inputTokens,
             outputTokens: state.outputTokens,
+            cacheReadTokens: state.cacheReadTokens,
+            cacheWriteTokens: state.cacheWriteTokens,
+          })
+          recordQoderCacheObservation({
+            model: currentModel,
+            accountId: picked.accountId,
+            uid: picked.credentials.uid,
+            sessionId: options.sessionId,
+            system: typeof normalized.system === 'string' ? normalized.system : undefined,
+            tools: normalized.tools,
+            messages: normalized.messages.length,
+            bodyChars: bodyText.length,
+            inputTokens: state.inputTokens,
             cacheReadTokens: state.cacheReadTokens,
             cacheWriteTokens: state.cacheWriteTokens,
           })

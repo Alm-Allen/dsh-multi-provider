@@ -6,11 +6,13 @@ import {
   CLAUDE_API_REASONING_EFFORTS,
   isClaudeApiCacheTtl,
   isClaudeApiReasoningEffort,
+  type ClaudeApiAccountSummaryDto,
   type ClaudeApiBaseUrlError,
   type ClaudeApiCacheTtl,
   type ClaudeApiClientVersionSource,
   type ClaudeApiReasoningEffort,
 } from '../../shared/claude-api-contracts.ts'
+import { AccountPoolSection } from '../common/AccountPoolSection.tsx'
 import { ModelChecklist } from '../common/ModelChecklist.tsx'
 import { ContextWindowEditor } from '../common/ContextWindowEditor.tsx'
 import { formatCapacity } from '../common/format.ts'
@@ -25,6 +27,9 @@ const EFFORT_KEYS: Record<ClaudeApiReasoningEffort, ClaudeApiLocaleKey> = {
   none: 'effortNone', low: 'effortLow', medium: 'effortMedium', high: 'effortHigh', xhigh: 'effortXhigh', max: 'effortMax',
 }
 const CACHE_TTL_KEYS: Record<ClaudeApiCacheTtl, ClaudeApiLocaleKey> = { '5m': 'cacheTtl5m', '1h': 'cacheTtl1h' }
+// The subagent tier has its own words: "5 minutes" alone does not say that it is
+// the official client's behaviour, and that is what decides most readers' pick.
+const SUBAGENT_TTL_KEYS: Record<ClaudeApiCacheTtl, ClaudeApiLocaleKey> = { '5m': 'subagentCacheTtl5m', '1h': 'subagentCacheTtl1h' }
 const VERSION_SOURCE_KEYS: Record<ClaudeApiClientVersionSource, ClaudeApiLocaleKey> = {
   env: 'versionSourceEnv', npm: 'versionSourceNpm', cached: 'versionSourceCached', default: 'versionSourceDefault',
 }
@@ -41,36 +46,60 @@ export function ClaudeApiSection(props: ClaudeApiSectionProps = {}): React.JSX.E
   if (view.loading && status === null) return <div className="dsha-empty">{t.loading}</div>
   const models = status?.models ?? []
   const enabledModels = models.filter(model => model.enabled)
-  const endpointIsDefault = status === null || status.baseUrl === status.defaultBaseUrl
+  const accounts = status?.accounts ?? []
+  const defaultEndpoint = status?.defaultBaseUrl ?? CLAUDE_API_DEFAULT_BASE_URL
   return <div className="dsha-page dshca-page" data-provider="claude-api">
-    <section className="dsha-group dshca-account">
+    <section className="dsha-group dshca-line">
       <div className="dsha-grouphead"><h3>{t.title}</h3><div className="dsha-actions">
-        <button className="dsha-btn" disabled={busy !== null || !status?.authenticated} onClick={() => void view.testConnection()}>{busy === 'connection' ? t.testingConnection : t.testConnection}</button>
-        {status?.authenticated && <button className="dsha-btn" disabled={busy !== null} onClick={() => void view.removeKey()}>{busy === 'remove-key' ? t.removingKey : t.removeKey}</button>}
+        <button className="dsha-btn" disabled={busy !== null || status?.authenticated !== true} onClick={() => void view.testConnection()}>{busy === 'connection' ? t.testingConnection : t.testConnection}</button>
       </div></div>
       <p className="dsha-muted">{t.pageDesc}</p>
       <div className="dsha-pref-row"><div><strong>{t.enabled}</strong></div><input type="checkbox" aria-label={t.enabled} checked={status?.enabled !== false} disabled={busy !== null} onChange={event => void view.update({ enabled: event.currentTarget.checked }).catch(() => undefined)} /></div>
-      <div className="dsha-empty">{status?.authenticated ? t.keyConfigured : t.keyMissing}</div>
-      {status?.authenticated && <div className="dsha-row"><span className="dsha-label">{t.storagePath}</span><span className="dsha-value">{status.storagePath}</span></div>}
       {status !== null && <div className="dsha-row dshca-version-row"><span className="dsha-label">{t.clientVersion}</span><span className="dsha-value dshca-version">{status.clientVersion.value + SEPARATOR + t[VERSION_SOURCE_KEYS[status.clientVersion.source]] + (status.clientVersion.pending !== null ? SEPARATOR + t.versionPending.replace('{version}', status.clientVersion.pending) : '')}</span></div>}
-      <div className="dsha-pref-row dshca-endpoint-row"><div><strong>{t.endpoint}</strong></div><div className="dshca-endpoint-control">
-        <input className="dsha-select" type="text" inputMode="url" autoComplete="off" spellCheck={false} aria-label={t.endpoint} aria-invalid={view.endpointError !== null} placeholder={status?.defaultBaseUrl ?? CLAUDE_API_DEFAULT_BASE_URL} value={view.endpointDraft ?? status?.baseUrl ?? ''} disabled={busy !== null} onChange={event => view.setEndpointDraft(event.currentTarget.value)} onKeyDown={event => { if (event.key === 'Enter') void view.saveEndpoint() }} />
-        <button className="dsha-btn" disabled={busy !== null || view.endpointDraft === null} onClick={() => void view.saveEndpoint()}>{busy === 'endpoint' ? t.saving : t.save}</button>
-        <button className="dsha-btn" disabled={busy !== null || (endpointIsDefault && view.endpointDraft === null)} onClick={() => void view.restoreEndpoint()}>{t.restoreEndpoint}</button>
-      </div></div>
-      {view.endpointError !== null && <p className="dsha-error dshca-endpoint-error" role="alert">{t[ENDPOINT_ERROR_KEYS[view.endpointError]]}</p>}
-      <div className="dshca-key-row">
-        <input className="dsha-select" type="password" autoComplete="off" aria-label={t.keySection} placeholder={t.keyPlaceholder} value={view.keyValue} disabled={busy !== null} onChange={event => view.setKeyValue(event.currentTarget.value)} onKeyDown={event => { if (event.key === 'Enter') void view.saveKey() }} />
-        <button className="dsha-btn dsha-btn-primary" disabled={busy !== null || view.keyValue.trim() === ''} onClick={() => void view.saveKey()}>{busy === 'key' ? t.savingKey : t.saveKey}</button>
-      </div>
       <p className="dsha-muted">{status?.serving === false && status.conflict ? t.routeConflict.replace('{detail}', status.conflict) : t.routeOwned}</p>
       {view.connection !== null && <p className={view.connection.connected ? 'dsha-muted' : 'dsha-notice'}>{view.connection.connected
         ? t.connectionOk + SEPARATOR + t.latency.replace('{ms}', String(view.connection.latencyMs)) + SEPARATOR + t.modelCount.replace('{count}', String(view.connection.modelCount))
         : t.connectionFailed + ': ' + (view.connection.error ?? DASH)}</p>}
     </section>
 
+    {/* Keys are the accounts of this line: the shared card lists them, badges the
+        primary and the cooling ones, and the form below adds or edits one. */}
+    <AccountPoolSection<ClaudeApiAccountSummaryDto>
+      accounts={accounts}
+      activeAccountId={status?.activeAccountId}
+      rotationStrategy={status?.rotationStrategy ?? 'sequential'}
+      labels={{ ...t, accountPool: t.accounts }}
+      busy={busy}
+      onLogin={view.openAddAccount}
+      onSetPrimary={id => void view.accountAction('set-primary', id)}
+      onDelete={id => void view.accountAction('delete', id)}
+      onClearCooldown={id => void view.accountAction('clear-cooldown', id)}
+      onRelogin={id => void view.accountAction('clear-auth', id)}
+      onSetStrategy={strategy => void view.setStrategy(strategy)}
+      renderDetails={account => <span>{t.endpoint}: {account.baseUrl}</span>}
+      renderAccountActions={account => <>
+        <button className="dsha-btn" disabled={busy !== null} onClick={() => view.openEditAccount(account)}>{t.editAccount}</button>
+        <button className="dsha-btn" disabled={busy !== null} onClick={() => void view.testConnection(account.id)}>{busy === 'connection-' + account.id ? t.testingConnection : t.testConnection}</button>
+      </>}
+    >
+      {view.accountFormOpen && <div className="dshca-account-form">
+        <div className="dsha-pref-row"><div><strong>{t.accountAlias}</strong></div><input className="dsha-select" type="text" aria-label={t.accountAlias} value={view.aliasValue} disabled={busy !== null} onChange={event => view.setAliasValue(event.currentTarget.value)} onKeyDown={event => { if (event.key === 'Enter') void view.saveAccount() }} /></div>
+        <div className="dsha-pref-row dshca-endpoint-row"><div><strong>{t.endpoint}</strong></div><div className="dshca-endpoint-control">
+          <input className="dsha-select" type="text" inputMode="url" autoComplete="off" spellCheck={false} aria-label={t.endpoint} aria-invalid={view.endpointError !== null} placeholder={defaultEndpoint} value={view.endpointDraft} disabled={busy !== null} onChange={event => view.setEndpointDraft(event.currentTarget.value)} onKeyDown={event => { if (event.key === 'Enter') void view.saveAccount() }} />
+          <button className="dsha-btn" disabled={busy !== null} onClick={() => view.setEndpointDraft(defaultEndpoint)}>{t.restoreEndpoint}</button>
+        </div></div>
+        {view.endpointError !== null && <p className="dsha-error dshca-endpoint-error" role="alert">{t[ENDPOINT_ERROR_KEYS[view.endpointError]]}</p>}
+        <div className="dshca-key-row">
+          <input className="dsha-select" type="password" autoComplete="off" aria-label={t.keySection} placeholder={view.editingAccountId === null ? t.keyPlaceholder : t.keyKeepPlaceholder} value={view.keyValue} disabled={busy !== null} onChange={event => view.setKeyValue(event.currentTarget.value)} onKeyDown={event => { if (event.key === 'Enter') void view.saveAccount() }} />
+          <button className="dsha-btn dsha-btn-primary" disabled={busy !== null || (view.editingAccountId === null && view.keyValue.trim() === '')} onClick={() => void view.saveAccount()}>{busy === 'account' ? t.savingAccount : t.saveAccount}</button>
+          <button className="dsha-btn" disabled={busy !== null} onClick={view.cancelAccountForm}>{t.cancel}</button>
+        </div>
+      </div>}
+      {status?.authenticated === true && <div className="dsha-row"><span className="dsha-label">{t.storagePath}</span><span className="dsha-value">{status.storagePath}</span></div>}
+    </AccountPoolSection>
+
     <section className="dsha-group dshca-models">
-      <div className="dsha-grouphead"><h3>{t.modelsSection}</h3><div className="dsha-actions"><button className="dsha-btn" disabled={busy !== null || !status?.authenticated} onClick={() => void view.refreshCatalog()}>{busy === 'catalog' ? t.refreshingCatalog : t.refreshCatalog}</button></div></div>
+      <div className="dsha-grouphead"><h3>{t.modelsSection}</h3><div className="dsha-actions"><button className="dsha-btn" disabled={busy !== null || status?.authenticated !== true} onClick={() => void view.refreshCatalog()}>{busy === 'catalog' ? t.refreshingCatalog : t.refreshCatalog}</button></div></div>
       <p className="dsha-muted">{t.modelsHint}</p>
       {status?.catalog.error && <p className="dsha-notice">{t.catalogError}: {status.catalog.error}</p>}
       {status?.catalog.state === 'stale' && <p className="dsha-muted">{t.catalogStale}</p>}
@@ -92,6 +121,9 @@ export function ClaudeApiSection(props: ClaudeApiSectionProps = {}): React.JSX.E
       <p className="dsha-muted">{t.optionsHint}</p>
       <div className="dsha-pref-row"><div><strong>{t.cacheTtl}</strong></div><select className="dsha-select" aria-label={t.cacheTtl} value={status?.cacheTtl ?? '5m'} disabled={busy !== null || status === null} onChange={event => { const value = event.currentTarget.value; if (isClaudeApiCacheTtl(value)) void view.setCacheTtl(value).catch(() => undefined) }}>
         {CLAUDE_API_CACHE_TTLS.map(ttl => <option key={ttl} value={ttl}>{t[CACHE_TTL_KEYS[ttl]]}</option>)}
+      </select></div>
+      <div className="dsha-pref-row"><div><strong>{t.subagentCacheTtl}</strong><p className="dsha-muted">{t.subagentCacheTtlHint}</p></div><select className="dsha-select" aria-label={t.subagentCacheTtl} value={status?.subagentCacheTtl ?? '5m'} disabled={busy !== null || status === null} onChange={event => { const value = event.currentTarget.value; if (isClaudeApiCacheTtl(value)) void view.setSubagentCacheTtl(value).catch(() => undefined) }}>
+        {CLAUDE_API_CACHE_TTLS.map(ttl => <option key={ttl} value={ttl}>{t[SUBAGENT_TTL_KEYS[ttl]]}</option>)}
       </select></div>
       <div className="dsha-pref-row"><div><strong>{t.fastMode}</strong></div><input type="checkbox" aria-label={t.fastMode} checked={status?.fastMode === true} disabled={busy !== null || status === null} onChange={event => void view.setFastMode(event.currentTarget.checked).catch(() => undefined)} /></div>
       <div className="dsha-pref-row"><div><strong>{t.serverCompaction}</strong></div><input type="checkbox" aria-label={t.serverCompaction} checked={status?.serverCompaction === true} disabled={busy !== null || status === null} onChange={event => void view.setServerCompaction(event.currentTarget.checked).catch(() => undefined)} /></div>

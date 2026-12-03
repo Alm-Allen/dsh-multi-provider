@@ -55,6 +55,7 @@ import {
   NO_RESOLVED_IMAGES,
   type AttachmentImageReader,
 } from '../common/request-images.ts'
+import { SessionEffortMemory } from '../common/session-effort-memory.ts'
 
 /**
  * Retry policy for the `opendesign` route.
@@ -67,7 +68,11 @@ import {
 const RETRY_POLICY = resolveRetryPolicy({
   mode: 'normal',
   maxRetries: 3,
-  retryableCodes: ['RATE_LIMIT', 'SERVER', 'TIMEOUT', 'TRANSPORT'],
+  // A truncated SSE body (`STREAM_CLOSED`) and an opaque 200 error frame
+  // (`UPSTREAM`) are both one failed attempt, not a verdict about the request.
+  // The host's bounded retry re-runs the step; AUTH/QUOTA are handled by the
+  // pool instead, and deterministic refusals stay outside this set.
+  retryableCodes: ['RATE_LIMIT', 'SERVER', 'TIMEOUT', 'TRANSPORT', 'INVALID_TOOL_ARGUMENTS', 'STREAM_CLOSED', 'UPSTREAM'],
   backoff: { initialDelayMs: 1_500, maxDelayMs: 15_000, jitterRatio: 0.2 },
 }, 'dsh-multi-provider.opendesign.retry')
 
@@ -141,6 +146,12 @@ interface PickedAccount {
 
 export class OpenDesignAdapter extends LlmAdapter {
   private readonly gate = new ConcurrencyGate()
+  /**
+   * Remembers the last main turn's effort so an unnamed auxiliary request
+   * (compaction, Timeline report, auto-review) repeats it instead of falling
+   * back to the settings default and re-reading the whole conversation cold.
+   */
+  private readonly effortMemory = new SessionEffortMemory()
 
   constructor(
     private readonly modelSettings: OpenDesignModelSettingsStore,
@@ -279,7 +290,9 @@ export class OpenDesignAdapter extends LlmAdapter {
     // own: it bounds the body the gateway accepts, which is a property of the
     // deployment rather than of this endpoint. Durable history is untouched —
     // only the request about to be sent changes.
-    const normalized: GenerateOptions = normalizeGenerateOptions(rawOptions)
+    // Follow the session's remembered effort BEFORE the body is built, so an
+    // unnamed auxiliary request carries the same reasoning effort as the main turn.
+    const normalized: GenerateOptions = this.effortMemory.follow(normalizeGenerateOptions(rawOptions))
     const images = await resolveRequestImages(
       normalized,
       this.options.attachments as AttachmentImageReader | undefined,
@@ -359,8 +372,11 @@ export class OpenDesignAdapter extends LlmAdapter {
         }
         if (response === undefined) {
           const note = errorChain(transportError)
+          const preConnection = isPreConnectionFailure(transportError)
           lastError = new LlmError(
-            `${note} The request never reached the gateway: ${baseURL} failed during TLS/connect. Check the network or proxy.`,
+            preConnection
+              ? `${note} The request never reached the gateway: ${baseURL} failed during TLS/connect. Check the network or proxy.`
+              : `${note} The gateway connection failed before response headers (HTTP/2 or proxy reset): ${baseURL}. Check the proxy path.`,
             'TRANSPORT',
             { cause: transportError },
           )

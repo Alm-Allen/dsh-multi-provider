@@ -1,4 +1,6 @@
 /** Public host/client contract for the Claude API line. No API key and no device id cross this boundary. */
+import type { AccountRotationStrategy, PoolAccountSummaryDto } from './account-pool-contracts.ts'
+
 export const CLAUDE_API_PROVIDER_ID = 'claude-api'
 export const CLAUDE_API_PROVIDER_NAME = 'Claude API'
 export const CLAUDE_API_ROUTE_PREFIX = '/claude-api/api'
@@ -52,6 +54,20 @@ export interface ClaudeApiCatalogDto {
   error: string | null
 }
 
+/** 一条号池账号：共享摘要加上它自己的端点。端点属于账号，不属于线路设置。 */
+export interface ClaudeApiAccountSummaryDto extends PoolAccountSummaryDto {
+  baseUrl: string
+}
+
+/** 新增或编辑一条账号。编辑时省略 apiKey 表示沿用当前 Key。 */
+export interface ClaudeApiAccountInputDto {
+  accountId?: string
+  alias?: string
+  baseUrl: string
+  /** 新增账号必填；编辑时省略表示沿用当前 Key。 */
+  apiKey?: string
+}
+
 export interface ClaudeApiStatusDto {
   providerId: typeof CLAUDE_API_PROVIDER_ID
   enabled: boolean
@@ -59,10 +75,15 @@ export interface ClaudeApiStatusDto {
   storagePath: string
   baseUrl: string
   defaultBaseUrl: string
+  accounts: ClaudeApiAccountSummaryDto[]
+  activeAccountId?: string
+  rotationStrategy: AccountRotationStrategy
   models: readonly ClaudeApiModelDto[]
   contextWindowOverrides: Readonly<Record<string, number>>
   defaultReasoningEffort: ClaudeApiReasoningEffort | null
   cacheTtl: ClaudeApiCacheTtl
+  /** 主对话之外的请求（子代理、辅助调用）用的缓存档。 */
+  subagentCacheTtl: ClaudeApiCacheTtl
   fastMode: boolean
   serverCompaction: boolean
   clientVersion: ClaudeApiClientVersionDto
@@ -80,6 +101,7 @@ export interface ClaudeApiSettingsUpdateDto {
   contextWindowOverrides?: Record<string, number | null>
   defaultReasoningEffort?: ClaudeApiReasoningEffort | null
   cacheTtl?: ClaudeApiCacheTtl
+  subagentCacheTtl?: ClaudeApiCacheTtl
   fastMode?: boolean
   serverCompaction?: boolean
 }

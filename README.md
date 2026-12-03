@@ -2,7 +2,7 @@
 
 面向 **DeepSeek Harness（DSH）** 的多订阅接入插件包。
 
-插件最初为接入 ChatGPT Plus / Pro / Business 订阅的 Codex 模型而建，现在是一个统一的多订阅服务中枢：在单一插件包内提供 **16 条相互隔离的模型供应线路**、跨平台加密多账号池、逐线路网络代理与额度展示。
+插件最初为接入 ChatGPT Plus / Pro / Business 订阅的 Codex 模型而建，现在是一个统一的多订阅服务中枢：在单一插件包内提供 **27 条相互隔离的模型供应线路**、跨平台加密多账号池、逐线路网络代理与额度展示。
 
 - **跨平台**：Windows、macOS、Linux（含无桌面密钥环的远程服务器部署模式）
 - **宿主面向**：为 `@deepseek-ai/dsh` `0.2.2-rc.3` 一代构建与验证
@@ -28,7 +28,7 @@
 
 ## 供应线路总览
 
-插件同时注册 **16 条相互隔离的供应线路**。每条线路拥有独立的 Provider ID、凭据存储、模型目录与上下文窗口覆盖；支持账号池的线路另有独立轮换策略。任意一条线路限流或故障均不影响其它线路。
+插件同时注册 **27 条相互隔离的供应线路**。每条线路拥有独立的 Provider ID、凭据存储、模型目录与上下文窗口覆盖；支持账号池的线路另有独立轮换策略。任意一条线路限流或故障均不影响其它线路。
 
 | Provider ID | 订阅 / 服务 | 传输协议 | 登录与凭据方式 | 模型目录来源 |
 | --- | --- | --- | --- | --- |
@@ -38,7 +38,7 @@
 | `minimax-code` | MiniMax Code 编程订阅 | Anthropic Messages | 复用 / 导入本机桌面端 `auth.json`，或 RFC 8628 设备码 | 随包硬编码目录（上游未开放订阅侧 `/v1/models`） |
 | `glm-coding-plan` | GLM Coding Plan（国区 BigModel / 国际区 Z.ai） | Anthropic Messages（套餐专用端点） | ZCode 浏览器轮询 OAuth / 手工粘贴 / 只读导入 ZCode | 随包目录（转录自官方 `zcode-builtin.json`） |
 | `claude-subscription` | Claude Pro / Max | Anthropic Messages | PKCE 手动粘贴 `<code#state>` / loopback 回调 / 只读收编 Claude Code | 实时 `/v1/models` + 随包模型能力表 |
-| `claude-api` | Claude API（Anthropic Messages） | Anthropic Messages（官方 Claude Code 客户端请求形态） | 单个 API Key（主机加密存储，无账号池） | 当前 Key 的 `/v1/models` + 随包能力表 + 凭据隔离快照 |
+| `claude-api` | Claude API（Anthropic Messages） | Anthropic Messages（官方 Claude Code 客户端请求形态） | 加密账号池：每账号独立 API Key 与端点，主备 / 轮询 / 粘性调度 | 主账号的 `/v1/models` + 随包能力表 + 凭据与端点隔离快照 |
 | `ollama` | Ollama Cloud | Ollama Native `/api/chat` + OpenAI `/v1/chat/completions` | 粘贴 Ollama Cloud API Key | 实时 `/api/tags` + `/api/show` 按模型元数据探测 |
 | `step-code` | StepFun Step Plan 订阅 / 开放平台 | OpenAI Chat Completions | 云端轮询浏览器授权 / Platform API Key / 只读导入 `stepcode` | 纯实时运行时发现（随包目录为空） |
 | `cline-pass` | Cline Pass | OpenAI Chat Completions | WorkOS 设备码 OAuth（自动续期）/ API Key 兼容回退 | 随包兜底 + 官方推荐与上游网关目录补全 |
@@ -48,6 +48,17 @@
 | `qianwen-token-plan` | Qwen Token Plan（千问） | OpenAI Chat Completions | 单个套餐专属 API Key（主机加密存储，无账号池） | 官方个人版 / 团队版静态能力表 |
 | `relayone` | RelayOne 中转站 | Responses / Chat Completions / Anthropic Messages 自动选择 | 单个 API Key（主机加密存储，无账号池） | 当前 Key 的 `/v1/models` + 公开分组与协议元数据 + 凭据隔离快照 |
 | `opencode-go` | OpenCode Go 订阅 | 按模型：Chat Completions / Responses / Anthropic Messages / Gemini generateContent | OpenCode Console API Key（可多个，独立账号池） | 当前账号的 `/v1/models` + 按账号隔离快照 |
+| `copilot` | GitHub Copilot（订阅） | OpenAI Chat Completions | GitHub 设备码 OAuth（Copilot 编辑器同款 OAuth App）；加密账号池 | 实时 `api.githubcopilot.com/models` + 落盘快照 + 随包兜底 |
+| `volcengine-ark` | 火山方舟 Ark 套餐（Coding / Agent） | OpenAI Chat Completions | 套餐专属推理 Key（主机加密存储，无账号池）；额度可选账号 AccessKey | 随包套餐表（15 条，两套端点） |
+| `qianfan-token-plan` | 千帆 Token Plan（百度，个人版 / 团队版） | OpenAI Chat Completions | 套餐专属 API Key（主机加密存储，无账号池） | 随包 13 条静态表（套餐无 listing） |
+| `longcat` | LongCat（美团开放平台） | OpenAI Chat Completions | 单一 API Key（主机加密存储，无账号池） | 实时 `/openai/v1/models` + 落盘快照 + 随包兜底 |
+| `xiaomi-mimo` | Xiaomi MiMo Token Plan（中国 / 新加坡 / 欧洲） | OpenAI Chat Completions | 套餐 API Key（主机加密存储，无账号池） | 随包区域模型表（两款） |
+| `tencent-tokenhub` | 腾讯 TokenHub（Token Plan，中国站 / 全球站） | OpenAI Chat Completions | 套餐 Key（`sk-tp-` 形态，主机加密存储，无账号池）；额度可选账号 SecretId / SecretKey | 随包双站静态表（25 条） |
+| `alibaba-token-plan` | 阿里云百炼 Token Plan（百炼 / 阿里云 / Qwen Cloud） | OpenAI Chat Completions | 套餐 Key（`sk-sp-` 形态，主机加密存储，无账号池）；额度可选账号 AccessKey | 随包三部署静态表（15 条） |
+| `opencode-zen` | OpenCode Zen（免费模型 + 付费模型） | Chat Completions / Responses / Anthropic Messages（按目录声明） | 可无凭据：免费模型免 Key，付费模型粘 API Key（主机加密存储，无账号池） | 实时公开 `/models` + 落盘快照 |
+| `chatgpt-api` | OpenAI API（原生 Responses） | OpenAI Responses | 加密账号池：每账号独立 API Key 与 Base URL，主备 / 轮询 / 粘性调度 | 实时 `/v1/models` + 凭据与端点隔离快照 + 随包兜底 |
+| `grok` | Grok（Grok Build 订阅与 xAI API） | Responses / Chat Completions（按目录 `apiBackend`，不含 Imagine 媒体） | Grok Build 设备码 OAuth / 只读导入 `~/.grok/auth.json` / xAI API Key；加密账号池 | 实时 `/v1/models` + 落盘快照 + 随包 Grok 4.6 / 4.5 |
+| `sub2api` | Sub2API（自托管中转网关） | Responses / Chat Completions / Anthropic Messages / Gemini（按账号协议） | 自托管部署 URL + API Key；加密账号池 | 当前 Key 的 `/v1/models`（三种 listing 形状）+ 账号隔离快照 |
 
 > **合规与风险提示**：
 > - `claude-subscription` 通过订阅 OAuth 凭据模拟官方 CLI 身份转发请求，与 Anthropic 现行服务条款存在冲突，未获官方授权，存在账号被限制或封禁的风险。

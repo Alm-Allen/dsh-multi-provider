@@ -45,6 +45,20 @@ export const DIAGNOSTIC_PROVIDERS = [
   'claude-api',
   // OpenCode Go: same registration point, appended at the end.
   'opencode-go',
+  // The subscription and API lines added after this point: same registration
+  // point, appended at the end. A line missing here keeps its requests but
+  // silently loses the [provider-diagnostics] log and its fingerprints.
+  'copilot',
+  'volcengine-ark',
+  'qianfan-token-plan',
+  'longcat',
+  'xiaomi-mimo',
+  'tencent-tokenhub',
+  'alibaba-token-plan',
+  'opencode-zen',
+  'chatgpt-api',
+  'grok',
+  'sub2api',
 ] as const
 
 export type DiagnosticProviderId = (typeof DIAGNOSTIC_PROVIDERS)[number]

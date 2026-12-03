@@ -2,7 +2,7 @@
 import { CONTEXT_OVERFLOW_CODE, isContextOverflow } from '../common/context-overflow.ts'
 import {
   extractSystemText,
-  midConversationSystemToUserMessage,
+  midConversationUpdateToUserMessage,
   LlmError,
   type FinishReason,
   type GenerateOptions,
@@ -222,7 +222,7 @@ export function buildQianwenChatRequest(
       conversation.push(message)
       continue
     }
-    const reminder = midConversationSystemToUserMessage(message, clean)
+    const reminder = midConversationUpdateToUserMessage(message, clean)
     if (reminder !== undefined) conversation.push(reminder)
   }
   let encryptedReplays = 0

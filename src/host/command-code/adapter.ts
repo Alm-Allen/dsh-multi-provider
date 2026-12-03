@@ -57,6 +57,7 @@ import {
   type InBandStreamError,
 } from './mapper.ts'
 import { LlmError, normalizeGenerateOptions } from '../common/llm-compat.ts'
+import { SessionEffortMemory } from '../common/session-effort-memory.ts'
 import { reclassifyInBandError, reclassifyInBandResponsesError } from '../common/stream-error.ts'
 import { wrapStreamWithWatchdog, type StreamActivity } from '../common/idle-watchdog.ts'
 import { retryAfterMs } from '../wire-auth.ts'
@@ -78,7 +79,7 @@ import { requireCapability } from '../common/capabilities.ts'
 const RETRY_POLICY = resolveRetryPolicy({
   mode: 'normal',
   maxRetries: 3,
-  retryableCodes: ['RATE_LIMIT', 'SERVER', 'TIMEOUT', 'TRANSPORT'],
+  retryableCodes: ['RATE_LIMIT', 'SERVER', 'TIMEOUT', 'TRANSPORT', 'INVALID_TOOL_ARGUMENTS'],
   backoff: { initialDelayMs: 1_500, maxDelayMs: 15_000, jitterRatio: 0.2 },
 }, 'dsh-multi-provider.command-code.retry')
 
@@ -104,15 +105,20 @@ export interface CommandCodeAdapterOptions {
 
 /**
  * Resolves whether Zero Data Retention (ZDR) routing is active for Command Code.
- * An explicit boolean on adapter options takes precedence over host environment variables.
- * When not specified in options, DSH_COMMAND_CODE_ZDR is consulted first, then CMD_ZDR.
+ * An explicit boolean on adapter options wins; then a set DSH_COMMAND_CODE_ZDR,
+ * then a set CMD_ZDR (`1` = on, anything else = off); otherwise the settings-card
+ * switch, which is on by default.
  */
-export function resolveZeroDataRetention(optionsZdr?: boolean): boolean {
+export function resolveZeroDataRetention(optionsZdr?: boolean, settingZdr?: boolean): boolean {
   if (optionsZdr !== undefined) return optionsZdr
-  if (process.env.DSH_COMMAND_CODE_ZDR !== undefined) {
-    return process.env.DSH_COMMAND_CODE_ZDR === '1'
-  }
-  return process.env.CMD_ZDR === '1'
+  if (process.env.DSH_COMMAND_CODE_ZDR !== undefined) return process.env.DSH_COMMAND_CODE_ZDR === '1'
+  if (process.env.CMD_ZDR !== undefined) return process.env.CMD_ZDR === '1'
+  return settingZdr !== false
+}
+
+/** Whether host options or the environment fix ZDR, so the settings switch has no effect. */
+export function isZeroDataRetentionLocked(optionsZdr?: boolean): boolean {
+  return optionsZdr !== undefined || process.env.DSH_COMMAND_CODE_ZDR !== undefined || process.env.CMD_ZDR !== undefined
 }
 
 /**
@@ -254,6 +260,9 @@ export class CommandCodeAdapter extends LlmAdapter {
    */
   private readonly accountPool: CommandCodeAccountPool | null
 
+  /** Follows the session's main-turn effort onto auxiliary (compaction/timeline/review) requests. */
+  private readonly effortMemory = new SessionEffortMemory()
+
   constructor(
     private readonly store = new FileCredentialStore(),
     private readonly modelSettings = new FileModelSettingsStore(),
@@ -364,10 +373,13 @@ export class CommandCodeAdapter extends LlmAdapter {
 
   async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
     const settings = await this.settings()
-    const effort = options.reasoningEffort ?? settings.defaultReasoningEffort ?? undefined
+    // Give an auxiliary request the session's main-turn effort before the default
+    // is applied, so a compaction body matches the conversation it summarizes.
+    const followed = this.effortMemory.follow(options)
+    const effort = followed.reasoningEffort ?? settings.defaultReasoningEffort ?? undefined
     const effectiveOptions: GenerateOptions = effort === undefined || effort === null
-      ? options
-      : { ...options, reasoningEffort: ReasoningEffortId(String(effort)) }
+      ? followed
+      : { ...followed, reasoningEffort: ReasoningEffortId(String(effort)) }
 
     // A stored default is a per-route preference, not a per-model promise: the
     // settings card offers one ladder for the whole line, and a value chosen
@@ -404,7 +416,7 @@ export class CommandCodeAdapter extends LlmAdapter {
 
     // ZDR is resolved once at request start and preserved across retries.
     // Explicit adapter option takes precedence over env; false overrides env.
-    const isZdr = resolveZeroDataRetention(this.options.zeroDataRetention)
+    const isZdr = resolveZeroDataRetention(this.options.zeroDataRetention, (await this.settings()).zeroDataRetention)
     if (isZdr) {
       requireCapability({
         provider: PROVIDER_ID,

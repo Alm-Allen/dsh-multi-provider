@@ -1,6 +1,6 @@
 # 供应线路完整指南与接口参考
 
-本文档详细记录 `@alm-allen/dsh-multi-provider` 接入的全部 **15 条供应线路**（Provider）的鉴权方式、协议细节、模型目录策略、多模态输入与思考档位映射、验证边界以及宿主 HTTP 路由表。
+本文档详细记录 `@alm-allen/dsh-multi-provider` 接入的全部 **27 条供应线路**（Provider）的鉴权方式、协议细节、模型目录策略、多模态输入与思考档位映射、验证边界以及宿主 HTTP 路由表。
 
 > 跨线路共用的号池调度、存储后端（`poolStorage`）、统一网络代理与环境变量详见 [部署配置与安全参考](configuration.md)。
 
@@ -26,12 +26,23 @@
 16. [RelayOne：`relayone`](#16-relayonerelayone)
 17. [Claude API：`claude-api`](#17-claude-apiclaude-api)
 18. [OpenCode Go（订阅）：`opencode-go`](#18-opencode-go订阅opencode-go)
+19. [GitHub Copilot（订阅）：`copilot`](#19-github-copilot订阅copilot)
+20. [火山方舟（Ark 套餐）：`volcengine-ark`](#20-火山方舟ark-套餐volcengine-ark)
+21. [千帆 Token Plan（百度）：`qianfan-token-plan`](#21-千帆-token-plan百度qianfan-token-plan)
+22. [LongCat：`longcat`](#22-longcatlongcat)
+23. [小米 MiMo Token Plan：`xiaomi-mimo`](#23-小米-mimo-token-planxiaomi-mimo)
+24. [腾讯 TokenHub（Token Plan）：`tencent-tokenhub`](#24-腾讯-tokenhubtoken-plan-tencent-tokenhub)
+25. [阿里云百炼（Token Plan）：`alibaba-token-plan`](#25-阿里云百炼token-plan-alibaba-token-plan)
+26. [OpenCode Zen：`opencode-zen`](#26-opencode-zenopencode-zen)
+27. [ChatGPT API：`chatgpt-api`](#27-chatgpt-apichatgpt-api)
+28. [Grok：`grok`](#28-grokgrok)
+29. [Sub2API：`sub2api`](#29-sub2apisub2api)
 
 ---
 
 ## 1. 线路总览与合规提示
 
-每条线路独立注册 DSH `LlmAdapter`、独立维护凭据/账号池（按线路能力）与模型偏好、独立挂载宿主路由与输入框胶囊；单条线路的登录异常、额度耗尽或上游故障**不会**波及其余线路。
+每条线路独立注册 DSH `LlmAdapter`、独立维护凭据/账号池（按线路能力）与模型偏好、独立挂载宿主路由与设置卡；单条线路的登录异常、额度耗尽或上游故障**不会**波及其余线路。
 
 | Provider ID | 界面名称（中文） | 上游协议 | 登录 / 凭据方式 | 模型目录来源 | 路由前缀 |
 | --- | --- | --- | --- | --- | --- |
@@ -49,11 +60,23 @@
 | `ollama` | Ollama | Ollama Native `/api/chat` + OpenAI `/v1/chat/completions` | 粘贴 Ollama Cloud API Key | 实时 `/api/tags` + `/api/show` 按模型元数据探测 | `/ollama/api` |
 | `qianwen-token-plan` | Qwen Token Plan（千问） | OpenAI Chat Completions | 单个 Token Plan 专属 API Key，系统加密存储；无账号池 | 官方个人版/团队版 23 个文本与视觉理解模型静态能力表 | `/qianwen-token-plan/api` |
 | `relayone` | RelayOne | Responses / Chat / Anthropic Messages | 多 API Key 存储 + 手动切换，系统加密存储 | 当前 Key live listing + 分组/端点元数据 + 凭据隔离快照 | `/relayone/api` |
-| `claude-api` | Claude API | Anthropic Messages（官方 Claude Code 形态） | 单个 API Key，系统加密存储；无账号池 | 当前 Key live listing + 随包能力表 + 凭据隔离快照 | `/claude-api/api` |
+| `claude-api` | Claude API | Anthropic Messages（官方 Claude Code 形态） | 加密账号池；每账号独立 API Key + 端点，主备/轮询/粘性调度 | 主账号 live listing + 随包能力表 + 凭据隔离快照 | `/claude-api/api` |
+| `copilot` | GitHub Copilot（订阅） | OpenAI Chat Completions | GitHub 设备码 OAuth（Copilot 编辑器同款 OAuth App）+ 会话令牌换取 | 实时 `api.githubcopilot.com/models` + 落盘快照 + 随包兜底 | `/copilot/api` |
+| `volcengine-ark` | 火山方舟（Ark 套餐） | OpenAI Chat Completions | 套餐专属推理 Key；账号 AccessKey ID/Secret 仅用于签名查询套餐窗口 | 随包套餐目录（Coding/Agent 两套端点） | `/volcengine-ark/api` |
+| `qianfan-token-plan` | 千帆 Token Plan（百度） | OpenAI Chat Completions | 套餐专属 API Key（个人版 / 企业版） | 随包 13 模型表（套餐无 listing） | `/qianfan-token-plan/api` |
+| `longcat` | LongCat | OpenAI Chat Completions | 单一 API Key | 实时 `/models` + 落盘快照 + 随包兜底 | `/longcat/api` |
+| `xiaomi-mimo` | Xiaomi MiMo Token Plan（小米） | OpenAI Chat Completions | Token Plan API Key（三区域站点） | 随包区域模型表 | `/xiaomi-mimo/api` |
+| `tencent-tokenhub` | 腾讯 TokenHub（Token Plan） | OpenAI Chat Completions | 套餐 Key `sk-tp-`；额度可选账号 SecretId/SecretKey | 随包双站模型表（中国 / 全球） | `/tencent-tokenhub/api` |
+| `alibaba-token-plan` | 阿里云百炼（Token Plan） | OpenAI Chat Completions | 套餐 Key `sk-sp-`；额度可选账号 AccessKey | 随包三部署模型表 | `/alibaba-token-plan/api` |
+| `opencode-zen` | OpenCode Zen | OpenAI Chat / Responses + Anthropic Messages | 可无凭据（免费模型免 Key）；付费模型用 Key | 实时公开 `/models` + 落盘快照 | `/opencode-zen/api` |
+| `chatgpt-api` | ChatGPT API | OpenAI Responses | 加密账号池；每账号独立 API Key + Base URL，主备/轮询/粘性调度 | 实时 `/v1/models` + 凭据/端点隔离快照 + 随包兜底 | `/chatgpt-api/api` |
+| `grok` | Grok | OpenAI Chat Completions / Responses | Grok Build 设备码 OAuth / 只读导入 `~/.grok/auth.json` / xAI API Key；多账号池 | 实时 `/v1/models` + 落盘快照 + 随包 Grok 4.6/4.5 | `/grok/api` |
+| `sub2api` | Sub2API | Responses / Anthropic Messages / Gemini / Chat Completions（按账号协议选择） | 自托管 Base URL + API Key；加密账号池 | 当前 Key 实时 `/v1/models`（OpenAI / Anthropic / Gemini 三形状）+ 账号隔离快照 | `/sub2api/api` |
 | `opencode-go` | OpenCode Go（订阅） | 按目录逐模型：Chat Completions / Responses / Messages / Gemini generateContent | OpenCode Console API Key（可多个），独立账号池；`OPENCODE_API_KEY` 作为既有安装的单账号投影 | 当前账号 live `/v1/models` + 按账号隔离快照 | `/opencode-go/api` |
 
 > **合规与风险声明**：
 > - `claude-subscription` 使用订阅 OAuth 凭据模拟客户端身份转发请求，与 Anthropic 现行服务条款冲突，未获官方授权，存在账号受限或封禁风险。
+> - `copilot` 以 Copilot 编辑器同款 OAuth App 的设备码换取订阅令牌，并发送官方 CLI 的客户端标识头转发请求；这不是 GitHub 公开的第三方接入方式，存在账号受限风险。
 > - `workbuddy-subscription`、`qoder` 等线路依赖非公开或逆向协议契约，上游可能随时收紧渠道校验或风控策略。
 > - `step-code` 的额度查询使用非公开开发者中心接口（与模型请求完全隔离，失败不影响对话）。
 > 请在使用前自行评估账号与合规风险。
@@ -73,6 +96,7 @@
 | `step-code` | `~/.stepcode/auth.json` | **只读导入**，不修改原文件 |
 | `qoder` | `~/.qoder/.auth/user`（AES-128-CBC 信封） | **只读导入**，自动探测全球区/中国站 userinfo 归属 |
 | `workbuddy-subscription` | CodeBuddy 桌面端认证目录（`CODEBUDDY_AUTH_DIR` / `WORKBUDDY_CONFIG_DIR` 可覆盖） | **只读采纳**，桌面账号只能隐藏、绝不删除 |
+| `grok` | `~/.grok/auth.json`（`GROK_AUTH_PATH` 可覆盖） | **只读导入**：令牌刷新后只写本插件存储，不回写官方文件 |
 
 **为什么 Codex CLI 与 Claude Code 的导入快照永不刷新？**
 这两家的 `refresh_token` 采用单次轮换（rotation），官方 CLI 会在原地刷新自己的凭据文件。若插件与官方 CLI 跨进程各自刷新同一枚令牌，后刷新的一方会触发作废，导致用户被踢出官方 CLI。因此：
@@ -111,7 +135,7 @@
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | `GET` | `/status` | 账号（脱敏）、连接状态、额度、抓取后端状态及本机 Codex CLI 文件存在性 |
-| `GET` | `/hub/overview` | 订阅中心首页 15 条线路的聚合只读摘要 |
+| `GET` | `/hub/overview` | 订阅中心首页 27 条线路的聚合只读摘要 |
 | `GET` | `/proxy` | 读取各线路当前生效的代理与自动检测结果 |
 | `POST` | `/i18n/locale` | 客户端向宿主同步当前界面语言（`zh` / `en` / `ru`） |
 | `POST` | `/login/start` | 启动浏览器回调 OAuth 登录 |
@@ -274,11 +298,16 @@
 - **协议与目录**：
   - 对接 Qoder 自有 `RemoteChatAsk` 信封 + 自定义 body codec + COSY 请求头签名 + 信封 SSE；生成请求纳入共享并发闸门，会话亲和 `session_id` 按账号 `uid + model` 隔离；
   - 模型目录通过 COSY 签名实时发现并结合随包能力兜底表解析 `context_config`、`is_vl`、`thinking_config`。
+- **订阅侧行为**：
+  - 账号操作统一走 `POST /accounts`：`set-primary`、`clear-cooldown`、`delete`、`relogin`，以及 `action: 'strategy'` 切换 `sequential` / `round-robin` / `sticky`；
+  - 上游排队时不报错也不换号，原地等待并按账号串行；同一会话按 `uid + model` 粘在同一账号上；
+  - 每日签到默认**关闭**：关着时一个上游请求都不发，开启后设置卡才列出可领取的活动；
+  - 缓存命中按每次请求留诊断记录，设置卡显示读写分离的命中率。
 - **验证边界**：协议编解码、COSY 签名与流解析由官方 CLI v1.1.34 frozen fixtures 逐字节锁定测试，尚未做真实付费账号线上联调。
 
 ### 宿主路由（`/qoder/api`）
 
-`GET /status` · `POST /settings` · `POST /accounts` · `POST /login/start` · `GET /login/status` · `POST /login/cancel` · `POST /login/manual` · `POST /adopt` · `POST /connection/test` · `POST /quota` · `POST /catalog/refresh`
+`GET /status` · `POST /settings` · `POST /accounts` · `POST /login/start` · `GET /login/status` · `POST /login/cancel` · `POST /login/manual` · `POST /adopt` · `POST /connection/test` · `POST /quota` · `POST /catalog/refresh` · `GET|POST /checkin`
 
 ---
 
@@ -355,12 +384,12 @@
 
 ## 17. Claude API：`claude-api`
 
-- **鉴权**：单个 Anthropic API Key，`x-api-key` 头；Windows DPAPI / macOS Keychain / Linux Secret Service，无账号池。端点默认官方地址，可自定义（http 与 https 都接受）。
+- **鉴权**：Anthropic API Key，`x-api-key` 头；加密账号池（主备 / 轮询 / 粘性），每个账号独立 API Key 与端点，Windows DPAPI / macOS Keychain / Linux Secret Service。端点默认官方地址，可自定义（http 与 https 都接受）。
 - **请求形态**：使用 Claude Code 第一方形态：5 个第一方头、带 cch 的计费块、metadata/diagnostics，以及按实际内容构造的计费/身份/静态/动态 system 块。User-Agent、计费块、cch 种子共用同一版本组合；仅采用已有种子的 npm 版本，且两条 Claude 线路都超过各自缓存 TTL 后才切换。beta 从最终 body 推导并去重，cch 在最终序列化后计算；尾部 assistant 与 thinking-token-count 拒绝均有有界保护。
 - **目录**：当前 Key 的 `GET /v1/models` 决定可用 id；能力行来自随包表（官方文档支持列表转录），快照按 Key+端点指纹隔离；随包兜底表不被用户白名单过滤，显式空选在两个阶段都表示「全不启用」。
 - **可选能力**：5m/1h 缓存断点（默认 5m）、思考开启时的 `context_management` 清理、快速模式（默认关；未知 `claude-*` 模型乐观尝试并按上游应答纠正，结论记忆 7 天）、单轮提醒 `clear_at`、对话中 system 消息与工具增删；仅对支持对话中 system 消息的模型声明 `toolUpdate: 'in-history'`（上游拒绝 system 角色时记入能力记忆 7 天：折叠重试、期间不再声明）。
 - **服务端压缩**：默认开、设置页可关；仅当模型支持、本进程内该会话由本线路服务过主轮次、且请求带压缩指令时生效。上游 400 明确指向 compaction 或返回空摘要时，同一次调用内退回原样客户端请求，并把该端点+模型标记为不支持 30 分钟。压缩块以摘要哈希为键持久化（属主可读写、条数与天数有上限），后续主轮次在历史最前整块回放并带 compact beta；陈旧块被 400 拒绝时遗忘并以文本形重试一次。
-- **不做**：额度显示与输入框徽章、账号池、原生 API 形态、阈值压缩、任务预算。
+- **不做**：额度显示与输入框徽章、原生 API 形态、阈值压缩、任务预算、回合后自动压缩。
 - **路由**：`GET status`、`POST settings`、`POST key`、`DELETE key`、`POST test`、`POST catalog/refresh`；写操作全部同源校验。
 - **验证边界**：第一方字段和 cch 有抓包/算法及离线最终 body 验证；旧能力曾兼容网关实测。新形态未直连官方端点实测，真实订阅 cache_touch、交互式多轮计数器、部分模型快速模式和 Mythos 可用性未验证。
 
@@ -376,4 +405,328 @@
 - **缓存**：只声明静态前缀排序（bootstrap 提醒置前），没有本地 TTL 或预热契约，因此不发送 keepalive，也不声称缓存命中率。
 - **宿主路由（`/opencode-go/api`）**：`GET /status` · `GET /models` · `POST /accounts`（新增或替换，先用 `/v1/models` 验证 Key）· `POST /accounts/action`（`set-primary` / `set-alias` / `delete` / `clear-cooldown` / `strategy`）· `GET|POST|PATCH /settings` · `POST /models/refresh` · `POST /quota/refresh` · `POST /connection/test`。所有写操作校验 Origin + Host 同源。
 - **验证边界**：协议形状、目录解析、号池排序、路由与设置卡由离线 mock 覆盖；没有真实 Key 时不声称付费生成或真实额度已验证。
+
+---
+
+## 19. GitHub Copilot（订阅）：`copilot`
+
+- **鉴权与凭据**：
+  - GitHub 设备码流程，OAuth App 与 Copilot 编辑器同款（客户端 id `Iv1.b507a08c87ecfe98`）：先取 `https://github.com/login/device/code`，再轮询 `https://github.com/login/oauth/access_token`。宿主从不自己打开验证页，`POST /login/start` 把验证码与链接交给设置卡，由卡片自己 `window.open`。
+  - 推理不用 GitHub 令牌：每次请求前用 `https://api.github.com/copilot_internal/v2/token` 换会话令牌，过期重换而不是刷新；Copilot CLI 形态的令牌换不到会话令牌时原样作 bearer 发送。
+  - 账号身份与套餐来自 `https://api.github.com/copilot_internal/user`（`copilot_plan`、`access_type_sku`、`quota_snapshots`）。号池按「GitHub 主机 + login」去重：同一账号二次登录更新原行，不会多出一行。
+  - 请求带 `Editor-Version: copilot/1.0.88`、`Copilot-Integration-Id: copilot-developer-cli`、`X-GitHub-Api-Version: 2026-07-01` 与 `X-Initiator`，与官方 CLI 的请求无法区分，这也是本线路服务条款风险的来源。本线路不读取任何本机 Copilot CLI 凭据，客户端身份由宿主自己构造。
+  - 凭据只落宿主加密存储：号池 `$DSH_HOME/storages/copilot-pool.json`（`poolStorage: credentials` 时改走 DSH 凭据库），设置 `copilot-settings.json`，模型目录快照 `copilot-catalog.json`。本线路没有单独的 `-credentials.json`：一个账号就是号池里的一行。
+- **协议与模型目录**：
+  - 本地只实现 OpenAI Chat Completions 一个面（`https://api.githubcopilot.com/chat/completions`）。上游文档把 Responses 也算成本线路的一种形态，本地没有对应的请求构造器，因此不要把 Responses 当成本线路能力。
+  - 目录以实时 `https://api.githubcopilot.com/models` 为准，落盘快照 `copilot-catalog.json`（10 分钟 TTL，只有 id 序列变化才通知模型选择器）；随包兜底只在清单缺字段时补保守值（128K 上下文、16384 输出）。
+  - 思考档位只有 `low` / `medium` / `high`：清单声明 `capabilities.supports.reasoning_effort` 时按声明，未声明时只对 `gpt-5*`、`gpt-6*`、`o*` 与含 `codex` 的 id 发送，其余模型一律不带该字段。
+  - 缓存只声明「自动 + 静态前缀」：Copilot 服务端会缓存提示，但没有公布 TTL、预热或提示契约，因此不发 keepalive，也不声称命中率。
+- **额度**：账号卡按账号显示 `copilot_internal/user` 的 `quota_snapshots`（`premium_interactions`、`chat` 等键，含 `unlimited`、`has_quota`、剩余量、`quota_reset_at`），`POST /accounts/refresh` 主动重读。没读到时卡片显示错误原因，不留假百分比。本地没有输入框徽标，额度只在设置卡里。
+- **号池**：复用共享号池内核，本线路的账号操作只有 `set-primary`、`delete`、`relogin`、`clear-cooldown` 四个，没有切换轮换策略的路由。`relogin` 只清掉失效标记：GitHub 令牌被拒只能重新登录，号池行（含别名与顺序）保留。
+
+### 宿主路由（`/copilot/api`）
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `GET` | `/status` | 账号（脱敏）、套餐、模型目录、登录状态与路由占用冲突 |
+| `POST` | `/login/start` | 启动 GitHub 设备码流程，返回验证码与验证链接 |
+| `POST` | `/login/poll` | 轮询一次设备码结果，成功后把账号写进号池 |
+| `POST` | `/login/cancel` | 取消进行中的设备码登录 |
+| `POST` | `/settings` | 启停、模型勾选、默认思考档位、上下文窗口覆盖、当前账号选择 |
+| `POST` / `DELETE` | `/accounts` | 号池操作：`set-primary` / `delete` / `relogin` / `clear-cooldown` |
+| `POST` | `/accounts/refresh` | 重读每个账号的套餐与额度快照 |
+
+所有写操作校验 `Origin` 与 `Host` 同源。
+
+- **验证边界**：真实上游调用未在本工作区验证（这里没有真实 GitHub 账号）。离线侧截至本次文档更新只有客户端注册、总览与三语文案的通用测试触及本线路，`test/` 下没有导入 `src/host/copilot/` 的专属 mock 测试；首次接入请先在设置卡点「测试连接」，额度与套餐数字以实机为准。
+
+---
+
+## 20. 火山方舟（Ark 套餐）：`volcengine-ark`
+
+- **鉴权与凭据**：套餐专属推理 Key（`Bearer`），无 OAuth、无账号池。Key 只存 Windows CurrentUser DPAPI / macOS Keychain / Linux Secret Service，落点 `$DSH_HOME/storages/volcengine-ark-credentials.json`，设置 `volcengine-ark-settings.json`。套餐（`coding` / `agent`）是存储设置而不是从 Key 推断：键买了哪一套只能在同一套的端点用。按量端点 `/api/v3` 是另一个产品，不在此列。
+- **协议与模型目录**：
+  - 本地只接 OpenAI Chat Completions 一个面，端点由套餐推导：Coding `https://ark.cn-beijing.volces.com/api/coding/v3/chat/completions`，Agent `https://ark.cn-beijing.volces.com/api/plan/v3/chat/completions`。`ARK_PLAN_ANTHROPIC_BASE` 只记录了 Anthropic 端点（`/api/coding`、`/api/plan`），本地没有接线，本线路不发 `/v1/messages`。
+  - 目录是随包套餐表（15 条：`ark-code-latest` 动态路由、Doubao Seed 系列、GLM 5.3 / 5.3 Flash、DeepSeek V4.1 Flash 与其 Economy 版本、DeepSeek V4 Flash / Pro、Kimi K2.8 Preview / K3 / K3.1 Pro）。套餐不提供可用 listing（Coding 的 `/models` 返回方舟通用目录、Agent 的返回 404），因此表不会被实时清单过滤。
+  - 上下文窗口与输出上限不是上游公布值，是本机保守预算（如 Seed 系列 256K / 32768，DeepSeek V4 系列 1M / 393216），可在设置卡按模型覆盖。
+  - 思考是开关而不是梯子：只发 `none`（关闭）与 `high`（开启，强度交上游）。
+- **额度**：5 小时 / 周 / 月窗口只对账号 AccessKey 开放。控制面 `open.volcengineapi.com`（service `ark`、version `2024-01-01`、region `cn-beijing`），Action 按套餐取 `GetCodingPlanUsage`（Coding）或 `GetAFPUsage`（Agent），用 AccessKey ID / Secret 按火山 OpenAPI 规范签名。推理 Key 拿不到窗口；没有 AccessKey 时给占位说明而不是 0。AccessKey 经 `access-key` 路由成对保存或删除，只发往控制面，不进任何 web 响应。
+
+### 宿主路由（`/volcengine-ark/api`）
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `GET` | `/status` | 凭据（脱敏）、套餐、模型目录与 AccessKey 是否已配置 |
+| `GET` | `/quota` | 读套餐 5 小时 / 周 / 月窗口 |
+| `PUT` / `POST` | `/credentials` | 保存套餐推理 Key |
+| `DELETE` | `/credentials` | 删除推理 Key 并清零本机统计 |
+| `PUT` / `POST` | `/access-key` | 成对保存账号 AccessKey ID 与 Secret（仅用于签名查额度） |
+| `DELETE` | `/access-key` | 清除 AccessKey 对 |
+| `GET` / `POST` / `PATCH` | `/settings` | 启停、套餐切换、模型勾选、默认思考档位、上下文窗口覆盖 |
+| `POST` | `/connection`（别名 `/connection/test`） | 用 `ark-code-latest` 做一次最小连通性探测 |
+| `POST` | `/cache/reset` | 清零本机缓存统计 |
+
+所有写操作校验 `Origin` 与 `Host` 同源。
+
+- **验证边界**：真实上游调用未在本工作区验证（这里没有真实套餐 Key，也没有账号 AccessKey）。离线侧截至本次文档更新只有客户端注册、总览与三语文案的通用测试触及本线路，`test/` 下没有导入 `src/host/volcengine-ark/` 的专属 mock 测试；OpenAPI 签名实现按火山文档写成纯函数但没有对真实账号验证过，套餐额度与模型窗口都以实机为准。
+
+---
+
+## 21. 千帆 Token Plan（百度）：`qianfan-token-plan`
+
+- **鉴权与凭据**：套餐专属 API Key（`Bearer`）。个人版与团队版是两个部署：`https://qianfan.baidubce.com/v2/tokenplan/personal` 与 `https://qianfan.baidubce.com/v2/tokenplan/team`，各自接 `/chat/completions`；一把 Key 在另一部署会被拒。按量 `/v2` 不是套餐，不在此列。凭据落点 `$DSH_HOME/storages/qianfan-token-plan-credentials.json`，设置 `qianfan-token-plan-settings.json`，无账号池。
+- **协议与模型目录**：
+  - 只接 OpenAI Chat Completions。套餐也答 Anthropic Messages（`.../anthropic/tokenplan/<deployment>`），该基址只作为常量记录，本地没有接线。
+  - 套餐不提供 listing，随包 13 条静态表即目录：`qianfan-code-latest`（套餐动态路由）、DeepSeek V4.1 Flash 与 `-1017`、V4 Pro 与 `-0813`、V4 Flash 与 `-0731`、V3.2，以及 GLM 5.3 / 5.3 Flash / 5.2 / 5.1 / 5。表不与实时清单比对。
+  - 上下文窗口与输出上限不是套餐公布值，是本机保守预算（如 DeepSeek V4 系列 1M / 65536，GLM 系列 200K / 65536）；图片只声明在 `deepseek-v4.1-flash` 与 `deepseek-v4.1-flash-1017` 两条上，其余按纯文本处理。
+  - 思考五档 `none` / `low` / `medium` / `high` / `max` 直选，未选择时不发该字段，超出档位表的模型也不发。这个档位表来自契约文件记录的探针结论（个人版端点接受全部五档，`max` 比 `high` 更深）；本次文档更新没有在本地复现该探针。
+- **额度**：`quotaSupported: false`。百度只把用量给控制台会话，套餐 Key 拿不到，卡片直接说明原因，不画空进度条、不显示 0%。
+
+### 宿主路由（`/qianfan-token-plan/api`）
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `GET` | `/status` | 凭据（脱敏）、部署、模型目录与额度不可读的原因 |
+| `PUT` / `POST` | `/credentials` | 保存套餐 API Key |
+| `DELETE` | `/credentials` | 删除 Key 并清零本机统计 |
+| `GET` / `POST` / `PATCH` | `/settings` | 启停、部署切换（个人版 / 团队版）、模型勾选、默认思考档位、上下文窗口覆盖 |
+| `POST` | `/connection`（别名 `/connection/test`） | 用 `qianfan-code-latest` 做一次最小连通性探测 |
+| `POST` | `/cache/reset` | 清零本机缓存统计 |
+
+所有写操作校验 `Origin` 与 `Host` 同源。本线路没有 `catalog/refresh`（没有 listing 可拉），也没有 `quota` 路由。
+
+- **验证边界**：真实上游调用未在本工作区验证（这里没有个人版或团队版 Key）。思考档位表来自对个人版端点的直接探针记录，属离线转录；离线侧截至本次文档更新只有客户端注册、总览与三语文案的通用测试触及本线路，`test/` 下没有导入 `src/host/qianfan-token-plan/` 的专属 mock 测试。
+
+---
+
+## 22. LongCat：`longcat`
+
+- **鉴权与凭据**：单一 API Key（`Bearer`），Key 在 `https://longcat.chat/platform/api_keys` 创建。凭据落点 `$DSH_HOME/storages/longcat-credentials.json`，设置 `longcat-settings.json`，目录快照 `longcat-catalog.json`，无账号池。
+- **协议与模型目录**：
+  - 模型面 `https://api.longcat.chat/openai/v1/chat/completions`。`LONGCAT_ANTHROPIC_BASE`（`https://api.longcat.chat/anthropic`）只作记录，本地没有接线。
+  - 目录三级：实时 `GET https://api.longcat.chat/openai/v1/models`（`{ object: list, data: [{ id }] }`）→ 落盘快照 → 随包兜底。listing 只给 id，能力值来自随包表与本机预算。
+  - 随包两条：`LongCat-2.5`（1,048,576 上下文、262144 输出、图片输入）与 `LongCat-2.0`（同窗口、131072 输出、纯文本）。随包表不被实时清单过滤，冷启动先读快照。
+  - 思考是 `thinking.type` 开关（`none` / `high`）：该字段名对这个厂商没有公开文档，因此只在用户显式选择时发送，默认不发、让上游自己决定。
+- **额度**：`quotaSupported: false`。上游没有可读接口，卡片明说。本地没有输入框徽标，所以也不存在胶囊上的缓存命中显示；缓存读 / 写只作为设置卡里的本机统计（`POST /cache/reset` 清零）。
+
+### 宿主路由（`/longcat/api`）
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `GET` | `/status` | 凭据（脱敏）、目录来源与统计 |
+| `PUT` / `POST` | `/credentials` | 保存 API Key，并在后台预热一次目录 |
+| `DELETE` | `/credentials` | 删除 Key 并清零本机统计 |
+| `GET` / `POST` / `PATCH` | `/settings` | 启停、模型勾选、默认思考档位、上下文窗口覆盖 |
+| `POST` | `/catalog/refresh` | 立即拉一次实时目录，并报告 id 序列是否变化 |
+| `POST` | `/connection`（别名 `/connection/test`） | 用目录里第一个模型做一次最小连通性探测 |
+| `POST` | `/cache/reset` | 清零本机缓存统计 |
+
+所有写操作校验 `Origin` 与 `Host` 同源。
+
+- **验证边界**：真实上游调用未在本工作区验证（这里没有 LongCat Key）。离线侧截至本次文档更新只有客户端注册、总览与三语文案的通用测试触及本线路，`test/` 下没有导入 `src/host/longcat/` 的专属 mock 测试；`thinking.type` 字段名与图片支持都以实机为准。
+
+---
+
+## 23. 小米 MiMo Token Plan：`xiaomi-mimo`
+
+- **鉴权与凭据**：Token Plan API Key（`Bearer`），三个区域站点：中国站 `https://token-plan-cn.xiaomimimo.com`、新加坡站 `https://token-plan-sgp.xiaomimimo.com`、欧洲站 `https://token-plan-ams.xiaomimimo.com`，都在 `/v1` 下接 `/chat/completions`。区域是存储设置而不是从 Key 推断：一把 Key 只在它自己区域的站点有效。按量站点 `api.xiaomimimo.com` 是另一个产品，不在此列。凭据落点 `$DSH_HOME/storages/xiaomi-mimo-credentials.json`，设置 `xiaomi-mimo-settings.json`，无账号池。
+- **协议与模型目录**：
+  - 只走 Chat Completions（`/v1/chat/completions`）。`/v1/responses` 与 `/anthropic` 只出现在端点结构体里，本地没有调用点。
+  - 随包区域表两条：`mimo-v2.6-pro` 与 `mimo-v2.6-flash`，三个区域列出的两款相同；1,048,576 上下文、131072 输出、支持图片。表是实时清单的占位，不与实时清单互相过滤。
+  - 上游没有公布思考档位表，因此表里档位为空：**不发任何思考字段**，也不猜一个梯子出来。
+  - 图片按本机保守像素预算处理（最小 65536、最大 16777216、默认 2621440 像素），这是本地策略而不是小米公布的限额。
+- **额度**：`quotaSupported: false`。Token Plan 没有可读接口，卡片明说，不显示伪造的 0%。
+
+### 宿主路由（`/xiaomi-mimo/api`）
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `GET` | `/status` | 凭据（脱敏）、区域、模型目录与额度不可读的原因 |
+| `PUT` / `POST` | `/credentials` | 保存 Token Plan API Key |
+| `DELETE` | `/credentials` | 删除 Key 并清零本机统计 |
+| `GET` / `POST` / `PATCH` | `/settings` | 启停、区域切换（中国 / 新加坡 / 欧洲）、模型勾选、默认思考档位、上下文窗口覆盖 |
+| `POST` | `/connection`（别名 `/connection/test`） | 用 `mimo-v2.6-flash` 做一次最小连通性探测（最省额度的一款） |
+| `POST` | `/cache/reset` | 清零本机缓存统计 |
+
+所有写操作校验 `Origin` 与 `Host` 同源。
+
+- **验证边界**：真实上游调用未在本工作区验证（三个区域都没有真实 Key）。离线侧截至本次文档更新只有客户端注册、总览与三语文案的通用测试触及本线路，`test/` 下没有导入 `src/host/xiaomi-mimo/` 的专属 mock 测试；区域可用性与像素预算都以实机为准。
+
+---
+
+## 24. 腾讯 TokenHub（Token Plan）：`tencent-tokenhub`
+
+- **鉴权与凭据**：套餐推理 Key（设置卡提示形如 `sk-tp-` 开头，`Bearer`）。两个部署：中国站 `https://tokenhub.tencentmaas.com`、全球站 `https://tokenhub-intl.tencentmaas.com`；模型面 `/plan/v3/chat/completions`，Anthropic 面 `/plan/anthropic`（只作常量记录，本地没有接线）。按量 `/v1` 没有套餐窗口，不在此列。凭据落点 `$DSH_HOME/storages/tencent-tokenhub-credentials.json`（可另存账号 SecretId / SecretKey），设置 `tencent-tokenhub-settings.json`，无账号池。
+- **协议与模型目录**：
+  - 只接 OpenAI Chat Completions。套餐不提供 listing（`/plan/v3/models` 未在上游文档公布），随包双站静态表 25 条即目录，按部署筛选：`tc-code-latest`、`hy3`、`glm-5.4`、`kimi-k2.6` 只在中国站列出，`auto`、混元 4 与 4 Flash、GLM 5.3 系、Kimi K3 系、DeepSeek V4 系、MiniMax M3 系、MiMo V2.6 两站都有。
+  - 窗口与输出是本机保守预算（如 GLM / DeepSeek 1M / 131072，混元 4 系列 256K / 16384）；上游没有声明哪个套餐模型接受图片，因此一律按纯文本处理，宁可标未验证也不猜能力。
+  - 思考是开关而不是梯子：`none`（关闭）与 `high`（开启，强度交上游）；不发时用上游默认。
+- **额度**：只有企业版有控制面接口。云 API 用 `DescribeTokenPlanList` / `DescribeTokenPlan` 回答套餐用量，`TC3-HMAC-SHA256` 签名，service `tokenhub`、version `2026-03-22`、region 中国站 `ap-guangzhou` / 全球站 `ap-singapore`，用账号 SecretId / SecretKey 签，绝不用套餐自己的 `sk-tp-` Key。个人版没有任何接口，卡片说明原因而不是画一个 0%。SecretId / SecretKey 经 `secret-key` 路由成对保存或清除，只发往控制面，不进任何 web 响应。
+
+### 宿主路由（`/tencent-tokenhub/api`）
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `GET` | `/status` | 凭据（脱敏）、部署、模型目录与 SecretId 是否已配置 |
+| `GET` | `/quota` | 读企业版套餐窗口（个人版返回不可读原因） |
+| `PUT` / `POST` | `/credentials` | 保存套餐推理 Key（可同时成对带上 SecretId / SecretKey） |
+| `DELETE` | `/credentials` | 删除 Key 并清零本机统计 |
+| `PUT` / `POST` | `/secret-key` | 在已保存的推理 Key 上单独补 SecretId / SecretKey |
+| `DELETE` | `/secret-key` | 清除 SecretId / SecretKey |
+| `GET` / `POST` / `PATCH` | `/settings` | 启停、部署切换、模型勾选、默认思考档位、上下文窗口覆盖 |
+| `POST` | `/connection`（别名 `/connection/test`） | 用 `tokenhub-code-latest` 做一次最小连通性探测 |
+| `POST` | `/cache/reset` | 清零本机缓存统计 |
+
+所有写操作校验 `Origin` 与 `Host` 同源。SecretId 与 SecretKey 必须成对提供，或都不提供。
+
+- **验证边界**：真实上游调用未在本工作区验证（两个部署都没有真实套餐 Key，也没有企业版 SecretId / SecretKey）。离线侧截至本次文档更新只有客户端注册、总览与三语文案的通用测试触及本线路，`test/` 下没有导入 `src/host/tencent-tokenhub/` 的专属 mock 测试；TC3 签名按腾讯云文档写成纯函数但没有对真实账号验证过，企业版窗口数字以实机为准。
+
+---
+
+## 25. 阿里云百炼（Token Plan）：`alibaba-token-plan`
+
+- **鉴权与凭据**：套餐推理 Key（设置卡提示形如 `sk-sp-` 开头，`Bearer`）。一条线路三个部署，表驱动，不写三条分支：百炼中国站 `https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1`、阿里云国际站 `https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1`、Qwen Cloud `https://token-plan.maas.qwencloudapi.com/compatible-mode/v1`，各自接 `/chat/completions`；Anthropic 面 `.../apps/anthropic/v1/messages` 只作常量记录，本地没有接线。三种部署的 Key 互不通用。凭据落点 `$DSH_HOME/storages/alibaba-token-plan-credentials.json`（可另存账号 AccessKey 对），设置 `alibaba-token-plan-settings.json`，无账号池。
+- **协议与模型目录**：
+  - 只接 OpenAI Chat Completions。套餐不提供可用 listing：`/compatible-mode/v1` 是套餐自己的推理面，连 listing 也要套餐 Key；控制台按产品页而不是 API 列模型。随包 15 条静态表即目录：`auto` 动态路由、Qwen4 Max 与 Max Preview、Qwen3.8 Max / Flash、Qwen3.7 Max / Plus、Qwen3.6 Flash、DeepSeek V4.1 Flash（含 1017 快照）、V4 Pro（含 0813 快照）、V4 Flash 0731、GLM 5.3 / 5.2，三部署共用。
+  - 窗口与输出是本机保守预算（如 GLM / DeepSeek 1M / 131072、Qwen3.8 Max 256K / 65536），每个模型都可在设置卡覆盖；图片只为有官方视觉说明的 Qwen 家族与 DeepSeek V4.1 Flash 等条目声明。
+  - 思考是开关而不是梯子：`enable_thinking` 的 `none`（关闭）与 `high`（开启，强度交上游）。
+- **额度**：百炼与阿里云国际站两个部署可读。用账号 AccessKey 对按 `ACS3-HMAC-SHA256` 调 `GenerateCLIAccessToken`（version `2026-02-10`、路径 `/modelstudio/cli/generateAccessToken`）换 console token，再用它请求控制台网关 `zeldaHttp.apikeyMgr./tokenplan/personal/api/v2/usage`（product `sfm_bailian`）读 5 小时 / 周 / 月窗口。Qwen Cloud 在该来源里没有控制面路由，`quotaReadable: false`，卡片直接说明。推理 Key 本身被控制台拒绝，所以没有 AccessKey 时只给占位说明，不给 0。
+
+### 宿主路由（`/alibaba-token-plan/api`）
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `GET` | `/status` | 凭据（脱敏）、部署、模型目录、AccessKey 与额度可读性 |
+| `GET` | `/quota` | 读当前部署的套餐窗口 |
+| `PUT` / `POST` | `/credentials` | 保存套餐推理 Key |
+| `DELETE` | `/credentials` | 删除 Key 并清零本机统计 |
+| `PUT` / `POST` | `/access-key` | 成对保存账号 AccessKey ID 与 Secret（仅用于签名查额度） |
+| `DELETE` | `/access-key` | 清除 AccessKey 对 |
+| `GET` / `POST` / `PATCH` | `/settings` | 启停、部署切换（百炼 / 阿里云 / Qwen Cloud）、模型勾选、默认思考档位、上下文窗口覆盖 |
+| `POST` | `/connection`（别名 `/connection/test`） | 用 `qwen3.8-flash` 做一次最小连通性探测 |
+| `POST` | `/cache/reset` | 清零本机缓存统计 |
+
+所有写操作校验 `Origin` 与 `Host` 同源。
+
+- **验证边界**：真实上游调用未在本工作区验证（三个部署都没有真实套餐 Key 与 AccessKey）。离线侧截至本次文档更新只有客户端注册、总览与三语文案的通用测试触及本线路，`test/` 下没有导入 `src/host/alibaba-token-plan/` 的专属 mock 测试；ACS3 签名没有公开向量可比对，「与厂商完全一致」这一点明确未验证。
+
+---
+
+## 26. OpenCode Zen：`opencode-zen`
+
+- **鉴权与凭据**：全仓库唯一「未配置也能用」的线路：免费模型不要 Key，付费模型才用 Key。没有 Key 时**不发** `Authorization` 头（空 bearer 与匿名是两个不同请求），有 Key 时发 `Bearer`。凭据落点 `$DSH_HOME/storages/opencode-zen-credentials.json`，设置 `opencode-zen-settings.json`，目录快照 `opencode-zen-catalog.json`；单 Key、无账号池。
+- **协议与模型目录**：
+  - 三种形状 `chat-completions` / `responses` / `messages`，按目录条目声明的形状选择，不按模型名猜。基础地址只有 `https://opencode.ai/zen/v1`（Chat 与 Responses）与 `https://opencode.ai/zen`（Messages）；目录里自带的 base URL 一律不采信，只有这两个文档来源会收到用户的 Key。
+  - 非 Chat 形状被上游明确拒绝时，在产生流输出前静默回退 Chat 一次，并把这次回退记住，避免每轮都撞一次。上下文溢出与普通 400 不算形状不支持，一律上抛。
+  - 目录是实时公开的 `GET https://opencode.ai/zen/v1/models`（不需要凭据）+ 落盘快照；只保留本线路能承载的协议形状，条目没有声明的思考档位不会发送（本线路只认 `minimal` / `low` / `medium` / `high`）。免费条目在卡片上直接标出来，而不是先要一把 Key。
+  - 会话亲和用稳定的 `x-opencode-session`（`ses_dsh_` + 会话哈希）：同一 DSH 会话保持不变，辅助请求用独立标识。
+- **额度**：没有套餐窗口，状态 DTO 里也没有额度字段，所以任何地方都不显示剩余额度。本地也没有输入框徽标；缓存读 / 写与本机统计留在设置卡（`POST /cache/reset` 清零）。
+
+### 宿主路由（`/opencode-zen/api`）
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `GET` | `/status` | 目录、协议形状分布、凭据是否为免费模式、本机统计 |
+| `POST` / `PATCH` | `/settings` | 启停、模型勾选、默认思考档位、上下文窗口覆盖 |
+| `PUT` / `POST` | `/credentials` | 保存付费模型用的 API Key |
+| `DELETE` | `/credentials` | 删除 Key（免费模型仍可用） |
+| `POST` | `/connection`（别名 `/connection/test`） | 对指定模型（默认 `big-pickle`）做一次最小探测，可无 Key |
+| `POST` | `/models/refresh` | 立即重拉公开目录 |
+| `POST` | `/cache/reset` | 清零本机缓存统计 |
+
+所有写操作校验 `Origin` 与 `Host` 同源。
+
+- **验证边界**：真实上游调用未在本工作区验证（免费模型也没有实机跑过）。离线侧截至本次文档更新只有客户端注册、总览与三语文案的通用测试触及本线路，`test/` 下没有导入 `src/host/opencode-zen/` 的专属 mock 测试；免费与付费的计费边界、目录里声明的形状是否都被上游兑现，都要实机确认。
+
+---
+
+## 27. ChatGPT API：`chatgpt-api`
+
+- **鉴权与凭据**：账号池内每个账号独立保存 OpenAI API Key 与 Base URL（默认 `https://api.openai.com`，可换成任意 http/https 端点）。只发 `Bearer`，不带 ChatGPT 订阅的账号头、beta 头或 turn-state。落点：号池 `chatgpt-api-pool.json`、设置 `chatgpt-api-settings.json`、会话亲和 `chatgpt-api-affinity.json`（只存会话哈希与账号 id）、目录快照 `chatgpt-api-catalog.json`。`401` / `403` 把账号标为失效，`429` / `5xx` / `408` 冷却后换号（`429` 遵守 `Retry-After`，上限 15 分钟），`400` 不跨账号重试。
+- **协议与模型目录**：
+  - 只走 `/v1/responses`，没有 Chat Completions 回退：这条线路就是原生 Responses API，不是订阅端点。
+  - 请求体带 `include: [reasoning.encrypted_content]`、推理强度与摘要、`text.verbosity`、`max_output_tokens`；图片以 data URL 内联，单次请求图片预算 32 MiB。
+  - 目录：当前账号 `GET /v1/models` + 按 Key 与端点指纹隔离的快照 + 随包兜底（复用 Codex 目录，GPT-6 / GPT-5.6 家族按公开 API 的 1,050,000 窗口算，其余按各自窗口）；未知 id 用 128K 上下文 / 16384 输出保守值，可在设置卡覆盖。
+  - 缓存与优先级：GPT-5.6+ 用 `prompt_cache_options.ttl`（`30m` / `12h`），文档列出可用的旧模型才发 `prompt_cache_retention: 24h`，更旧的模型才发 `prompt_cache_key`；快速模式发 `service_tier: priority`。同一 DSH 会话优先复用上次账号，只有该账号冷却或失效才换号。
+  - 服务端压缩默认开：请求带 `context_management: [{ type: compaction, compact_threshold: 窗口的 90% }]`，响应里的加密 compaction 项随输出项保存并在下一轮历史最前回放，只回放本线路 provider 标记的项。端点以 400 明确拒绝该字段时，同一次调用内去掉字段重试，并把拒绝记到进程结束。
+- **额度**：本线路不显示额度或余额（也不显示输入框徽标，本地没有该 UI）；设置卡只有缓存读 / 写与命中率这类本机统计，没有明细的请求显示为未计量，不伪造 0%。
+
+### 宿主路由（`/chatgpt-api/api`）
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `GET` | `/status` | 账号（脱敏）、主账号端点、模型目录与统计 |
+| `POST` | `/settings` | 启停、模型勾选、默认思考档位与摘要、verbosity、快速模式、服务端压缩、缓存 TTL、端点（写回主账号） |
+| `POST` | `/accounts` | 号池操作：`save`（新增或替换，先向 `/v1/models` 验证）/ `strategy` / `set-primary` / `delete` / `clear-cooldown` / `clear-auth` |
+| `POST` | `/test` | 对指定账号或当前账号做一次连通性探测 |
+| `POST` | `/catalog/refresh` | 立即重拉 `/v1/models` |
+
+所有写操作校验 `Origin` 与 `Host` 同源。本线路没有 `quota`、`cache/reset` 与 `connection/test` 路由。
+
+- **验证边界**：真实上游调用未在本工作区验证（这里没有真实 OpenAI API Key）。离线侧截至本次文档更新只有客户端注册、总览与三语文案的通用测试触及本线路，`test/` 下没有导入 `src/host/chatgpt-api/` 的专属 mock 测试；真实服务端压缩、优先服务层额度与各模型实际上限都要实机确认。
+
+---
+
+## 28. Grok：`grok`
+
+- **鉴权与凭据（两条上游、一个入口）**：
+  - 订阅侧：官方 Grok Build 设备码 OAuth（`https://auth.x.ai`，client id `b1a00492-073a-47ea-816f-4c329264a828`，referrer `grok-build`），推理打订阅代理 `https://cli-chat-proxy.grok.com/v1`，并额外带 `x-xai-token-auth: xai-grok-cli`、`x-grok-client-version: 1.0.45`、`x-grok-client-identifier`、`x-grok-agent-id`。
+  - API Key 侧：xAI 公开 API `https://api.x.ai/v1`，只发 `Bearer`，不带任何订阅头。两条上游计费独立。
+  - 只读导入本机 `~/.grok/auth.json`（`GROK_AUTH_PATH` 可覆盖路径），绝不写回官方文件；刷新后的令牌只进本插件存储。
+  - 落点：单账号 `$DSH_HOME/storages/grok-credentials.json`（Windows DPAPI / macOS Keychain / Linux Secret Service）、号池 `grok-pool.json`、设置 `grok-settings.json`、目录快照 `grok-catalog.json`。号池按订阅身份或 API Key 摘要去重，支持主备 / 轮流 / 固定三种策略、设主账号、单账号删除与冷却清理。
+- **协议与模型目录**：每个模型条目声明 `apiBackend`：`responses` 走 `/responses`，`chat-completions` 走 `/chat/completions`。随包 `grok-4.6` 与 `grok-4.5`（500K 上下文、64K 输出、图片、思考三档 `low` / `medium` / `high`）默认走 Responses。实时 `GET /v1/models` → 落盘快照 → 随包兜底三级，冷启动先读快照。
+- **会话亲和与缓存**：`x-grok-conv-id` 与 `x-grok-session-id` 固定同一会话的服务端亲和；xAI 自动做前缀缓存但未公布 TTL，本地 5 分钟只用于预热启发，不发 keepalive，命中量只读 `cached_tokens`。
+- **额度**：尽力读订阅代理的 `/v1/billing?format=credits`，只有 `creditUsagePercent` 存在才显示；失败时回落 grok.com 的 gRPC-web 计费接口（`GrokBuildBilling/GetGrokCreditsConfig`，可用设置页粘贴的 grok.com Cookie 头，Cookie 只进宿主加密存储、不参与推理）；团队账号返回 `No personal team` 时明确显示团队额度不可用，不伪造个人数值。该计费契约非公开，可能随上游变化。
+- **媒体工具：本地没有**。契约文件里还留着 `grok_imagine_image` 与 `grok_imagine_video` 两个常量、端点 helper（`/images/generations`、`/images/edits`、`/videos/generations`、`/videos/{id}`）也还在，但没有任何工具注册代码引用它们：本插件不注册生图 / 生视频工具，也没有媒体预算设置。上游文档的 Imagine 一节不适用于本地。
+
+### 宿主路由（`/grok/api`）
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `GET` | `/status` | 账号（脱敏）、认证模式、模型目录、额度与团队信息 |
+| `PUT` / `POST` | `/credentials` | 用 xAI API Key 入池（`api-key` 模式） |
+| `DELETE` | `/credentials` | 清空号池与单账号凭据，重置统计与额度缓存 |
+| `POST` | `/accounts` | 号池操作：`set-primary` / `delete` / `clear-cooldown` / `strategy` |
+| `POST` | `/login/start` | 启动设备码 OAuth，返回验证码与链接 |
+| `POST` | `/login/poll` | 轮询一次设备码结果，成功后预热目录与额度 |
+| `POST` | `/login/import` | 只读导入 `~/.grok/auth.json` 并作为账号入池 |
+| `GET` / `POST` / `PATCH` | `/settings` | 启停、模型勾选、默认思考档位、上下文窗口覆盖 |
+| `POST` | `/catalog/refresh` | 立即重拉 `/v1/models` |
+| `POST` | `/connection`（别名 `/connection/test`） | 一次最小连通性探测 |
+| `POST` / `PUT` | `/cookie` | 保存 grok.com Cookie 头（只用于额度回退） |
+| `DELETE` | `/cookie` | 清除已保存的 Cookie |
+| `GET` | `/quota` | 读订阅额度 |
+| `POST` | `/cache/reset` | 清零本机缓存统计 |
+
+所有写操作校验 `Origin` 与 `Host` 同源。
+
+- **验证边界**：真实上游调用未在本工作区验证（这里既没有真实订阅账号，也没有 xAI API Key）。离线侧截至本次文档更新只有客户端注册、总览与三语文案的通用测试触及本线路，`test/` 下没有导入 `src/host/grok/` 的专属 mock 测试；设备码、刷新、订阅推理、Cookie 计费与团队额度都要实机确认。
+
+---
+
+## 29. Sub2API：`sub2api`
+
+- **鉴权与凭据**：每个账号绑定一个自托管 Sub2API 部署 URL（默认 `http://127.0.0.1:8080`）与一把 API Key。URL 规范化会丢掉尾部 `/v1`（网关的 `/v1` 由本线路自己拼），拒绝带用户名 / 密码、查询串或 fragment 的地址，允许纯 http（局域网自建是正当场景）。落点：号池 `$DSH_HOME/storages/sub2api-pool.json`、设置 `sub2api-settings.json`、目录快照 `sub2api-catalog.json`；主备 / 轮流 / 固定三种策略复用共享号池内核。
+- **协议与模型目录**：
+  - 账号可显式指定 `responses` / `chat` / `messages` / `gemini`，也可用 `auto` 在保存时按 `/v1/models` 的形状判定：`models[]` → Gemini，`data[]` 带 `display_name` → Anthropic Messages，其余 → Responses。显式设置永远优先于判定结果，认不出的形状回落到所有部署都支持的 Chat。
+  - 四个端点是 `/v1/responses`、`/v1/chat/completions`、`/v1/messages` 与 `/v1beta/models/<model>:streamGenerateContent?alt=sse`。原生入口被上游明确拒绝（协议不支持一类的 4xx）时，在产生流输出前回退 Chat 并记住结果；上下文溢出、超限与普通 400 不算协议不支持。
+  - 目录：当前 Key 的 `GET /v1/models`，OpenAI、Anthropic、Gemini 三种 listing 形状都能读；上游显式给出的上下文、输出与图片能力优先，缺失时用 128K 上下文 / 8192 输出保守值；快照按账号隔离。新增账号前会检查新 Key 是否覆盖当前目录，缺模型直接拒绝入池（号池换号不会更换用户选的模型）。
+  - 缓存与压缩：Responses 与 OpenAI 模型的 Chat 面发稳定的 `prompt_cache_key`，Messages 面发 `metadata.user_id`；本地没有可确认的 TTL 或预热契约，因此不发 keepalive、不声称命中率。Responses 面在 GPT / Codex 模型上启用 remote compaction v2（`x-codex-beta-features: remote_compaction_v2`），检查点按 Key 与部署作用域随 assistant 回放；上游拒绝检查点时删掉该轮检查点、按完整历史重试。
+- **额度**：推理网关没有套餐用量接口，状态 DTO 里也没有额度字段，卡片明确说明，不画额度条也不显示 0%。
+
+### 宿主路由（`/sub2api/api`）
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `GET` | `/status` | 账号（脱敏）、生效协议、模型目录与本机统计 |
+| `GET` | `/settings` | 与 `/status` 同一份只读视图 |
+| `POST` / `PATCH` | `/settings` | 启停、模型勾选、上下文窗口覆盖 |
+| `POST` | `/accounts` | 号池操作：`save`（先验证部署与模型覆盖）/ `strategy` / `set-primary` / `delete` / `clear-cooldown` / `clear-auth` |
+| `POST` | `/connection/test`（别名 `/test`） | 对指定账号或当前账号做一次连通性探测 |
+| `POST` | `/catalog/refresh` | 立即重拉 `/v1/models` |
+| `POST` | `/cache/reset` | 清零本机缓存统计 |
+
+所有写操作校验 `Origin` 与 `Host` 同源。
+
+- **验证边界**：真实上游调用未在本工作区验证（这里没有可连的 Sub2API 部署）。离线侧截至本次文档更新只有客户端注册、总览与三语文案的通用测试触及本线路，`test/` 下没有导入 `src/host/sub2api/` 的专属 mock 测试；某个部署的转换层是否完整支持原生入口，以那个部署的实际行为为准。
 

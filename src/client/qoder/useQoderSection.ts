@@ -217,6 +217,7 @@ export interface QoderSectionView {
     setDefaultReasoningEffort(effort: QoderReasoningEffort | null): Promise<void>
     refreshQuota(): Promise<void>
     refreshCatalog(): Promise<void>
+    setCheckinEnabled(enabled: boolean): Promise<void>
     testConnection(): Promise<void>
   }
 }
@@ -575,6 +576,18 @@ export function useQoderSection({ onModelChange }: QoderSectionProps = {}): Qode
     }
   }
 
+  const setCheckinEnabled = async (enabled: boolean): Promise<void> => {
+    try {
+      setBusy('checkin')
+      setError(null)
+      setStatus(await post<QoderStatusDto>('/settings', { checkinEnabled: enabled }))
+    } catch (cause) {
+      setError(messageOf(cause))
+    } finally {
+      setBusy(null)
+    }
+  }
+
   const testConnection = async (): Promise<void> => {
     try {
       setBusy('connection')
@@ -641,6 +654,7 @@ export function useQoderSection({ onModelChange }: QoderSectionProps = {}): Qode
       setDefaultReasoningEffort,
       refreshQuota,
       refreshCatalog,
+      setCheckinEnabled,
       testConnection,
     },
   }

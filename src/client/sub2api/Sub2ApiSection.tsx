@@ -1,0 +1,197 @@
+import React, { useMemo } from 'react'
+import {
+  type Sub2ApiAccountSummaryDto,
+  type Sub2ApiConnectionDto,
+  type Sub2ApiProtocol,
+  type Sub2ApiResolvedProtocol,
+} from '../../shared/sub2api-contracts.ts'
+import { AccountPoolSection } from '../common/AccountPoolSection.tsx'
+import { ContextWindowEditor } from '../common/ContextWindowEditor.tsx'
+import { ModelChecklist } from '../common/ModelChecklist.tsx'
+import { formatCapacity, formatDate, formatTokenCount } from '../common/format.ts'
+import { LineProxySection } from '../common/LineProxySection.tsx'
+import { useLineDict } from '../common/line-locale.ts'
+import { modelVendorGroup } from '../common/model-vendors.ts'
+import { NS_SUB2API, zh, type Sub2ApiLocaleKey } from './locales.ts'
+import { sub2ApiCacheHitRatio, useSub2ApiSection, type Sub2ApiSectionProps } from './useSub2ApiSection.ts'
+
+export type { Sub2ApiSectionProps }
+
+type Dict = Record<Sub2ApiLocaleKey, string>
+
+const PROTOCOL_KEYS: Record<Sub2ApiProtocol, Sub2ApiLocaleKey> = {
+  auto: 'protocolAuto',
+  responses: 'protocolResponses',
+  chat: 'protocolChat',
+  messages: 'protocolMessages',
+  gemini: 'protocolGemini',
+}
+const SEPARATOR = ' · '
+const DASH = '—'
+
+/** 账号实际生效的协议；选“自动”时宿主已经把探测结果解析成这四个之一。 */
+function protocolLabel(protocol: Sub2ApiResolvedProtocol, t: Dict): string {
+  return t[PROTOCOL_KEYS[protocol]]
+}
+
+function countText(value: number): string {
+  return new Intl.NumberFormat().format(value)
+}
+
+function connectionText(result: Sub2ApiConnectionDto, t: Dict): string {
+  return result.connected
+    ? t.connectionOk + SEPARATOR + t.latency.replace('{ms}', String(result.latencyMs)) + SEPARATOR + t.modelCount.replace('{count}', String(result.modelCount))
+    : t.connectionFailed + ': ' + (result.error ?? DASH)
+}
+
+export function Sub2ApiSection(props: Sub2ApiSectionProps = {}): React.JSX.Element {
+  const t = useLineDict(NS_SUB2API, zh)
+  const view = useSub2ApiSection(props)
+  const { status, busy } = view
+  const models = useMemo(() => status?.models ?? [], [status])
+  const groups = useMemo(() => new Map(models.map(model => [model.id, modelVendorGroup(model.vendor ?? model.id, t.otherGroup)])), [models, t.otherGroup])
+  if (view.loading && status === null) return <div className="dsha-empty">{t.loading}</div>
+  const enabledModels = models.filter(model => model.enabled)
+  const cacheRatio = status === null ? null : sub2ApiCacheHitRatio(status.cacheStats)
+  const catalog = status?.catalog
+  const catalogState = catalog === undefined || catalog.fetchedAt === null
+    ? t.catalogIdle
+    : catalog.state === 'ready' ? t.catalogLive : t.catalogSnapshot
+  const editor = view.editor
+  return <div className="dsha-page dshs2-page" data-provider="sub2api">
+    <p className="dsha-muted">{t.pageDesc}</p>
+
+    <AccountPoolSection<Sub2ApiAccountSummaryDto>
+      accounts={status?.accounts ?? []}
+      activeAccountId={status?.activeAccountId}
+      rotationStrategy={status?.rotationStrategy ?? 'sequential'}
+      labels={t}
+      busy={busy}
+      onLogin={view.openAdd}
+      onSetPrimary={view.setPrimary}
+      onDelete={view.removeAccount}
+      onClearCooldown={view.clearCooldown}
+      onRelogin={view.clearAuth}
+      onSetStrategy={view.setStrategy}
+      showQuota={false}
+      showStrategy
+      renderAccountActions={account => <>
+        <button className="dsha-btn" disabled={busy !== null} onClick={() => view.openEdit(account.id)}>{t.editAccount}</button>
+        <button className="dsha-btn" disabled={busy !== null} onClick={() => void view.testConnection(account.id)}>{busy === 'test:' + account.id ? t.testingConnection : t.testConnection}</button>
+      </>}
+      renderDetails={account => <span>
+        {account.baseUrl}{SEPARATOR}{protocolLabel(account.protocol, t)}
+        {view.connection !== null && view.connection.accountId === account.id
+          && <span className={view.connection.result.connected ? 'dsha-muted' : 'dsha-notice'}>{SEPARATOR}{connectionText(view.connection.result, t)}</span>}
+      </span>}
+    >
+      {editor !== null && <div className="dshs2-editor">
+        <div className="dshs2-field">
+          <label htmlFor="dshs2-base-url">{t.baseUrl}</label>
+          <input id="dshs2-base-url" className="dsha-select" value={editor.baseUrl} placeholder={t.baseUrlPlaceholder} disabled={busy !== null} spellCheck={false} onChange={event => view.setEditor({ ...editor, baseUrl: event.currentTarget.value })} />
+          <p className="dsha-muted">{t.baseUrlHint}</p>
+        </div>
+        <div className="dshs2-field">
+          <label htmlFor="dshs2-api-key">{t.apiKey}</label>
+          <input id="dshs2-api-key" className="dsha-select" type="password" autoComplete="off" value={editor.apiKey} placeholder={t.apiKeyPlaceholder} disabled={busy !== null} onChange={event => view.setEditor({ ...editor, apiKey: event.currentTarget.value })} />
+          {editor.accountId !== undefined && <p className="dsha-muted">{t.apiKeyEditHint}</p>}
+        </div>
+        <div className="dshs2-field">
+          <label htmlFor="dshs2-protocol">{t.protocol}</label>
+          <select id="dshs2-protocol" className="dsha-select" value={editor.protocol} disabled={busy !== null} onChange={event => view.setEditor({ ...editor, protocol: event.currentTarget.value as Sub2ApiProtocol })}>
+            <option value="auto">{t.protocolAuto}</option>
+            <option value="responses">{t.protocolResponses}</option>
+            <option value="chat">{t.protocolChat}</option>
+            <option value="messages">{t.protocolMessages}</option>
+            <option value="gemini">{t.protocolGemini}</option>
+          </select>
+          <p className="dsha-muted">{t.protocolHint}</p>
+        </div>
+        <div className="dshs2-field">
+          <label htmlFor="dshs2-alias">{t.alias}</label>
+          <input id="dshs2-alias" className="dsha-select" value={editor.alias} placeholder={t.aliasPlaceholder} disabled={busy !== null} onChange={event => view.setEditor({ ...editor, alias: event.currentTarget.value })} />
+        </div>
+        <div className="dsha-actions dshs2-editor-actions">
+          <button className="dsha-btn" disabled={busy !== null} onClick={view.cancelEditor}>{t.cancel}</button>
+          <button className="dsha-btn dsha-btn-primary" disabled={busy !== null || editor.baseUrl.trim() === ''} onClick={() => void view.saveAccount()}>{busy === 'account' ? t.savingAccount : t.saveAccount}</button>
+        </div>
+      </div>}
+    </AccountPoolSection>
+
+    <p className="dsha-muted">{status?.serving === false && status.conflict ? t.routeConflict.replace('{detail}', status.conflict) : t.routeOwned}</p>
+
+    <section className="dsha-group dshs2-catalog">
+      <div className="dsha-grouphead"><h3>{t.catalogSection}</h3><div className="dsha-actions">
+        <button className="dsha-btn" disabled={busy !== null || !status?.authenticated} onClick={() => void view.refreshCatalog()}>{busy === 'catalog' ? t.catalogRefreshing : t.catalogRefresh}</button>
+      </div></div>
+      <p className="dsha-muted">{t.catalogDesc}</p>
+      <div className="dsha-row"><span className="dsha-label">{t.catalogSection}</span><span className="dsha-value">{catalogState}{SEPARATOR}{t.catalogCount.replace('{count}', String(catalog?.count ?? 0))}</span></div>
+      <div className="dsha-row"><span className="dsha-label">{t.catalogFetchedAt}</span><span className="dsha-value">{formatDate(catalog?.fetchedAt ?? null)}</span></div>
+      {catalog?.error != null && <p className="dsha-notice">{t.catalogFailed}{SEPARATOR}{catalog.error}</p>}
+      <details className="dshs2-details"><summary>{t.moreNotes}</summary><p>{t.docsLink}: <a href="https://github.com/Wei-Shaw/sub2api" target="_blank" rel="noreferrer">github.com/Wei-Shaw/sub2api</a></p></details>
+    </section>
+
+    <section className="dsha-group dshs2-models">
+      <div className="dsha-grouphead"><h3>{t.modelsSection}</h3></div>
+      <p className="dsha-muted">{t.modelsHint}</p>
+      {models.length === 0
+        ? <div className="dsha-empty">{t.catalogIdle}</div>
+        : <ModelChecklist
+          items={models.map(model => ({ id: model.id, name: model.name, hint: model.hint, enabled: model.enabled, group: groups.get(model.id) }))}
+          busy={busy !== null}
+          onToggle={view.toggleModel}
+          onToggleAll={view.setAllModels}
+          onToggleGroup={view.toggleGroup}
+          groupByVendor
+          labels={{ selectAll: t.selectAll, clearAll: t.clearAll, list: t.modelsSection }}
+        />}
+    </section>
+
+    <section className="dsha-group dshs2-context">
+      <div className="dsha-grouphead"><h3>{t.contextSection}</h3></div>
+      <p className="dsha-muted">{t.contextHint}</p>
+      <ContextWindowEditor
+        rows={enabledModels.map(model => ({
+          id: model.id,
+          name: model.name,
+          draft: view.contextDrafts[model.id] ?? formatCapacity(model.defaultContextWindow),
+          meta: model.contextWindow > model.defaultContextWindow ? formatCapacity(model.contextWindow) : undefined,
+          inputLabel: model.name + ' ' + t.contextSection,
+          hasOverride: status?.contextWindowOverrides[model.id] !== undefined,
+          saving: view.savingModel === model.id,
+        }))}
+        labels={{ tokens: t.tokens, save: t.save, saving: t.saving, reset: t.reset, resetAll: t.resetAll, empty: t.contextEmpty }}
+        busy={busy !== null}
+        overrideCount={Object.keys(status?.contextWindowOverrides ?? {}).length}
+        metaClassName="dshs2-model-meta"
+        onDraftChange={view.setContextDraft}
+        onCommit={id => void view.saveContext(id)}
+        onReset={id => void view.resetContext(id)}
+        onResetAll={() => void view.resetAllContexts()}
+      />
+      {view.invalidCapacity && <div className="dsha-error">{t.invalidCapacity}</div>}
+    </section>
+
+    <section className="dsha-group dshs2-cache">
+      <div className="dsha-grouphead"><h3>{t.cacheSection}</h3><div className="dsha-actions">
+        <button className="dsha-btn" disabled={busy !== null} onClick={() => void view.resetCache()}>{busy === 'cache' ? t.saving : t.cacheReset}</button>
+      </div></div>
+      <p className="dsha-muted">{t.cacheDesc}</p>
+      <div className="dsha-row"><span className="dsha-label">{t.cacheHitRatio}</span><span className="dsha-value">{cacheRatio === null ? t.cacheNoData : Math.round(cacheRatio * 100) + '%'}</span></div>
+      <div className="dsha-row"><span className="dsha-label">{t.cacheReads}</span><span className="dsha-value">{formatTokenCount(status?.cacheStats.cacheReadTokens ?? 0)}</span></div>
+      <div className="dsha-row"><span className="dsha-label">{t.cacheWrites}</span><span className="dsha-value">{formatTokenCount(status?.cacheStats.cacheWriteTokens ?? 0)}</span></div>
+      <div className="dsha-row"><span className="dsha-label">{t.cacheRequests}</span><span className="dsha-value">{countText(status?.cacheStats.requests ?? 0)}</span></div>
+      <div className="dsha-row"><span className="dsha-label">{t.cacheTtl}</span><span className="dsha-value">{t.cacheTtlManaged}</span></div>
+      <details className="dshs2-details"><summary>{t.moreNotes}</summary><p>{t.cacheNote}</p></details>
+    </section>
+
+    <section className="dsha-group dshs2-quota">
+      <div className="dsha-grouphead"><h3>{t.quotaSection}</h3></div>
+      <div className="dsha-empty">{t.quotaUnavailable}</div>
+      <details className="dshs2-details"><summary>{t.moreNotes}</summary><p>{t.quotaUnavailableHint}</p></details>
+    </section>
+
+    <LineProxySection line="sub2api" />
+    {view.error !== null && <p className="dsha-error" role="alert">{view.error}</p>}
+  </div>
+}

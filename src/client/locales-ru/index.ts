@@ -13,6 +13,7 @@
  */
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
+import { NS_MODEL_CHECKLIST } from '../common/model-checklist-labels.ts'
 import { NS_CLAUDE } from '../claude/locales.ts'
 import { NS_CLINE_PASS } from '../cline-pass/locales.ts'
 import { NS_COMMAND_CODE } from '../command-code/locales.ts'
@@ -28,7 +29,19 @@ import { NS_QIANWEN } from '../qianwen-token-plan/locales.ts'
 import { NS_RELAYONE } from '../relayone/locales.ts'
 import { NS_CLAUDE_API } from '../claude-api/locales.ts'
 import { NS_OPENCODE_GO } from '../opencode-go/locales.ts'
+import { NS_LONGCAT } from '../longcat/locales.ts'
+import { NS_QIANFAN } from '../qianfan-token-plan/locales.ts'
+import { NS_XIAOMI_MIMO } from '../xiaomi-mimo/locales.ts'
+import { NS_TOKENHUB } from '../tencent-tokenhub/locales.ts'
+import { NS_ATP } from '../alibaba-token-plan/locales.ts'
+import { NS_ARK } from '../volcengine-ark/locales.ts'
+import { NS_OPENCODE_ZEN } from '../opencode-zen/locales.ts'
+import { NS_COPILOT } from '../copilot/locales.ts'
+import { NS_SUB2API } from '../sub2api/locales.ts'
+import { NS_CHATGPT_API } from '../chatgpt-api/locales.ts'
+import { NS_GROK } from '../grok/locales.ts'
 import { NS } from '../locales.ts'
+import { dictionary as modelChecklist } from './model-checklist.ts'
 import { dictionary as claude } from './claude.ts'
 import { dictionary as clinePass } from './cline-pass.ts'
 import { dictionary as commandCode } from './command-code.ts'
@@ -45,6 +58,17 @@ import { dictionary as qianwen } from './qianwen-token-plan.ts'
 import { dictionary as relayOne } from './relayone.ts'
 import { dictionary as claudeApi } from './claude-api.ts'
 import { dictionary as openCodeGo } from './opencode-go.ts'
+import { dictionary as longcat } from './longcat.ts'
+import { dictionary as qianfan } from './qianfan-token-plan.ts'
+import { dictionary as xiaomiMimo } from './xiaomi-mimo.ts'
+import { dictionary as tokenHub } from './tencent-tokenhub.ts'
+import { dictionary as atp } from './alibaba-token-plan.ts'
+import { dictionary as ark } from './volcengine-ark.ts'
+import { dictionary as zen } from './opencode-zen.ts'
+import { dictionary as copilot } from './copilot.ts'
+import { dictionary as sub2Api } from './sub2api.ts'
+import { dictionary as chatGptApi } from './chatgpt-api.ts'
+import { dictionary as grok } from './grok.ts'
 
 /** Language id of this pack: the value stored as `locale.preference`. */
 export const RU_LOCALE = 'ru'
@@ -81,6 +105,9 @@ export function installRussianLocale(ctx: ClientContext): void {
   // line is easy to spot next to its neighbours.
   const dictionaries: Array<readonly [string, Record<string, string>]> = [
     [NS, hub],
+    // The shared model checklist is not a line: its split-view wording belongs to
+    // every provider tab at once, so it registers with the hub.
+    [NS_MODEL_CHECKLIST, modelChecklist],
     [NS_CLAUDE, claude],
     [NS_COMMAND_CODE, commandCode],
     [NS_KIMI_CODE, kimiCode],
@@ -98,6 +125,17 @@ export function installRussianLocale(ctx: ClientContext): void {
     [NS_RELAYONE, relayOne],
     [NS_CLAUDE_API, claudeApi],
     [NS_OPENCODE_GO, openCodeGo],
+    [NS_LONGCAT, longcat],
+    [NS_QIANFAN, qianfan],
+    [NS_XIAOMI_MIMO, xiaomiMimo],
+    [NS_TOKENHUB, tokenHub],
+    [NS_ATP, atp],
+    [NS_ARK, ark],
+    [NS_OPENCODE_ZEN, zen],
+    [NS_COPILOT, copilot],
+    [NS_SUB2API, sub2Api],
+    [NS_CHATGPT_API, chatGptApi],
+    [NS_GROK, grok],
   ]
 
   for (const [ns, dictionary] of dictionaries) {

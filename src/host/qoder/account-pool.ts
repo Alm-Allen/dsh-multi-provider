@@ -21,6 +21,7 @@ import {
   AccountPoolCore,
   normalizeRotationStrategy,
   type AccountPoolHooks,
+  type AccountSelectionHint,
   type PoolAccountShape,
   type PoolData,
 } from '../common/account-pool.ts'
@@ -310,8 +311,17 @@ export class QoderAccountPool extends AccountPoolCore<
   async getEffectiveCredential(
     excludeIds?: ReadonlySet<string>,
     fetchFn: typeof fetch = fetch,
+    selection?: AccountSelectionHint,
   ): Promise<{ account: QoderPoolAccount; credentials: QoderCredentials }> {
-    return this.getEffectiveAccount(excludeIds, fetchFn)
+    return this.getEffectiveAccount(excludeIds, fetchFn, false, undefined, selection)
+  }
+
+  /** 指定区域的账号 id（只做偏好，不做硬过滤；核心仍会跳过冷却/已试账号）。 */
+  async accountIdsInRegions(regions: readonly QoderRegion[]): Promise<string[]> {
+    if (regions.length === 0) return []
+    const wanted = new Set(regions)
+    const data = await this.read()
+    return data.accounts.filter((account) => wanted.has(account.region)).map((account) => account.id)
   }
 
   /**

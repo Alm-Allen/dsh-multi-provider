@@ -32,6 +32,8 @@ export interface ClaudeApiSettings {
   contextWindowOverrides: Record<string, number>
   defaultReasoningEffort: ClaudeApiReasoningEffort | null
   cacheTtl: ClaudeApiCacheTtl
+  /** 主对话之外的请求（子代理、辅助调用）用的缓存档，与主对话分开设置。 */
+  subagentCacheTtl: ClaudeApiCacheTtl
   fastMode: boolean
   serverCompaction: boolean
   /** 64 hex chars, generated once per install; '' until ensureDeviceId ran. Never sent to the client. */
@@ -46,6 +48,7 @@ export interface ClaudeApiSettingsPatch {
   contextWindowOverrides?: ContextWindowOverridePatch
   defaultReasoningEffort?: ClaudeApiReasoningEffort | null
   cacheTtl?: ClaudeApiCacheTtl
+  subagentCacheTtl?: ClaudeApiCacheTtl
   fastMode?: boolean
   serverCompaction?: boolean
 }
@@ -130,6 +133,7 @@ export function defaultClaudeApiSettings(): ClaudeApiSettings {
     contextWindowOverrides: {},
     defaultReasoningEffort: null,
     cacheTtl: '5m',
+    subagentCacheTtl: '5m',
     fastMode: false,
     serverCompaction: true,
     deviceId: '',
@@ -155,6 +159,7 @@ export function parseClaudeApiSettings(value: unknown): ClaudeApiSettings {
     contextWindowOverrides: overrides,
     defaultReasoningEffort: isClaudeApiReasoningEffort(value.defaultReasoningEffort) ? value.defaultReasoningEffort : null,
     cacheTtl: isClaudeApiCacheTtl(value.cacheTtl) ? value.cacheTtl : fallback.cacheTtl,
+    subagentCacheTtl: isClaudeApiCacheTtl(value.subagentCacheTtl) ? value.subagentCacheTtl : fallback.subagentCacheTtl,
     fastMode: value.fastMode === true,
     serverCompaction: value.serverCompaction !== false,
     deviceId: typeof value.deviceId === 'string' && DEVICE_ID_PATTERN.test(value.deviceId) ? value.deviceId : '',

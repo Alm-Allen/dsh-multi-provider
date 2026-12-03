@@ -9,12 +9,12 @@
  * - {@link generateQoderRuntimeAuthFields} —— runtime-fields.json；
  * - {@link decryptQoderAdoptPayload} —— credential.json；
  * - {@link encodeQoderBody} —— infer-user-no-org.json 的 `body_string`；
- * - {@link buildQoderCosyHeaders} —— infer-user-no-org.json 的 18 头集合与签名。
+ * - {@link buildQoderCosyHeaders} —— 最终发送头集合与签名。
  *
- * 与 pi-provider-qoder `src/cosy.ts` 的分歧（它多发 `Cosy-Machineos` /
- * `Cosy-Clientip` / `Cosy-Bodyhash` / `Cosy-Bodylength` / `Cosy-Sigpath` /
- * `X-Request-Id` 六个头）以 **fixture 为准**：那是官方 pinned WASM 的头集合，
- * pi 的超集只是「被服务端容忍」，不是协议的一部分（计划 §9 风险 3）。
+ * 官方 1.1.74 的**最终发送层**会在无真实 UMID 时移除 `Cosy-MachineToken` /
+ * `Cosy-MachineType`（不能用 machine_id 冒充 machine token），再补
+ * `Cosy-MachineOS`；这一层不在 pinned WASM 的 18/22-header 核心向量里，
+ * 所以 fixture 只能锁核心，不能锁最终网络头。
  *
  * 本文件不做任何网络 I/O，也不持有凭据：它吃的是调用方递进来的材料，吐出的是
  * 头与 body。machine id 的读取顺序（qodercli 原配 → 本线路自己的文件 → 内存生成）
@@ -27,9 +27,7 @@ import { writeFile, mkdir } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import {
-  COSY_CLIENT_TYPE,
   COSY_LOGIN_VERSION,
-  COSY_MACHINE_TYPE,
   COSY_SCENE,
   QODER_BODY_ALPHABET,
   QODER_BODY_PADDING_CHAR,
@@ -38,6 +36,7 @@ import {
   QODER_STD_ALPHABET,
 } from './types.ts'
 import { machineIdPath } from './token-store.ts'
+import { qoderActiveClientType } from './client-type.ts'
 
 // ---------------------------------------------------------------------------
 // 密钥材料
@@ -267,10 +266,31 @@ export interface QoderCosyHeadersOptions {
   modelSource?: string
   /** 测试缝：时钟（Unix 毫秒）。 */
   now?: number
+  /**
+   * 覆盖 `Cosy-ClientType`（只给「按协议族探测目录」用）。
+   *
+   * 上游按 (clienttype, cosy-version) 这一对决定下发哪套模型清单，探测时必须能指定用哪一族；
+   * 缺省用本进程当前选定的那一族（`client-type.ts`）。
+   */
+  clientType?: string
   /** 测试缝：runtime fields 的熵（fixture 驱动）。 */
   entropy?: () => Buffer
   /** 测试缝：request UUID 的熵（fixture 驱动）。缺省与 runtime fields 共用一段。 */
   requestEntropy?: () => Buffer
+}
+
+/**
+ * 官方最终发送层的 `Cosy-MachineOS`：`{arch}_{platform}`。
+ *
+ * Linux x64 的 `x86_64_linux` 已由 qodercli2api 对照 1.1.74 样本核实；
+ * 其余平台按同一规则生成。
+ */
+export function qoderMachineOS(
+  platform: NodeJS.Platform = process.platform,
+  arch: string = process.arch,
+): string {
+  const archToken = arch === 'x64' ? 'x86_64' : arch === 'arm64' ? 'aarch64' : arch === 'ia32' ? 'x86' : arch
+  return archToken + '_' + platform
 }
 
 /**
@@ -312,13 +332,12 @@ export function buildQoderCosyHeaders(
     Connection: 'keep-alive',
     'Cosy-Business-Product': COSY_SCENE.businessProduct,
     'Cosy-Business-Type': COSY_SCENE.businessType,
-    'Cosy-ClientType': COSY_SCENE.clientType,
+    'Cosy-ClientType': options.clientType ?? qoderActiveClientType(),
     'Cosy-Data-Policy': identity.dataPolicyAgreed ? 'agree' : 'disagree',
     'Cosy-Date': unixSeconds,
     'Cosy-Key': runtime.key,
     'Cosy-MachineId': identity.machineId,
-    'Cosy-MachineToken': identity.machineId,
-    'Cosy-MachineType': COSY_MACHINE_TYPE,
+    'Cosy-MachineOS': qoderMachineOS(),
     'Cosy-Scene': COSY_SCENE.scene,
     'Cosy-User': identity.uid,
     'Cosy-Version': identity.cosyVersion,

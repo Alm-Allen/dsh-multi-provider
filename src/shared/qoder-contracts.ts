@@ -249,6 +249,8 @@ export interface QoderSettingsUpdateDto {
   defaultReasoningEffort?: QoderReasoningEffort | null
   /** 手动指定下一个请求使用的账号；`null` 交回号池调度。 */
   selectedAccountId?: string | null
+  /** 每日签到开关；默认关闭，关闭时一个上游请求都不发。 */
+  checkinEnabled?: boolean
 }
 
 /** 显式连通性测试的结果。 */
@@ -299,6 +301,48 @@ export interface QoderAdoptResultDto {
  * `prompt_tokens_details.cache_write_tokens` 可能真的报数（pi-provider `stream.ts`
  * 的 usage 解析），所以写侧如实累计，不发「恒零」声明。
  */
+/** 一条逐请求缓存观察；账号/会话只以哈希出现，不能反推凭据。 */
+export interface QoderCacheObservationDto {
+  /** 观察时刻（Unix 毫秒）。 */
+  at: number
+  /** 用户可见模型 id。 */
+  model: string
+  /** 账号标识的短哈希；换号时这里会变。 */
+  account: string
+  /** 会话标识的短哈希。 */
+  session: string
+  /** system 前缀的短哈希；变化即意味着缓存头变了。 */
+  system: string
+  /** 工具定义集合的短哈希。 */
+  tools: string
+  /** 本轮消息条数。 */
+  messages: number
+  /** 编码后的请求体字符数。 */
+  bodyChars: number
+  /** 本轮输入 token（含缓存命中与写入）。 */
+  inputTokens: number
+  /** 缓存读入 token。 */
+  cacheReadTokens: number
+  /** 缓存写入 token。 */
+  cacheWriteTokens: number
+}
+
+/**
+ * 被跳过的推理回放。
+ *
+ * 跳过是正确行为（跨模型回放本来就不该发生），所以它不是错误；但它必须是可观测的：
+ * 「回放正常工作」与「判定过严把同模型的思考也拦掉了」在表现上一模一样，
+ * 只有这三个数字能把两者分开。
+ */
+export interface QoderReplayDiagnosticsDto {
+  /** 整条消息的推理来自别的 provider/模型，或没有来源标记：按消息计。 */
+  skippedForeignReasoning: number
+  /** 来源标记在，但该块在标记里没有位置：按块计。 */
+  skippedUnmarkedReasoning: number
+  /** 推理块没有可见文本（密文或空串形态）：按块计。 */
+  skippedEmptyReasoning: number
+}
+
 export interface QoderCacheStatsDto {
   /** 缓存读入 token（`prompt_tokens_details.cached_tokens`）。 */
   cacheReadTokens: number
@@ -308,6 +352,10 @@ export interface QoderCacheStatsDto {
   cacheWriteTokens: number
   /** 这些数字覆盖了几次请求；样本未知时为 null。 */
   requests: number | null
+  /** 历史消息里被跳过的推理回放（本进程累计）。 */
+  replay?: QoderReplayDiagnosticsDto
+  /** 最近几次请求的明细，最新在后；用于定位换号/换模型/前缀头变化。 */
+  recent?: QoderCacheObservationDto[]
 }
 
 /**
@@ -315,6 +363,32 @@ export interface QoderCacheStatsDto {
  *
  * 继承共享的号池切片，因此每条元素只带非机密展示信息；令牌永远不过这条边界。
  */
+/** 签到活动在客户端上的稳定形状。 */
+export interface QoderCheckinCampaignDto {
+  id: string
+  title: string
+  claimed: boolean
+  rewardCredits?: number
+}
+
+/** `GET /checkin` 的公开结果；关闭时是 `{ enabled: false, campaigns: [] }`。 */
+export interface QoderCheckinListDto {
+  enabled: boolean
+  campaigns: QoderCheckinCampaignDto[]
+}
+
+/** 一次排队观察（见 `queue-state.ts`）。 */
+export interface QoderQueueStatusDto {
+  /** 上游说的队列位置（1 起）；没有名次但上游确认在排队时为 0。 */
+  position: number
+  /** `queueCount=0` 但上游把请求放进队列：胶囊显示「排队中」而不是空白。 */
+  waiting?: boolean
+  /** 上游建议的重试秒数；上游没给就不出现。 */
+  retryAfterSeconds?: number
+  /** 观察时刻（Unix 毫秒），供客户端判断新鲜度。 */
+  observedAt: number
+}
+
 export interface QoderStatusDto extends Partial<AccountPoolStatusDto> {
   /** 线路总开关；关闭时适配器不暴露任何模型。 */
   enabled?: boolean
@@ -369,6 +443,15 @@ export interface QoderStatusDto extends Partial<AccountPoolStatusDto> {
    * 所以这里刻意是可选的：缺失表达的是「还不知道」，不是「没有命中」。
    */
   cacheStats?: QoderCacheStatsDto
+  /** 每日签到开关（默认关闭；关闭时一个上游请求都不发）。 */
+  checkinEnabled?: boolean
+  /**
+   * 最近一次观察到的上游排队位置（本进程内有效，几分钟后自动过期）。
+   *
+   * 排队只在失败报文里出现一次，而 `/status` 不经过对话请求——不在这里带出来，
+   * 用户就只在报错里见过一次「排在第 N 位」。位置为 0 或没有排队时为 null。
+   */
+  queue?: QoderQueueStatusDto | null
   /** 本插件是否正在服务该 Provider 路由。 */
   serving: boolean
   /** 路由被别的适配器占用时的诊断文案。 */

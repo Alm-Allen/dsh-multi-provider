@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
+  CLAUDE_API_DEFAULT_BASE_URL,
   CLAUDE_API_PROVIDER_ID,
   normalizeClaudeApiBaseUrl,
+  type ClaudeApiAccountSummaryDto,
   type ClaudeApiBaseUrlError,
   type ClaudeApiCacheTtl,
   type ClaudeApiConnectionDto,
@@ -9,16 +11,21 @@ import {
   type ClaudeApiSettingsUpdateDto,
   type ClaudeApiStatusDto,
 } from '../../shared/claude-api-contracts.ts'
+import type { AccountRotationStrategy } from '../../shared/account-pool-contracts.ts'
 import { contextDraftsFor } from '../common/ContextWindowEditor.tsx'
 import { parsePositiveCapacity } from '../common/format.ts'
-import { CLAUDE_API_CLIENT_ROUTES as ROUTES, get, messageOf, post, request } from './api.ts'
+import { CLAUDE_API_CLIENT_ROUTES as ROUTES, get, messageOf, post } from './api.ts'
 
 export interface ClaudeApiSectionProps { onModelChange?: () => void }
 
-// The host answers a key save and an endpoint change at once with the built-in model
-// table and refreshes the real catalog behind that answer, while the regular poll is
-// 60 s apart. Two short follow-up reads show the refreshed list without that wait.
+// The host answers an account save and a catalog refresh at once with the built-in
+// model table and refreshes the real catalog behind that answer, while the regular
+// poll is 60 s apart. Two short follow-up reads show the refreshed list without
+// that wait.
 const FOLLOW_UP_READ_DELAYS_MS = [2_000, 6_000] as const
+
+/** Pool actions the card can ask for; each one takes one account id. */
+export type ClaudeApiAccountAction = 'set-primary' | 'delete' | 'clear-cooldown' | 'clear-auth'
 
 function isStatus(value: unknown): value is ClaudeApiStatusDto {
   if (typeof value !== 'object' || value === null) return false
@@ -32,9 +39,13 @@ export function useClaudeApiSection({ onModelChange }: ClaudeApiSectionProps = {
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [connection, setConnection] = useState<ClaudeApiConnectionDto | null>(null)
+  // The one account form serves "add" and "edit": an id means the account is
+  // being edited, and an empty key field there means "keep the stored key".
+  const [accountFormOpen, setAccountFormOpen] = useState(false)
+  const [editingAccountId, setEditingAccountId] = useState<string | null>(null)
+  const [aliasValue, setAliasValue] = useState('')
   const [keyValue, setKeyValue] = useState('')
-  // null means "showing the stored endpoint"; a string is what the user is typing.
-  const [endpointDraft, setEndpointDraftState] = useState<string | null>(null)
+  const [endpointDraft, setEndpointDraftState] = useState<string>(CLAUDE_API_DEFAULT_BASE_URL)
   const [endpointError, setEndpointError] = useState<ClaudeApiBaseUrlError | null>(null)
   const [contextDrafts, setContextDrafts] = useState<Record<string, string>>({})
   const [capacityInvalid, setCapacityInvalid] = useState(false)
@@ -81,8 +92,9 @@ export function useClaudeApiSection({ onModelChange }: ClaudeApiSectionProps = {
     if (changeSeq.current === mine) await apply(value)
     return value
   }, [])
-  // The key and catalog routes are only specified as "{ ok, value }": adopt a status
-  // when that is what came back, otherwise read it, so the card never renders a guess.
+  // The account, key and catalog routes are only specified as "{ ok, value }": adopt
+  // a status when that is what came back, otherwise read it, so the card never
+  // renders a guess.
   const settle = useCallback(async (value: unknown) => {
     if (isStatus(value)) adopt(value)
     else await loadStatus(true)
@@ -113,30 +125,77 @@ export function useClaudeApiSection({ onModelChange }: ClaudeApiSectionProps = {
     setBusy(label); setError(null); setCapacityInvalid(false)
     try {
       const next = await change(() => post<ClaudeApiStatusDto>(ROUTES.settings, patch), value => adopt(value))
-      if (patch.enabled !== undefined || patch.enabledModelIds !== undefined || patch.defaultReasoningEffort !== undefined || patch.baseUrl !== undefined) onModelChange?.()
+      if (patch.enabled !== undefined || patch.enabledModelIds !== undefined || patch.defaultReasoningEffort !== undefined) onModelChange?.()
       return next
     } catch (cause) { setError(messageOf(cause)); throw cause }
     finally { setBusy(null) }
   }, [adopt, change, onModelChange])
-  const saveKey = useCallback(async () => {
-    const apiKey = keyValue.trim()
-    if (apiKey === '') return
-    setBusy('key'); setError(null)
+  /**
+   * Open the form for a new account.
+   *
+   * The endpoint starts at the official one, because a key typed here is usually a
+   * first account; editing an existing account starts from that account's own
+   * endpoint instead.
+   */
+  const openAddAccount = useCallback(() => {
+    setAccountFormOpen(true); setEditingAccountId(null); setAliasValue(''); setKeyValue('')
+    setEndpointDraftState(status?.defaultBaseUrl ?? CLAUDE_API_DEFAULT_BASE_URL); setEndpointError(null); setConnection(null)
+  }, [status?.defaultBaseUrl])
+  const openEditAccount = useCallback((account: ClaudeApiAccountSummaryDto) => {
+    setAccountFormOpen(true); setEditingAccountId(account.id); setAliasValue(account.alias); setKeyValue('')
+    setEndpointDraftState(account.baseUrl); setEndpointError(null); setConnection(null)
+  }, [])
+  const cancelAccountForm = useCallback(() => {
+    setAccountFormOpen(false); setEditingAccountId(null); setAliasValue(''); setKeyValue(''); setEndpointError(null)
+  }, [])
+  /**
+   * Save the account form: add an account, or update the one being edited.
+   *
+   * The endpoint is part of the account, not of the line, so it is normalized here
+   * before it is sent; a new account needs a key, an edited one may keep its own.
+   */
+  const saveAccount = useCallback(async () => {
+    const normalized = normalizeClaudeApiBaseUrl(endpointDraft)
+    if (!normalized.ok) { setEndpointError(normalized.reason); return }
+    if (editingAccountId === null && keyValue.trim() === '') return
+    setBusy('account'); setError(null); setEndpointError(null)
     try {
-      await change(() => post<unknown>(ROUTES.key, { apiKey }), settle)
-      setKeyValue(''); setConnection(null); onModelChange?.(); scheduleFollowUps()
+      await change(() => post<unknown>(ROUTES.accounts, {
+        action: 'save',
+        ...(editingAccountId === null ? {} : { accountId: editingAccountId }),
+        alias: aliasValue,
+        baseUrl: normalized.value,
+        ...(keyValue.trim() === '' ? {} : { apiKey: keyValue.trim() }),
+      }), settle)
+      cancelAccountForm(); setConnection(null); onModelChange?.(); scheduleFollowUps()
     } catch (cause) { setError(messageOf(cause)) }
     finally { setBusy(null) }
-  }, [change, keyValue, onModelChange, scheduleFollowUps, settle])
-  const removeKey = useCallback(async () => {
-    setBusy('remove-key'); setError(null)
-    try { await change(() => request<unknown>(ROUTES.key, { method: 'DELETE' }), settle); setConnection(null); onModelChange?.() }
+  }, [aliasValue, cancelAccountForm, change, editingAccountId, endpointDraft, keyValue, onModelChange, scheduleFollowUps, settle])
+  /** One pool action on one account; the answer is the whole status again. */
+  const accountAction = useCallback(async (action: ClaudeApiAccountAction, accountId: string) => {
+    setBusy(action + '-' + accountId); setError(null)
+    try {
+      await change(() => post<unknown>(ROUTES.accounts, { action, accountId }), settle)
+      if (action === 'delete' && editingAccountId === accountId) cancelAccountForm()
+      setConnection(null)
+      // The catalog follows the primary account, so these two move it.
+      if (action === 'set-primary' || action === 'delete') {
+        onModelChange?.()
+        scheduleFollowUps()
+      }
+    } catch (cause) { setError(messageOf(cause)) }
+    finally { setBusy(null) }
+  }, [cancelAccountForm, change, editingAccountId, onModelChange, scheduleFollowUps, settle])
+  const setStrategy = useCallback(async (rotationStrategy: AccountRotationStrategy) => {
+    setBusy('strategy'); setError(null)
+    try { await change(() => post<unknown>(ROUTES.accounts, { action: 'strategy', strategy: rotationStrategy }), settle) }
     catch (cause) { setError(messageOf(cause)) }
     finally { setBusy(null) }
-  }, [change, onModelChange, settle])
-  const testConnection = useCallback(async () => {
-    setBusy('connection'); setError(null)
-    try { await change(() => post<ClaudeApiConnectionDto>(ROUTES.test, {}), setConnection); await loadStatus(true) }
+  }, [change, settle])
+  /** Test the primary account, or one account by id when the card asks for that row. */
+  const testConnection = useCallback(async (accountId?: string) => {
+    setBusy(accountId === undefined ? 'connection' : 'connection-' + accountId); setError(null)
+    try { await change(() => post<ClaudeApiConnectionDto>(ROUTES.test, accountId === undefined ? {} : { accountId }), setConnection); await loadStatus(true) }
     catch (cause) { setError(messageOf(cause)) }
     finally { setBusy(null) }
   }, [change, loadStatus])
@@ -146,16 +205,6 @@ export function useClaudeApiSection({ onModelChange }: ClaudeApiSectionProps = {
     catch (cause) { setError(messageOf(cause)) }
     finally { setBusy(null) }
   }, [change, onModelChange, scheduleFollowUps, settle])
-  const saveEndpoint = useCallback(async () => {
-    const result = normalizeClaudeApiBaseUrl(endpointDraft ?? status?.baseUrl ?? '')
-    if (!result.ok) { setEndpointError(result.reason); return }
-    setEndpointError(null)
-    try { await update({ baseUrl: result.value }, 'endpoint'); setEndpointDraftState(null); setConnection(null); scheduleFollowUps() } catch { /* exposed */ }
-  }, [endpointDraft, scheduleFollowUps, status, update])
-  const restoreEndpoint = useCallback(async () => {
-    setEndpointError(null)
-    try { await update({ baseUrl: null }, 'endpoint-reset'); setEndpointDraftState(null); setConnection(null); scheduleFollowUps() } catch { /* exposed */ }
-  }, [scheduleFollowUps, update])
   const toggleModel = useCallback((id: string, enabled: boolean) => {
     if (status === null) return
     const ids = status.models.filter(model => model.id === id ? enabled : model.enabled).map(model => model.id)
@@ -168,7 +217,7 @@ export function useClaudeApiSection({ onModelChange }: ClaudeApiSectionProps = {
   const saveContextWindow = useCallback(async (id: string) => {
     const parsed = parsePositiveCapacity(contextDrafts[id] ?? '')
     if (parsed === null) { setCapacityInvalid(true); return }
-    setSavingModel(id)
+    setCapacityInvalid(false); setSavingModel(id)
     try { await update({ contextWindowOverrides: { [id]: parsed } }, 'context:' + id) } catch { /* exposed */ }
     finally { setSavingModel(null) }
   }, [contextDrafts, update])
@@ -182,14 +231,17 @@ export function useClaudeApiSection({ onModelChange }: ClaudeApiSectionProps = {
     if (Object.keys(overrides).length > 0) await update({ contextWindowOverrides: overrides }, 'context')
   }, [status, update])
   return {
-    status, loading, busy, error, connection, keyValue, endpointDraft, endpointError, contextDrafts, capacityInvalid, savingModel,
-    setKeyValue,
+    status, loading, busy, error, connection, accountFormOpen, editingAccountId, aliasValue, keyValue, endpointDraft, endpointError,
+    contextDrafts, capacityInvalid, savingModel,
+    setAliasValue, setKeyValue,
     setEndpointDraft: (draft: string) => { setEndpointDraftState(draft); setEndpointError(null) },
     setContextDraft: (id: string, draft: string) => { setCapacityInvalid(false); setContextDrafts(current => ({ ...current, [id]: draft })) },
-    saveKey, removeKey, testConnection, refreshCatalog, saveEndpoint, restoreEndpoint, update, toggleModel, setAllModels,
+    openAddAccount, openEditAccount, cancelAccountForm, saveAccount, accountAction, setStrategy,
+    testConnection, refreshCatalog, update, toggleModel, setAllModels,
     saveContextWindow, resetContextWindow, resetAllContextWindows,
     setDefaultEffort: (defaultReasoningEffort: ClaudeApiReasoningEffort | null) => update({ defaultReasoningEffort }, 'effort'),
     setCacheTtl: (cacheTtl: ClaudeApiCacheTtl) => update({ cacheTtl }, 'options'),
+    setSubagentCacheTtl: (subagentCacheTtl: ClaudeApiCacheTtl) => update({ subagentCacheTtl }, 'options'),
     setFastMode: (fastMode: boolean) => update({ fastMode }, 'options'),
     setServerCompaction: (serverCompaction: boolean) => update({ serverCompaction }, 'options'),
   }

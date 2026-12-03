@@ -1,6 +1,6 @@
 # dsh-multi-provider
 
-DeepSeek Harness 的多订阅接入插件。**一条插件行挂 16 条相互隔离的供应线路**：每条线路自带模型适配器、凭据存储与号池（按线路能力）、模型目录、宿主 HTTP 路由与 Web 设置卡。单条线路的登录异常、额度耗尽或上游故障不波及其余线路。
+DeepSeek Harness 的多订阅接入插件。**一条插件行挂 27 条相互隔离的供应线路**：每条线路自带模型适配器、凭据存储与号池（按线路能力）、模型目录、宿主 HTTP 路由与 Web 设置卡。单条线路的登录异常、额度耗尽或上游故障不波及其余线路。
 
 由 `@eddyskywalker/dsh-chatgpt-subscription` 裁剪而来：只保留第三方订阅反向代理本身，删掉了进展更新、Agent 预设、媒体生成工具与全部运行时行为干预层。**拉上游新代码时只拿协议适配、模型目录与额度相关的改动**，判据见末节。
 
@@ -24,6 +24,17 @@ DeepSeek Harness 的多订阅接入插件。**一条插件行挂 16 条相互隔
 | `qianwen-token-plan` | Qwen Token Plan（千问） | OpenAI Chat | `/qianwen-token-plan/api` | 无 |
 | `relayone` | RelayOne | Responses / Chat / Anthropic Messages | `/relayone/api` | 有 |
 | `opencode-go` | OpenCode Go（订阅） | Chat / Responses / Messages / Gemini（按模型） | `/opencode-go/api` | 有 |
+| `copilot` | GitHub Copilot（订阅） | OpenAI Chat / Responses | `/copilot/api` | 有 |
+| `grok` | Grok | Chat / Responses（按目录），Imagine 媒体工具不导入 | `/grok/api` | 有 |
+| `sub2api` | Sub2API | Responses / Anthropic / Gemini / Chat（按账号协议） | `/sub2api/api` | 有 |
+| `chatgpt-api` | ChatGPT API | OpenAI Responses | `/chatgpt-api/api` | 有 |
+| `opencode-zen` | OpenCode Zen | Chat / Responses / Messages（按目录声明，可无 Key） | `/opencode-zen/api` | 有 |
+| `longcat` | LongCat | OpenAI Chat | `/longcat/api` | 无 |
+| `qianfan-token-plan` | 千帆 Token Plan（百度） | OpenAI Chat | `/qianfan-token-plan/api` | 无 |
+| `xiaomi-mimo` | Xiaomi MiMo Token Plan（小米） | OpenAI Chat | `/xiaomi-mimo/api` | 无 |
+| `tencent-tokenhub` | 腾讯 TokenHub（Token Plan） | OpenAI Chat | `/tencent-tokenhub/api` | 无 |
+| `alibaba-token-plan` | 阿里云百炼（Token Plan） | OpenAI Chat | `/alibaba-token-plan/api` | 无 |
+| `volcengine-ark` | 火山方舟（Ark 套餐） | OpenAI Chat / Responses + Anthropic Messages | `/volcengine-ark/api` | 无 |
 
 线路细节（鉴权、模型目录策略、多模态与思考档位映射、验证边界）在 `docs/providers.md`，不要凭记忆改协议形状。
 
@@ -41,7 +52,7 @@ DeepSeek Harness 的多订阅接入插件。**一条插件行挂 16 条相互隔
 | 要动什么 | 先读 |
 |---|---|
 | 某条线路的协议形状、鉴权、模型目录 | `docs/providers.md` 对应那一节 |
-| 新增第 17 条线路 | `.dsh/skills/add-subscription-line/SKILL.md` 的接缝清单 |
+| 新增第 28 条线路 | `.dsh/skills/add-subscription-line/SKILL.md` 的接缝清单 |
 | 号池调度、存储后端、冷却与轮换 | `docs/design-multi-account-pool.md`、`src/host/common/account-pool.ts`、`src/host/common/pool-storage.ts` |
 | 部署参数、凭据落在哪、安全边界 | `docs/configuration.md` |
 | 设置中心导航与线路卡片 | `docs/settings-hub-redesign.md`、`src/client/hub/` |
@@ -53,7 +64,7 @@ DeepSeek Harness 的多订阅接入插件。**一条插件行挂 16 条相互隔
 
 ## 每次都要守的
 
-- **存储地址与包名解耦，这是有意的**：`POOL_RECORD_SCOPE`、`DEFAULT_SERVICE`（macOS 钥匙串）、`keychainService`、`$DSH_HOME/storages/dsh-chatgpt-subscription/`、`dsh-chatgpt-subscription-preferences.json`、`PREFERENCES_NAMESPACE` 至今仍是旧名。改成新包名等于换了数据地址，**已登录的 16 条线路与号池会全部读不到**。改名只动包标识（`package.json`、`tsdown` 的 `packageId`、`cordis.patch.yml`、`ROUTE_PREFIX`、日志前缀、User-Agent），不动这些。
+- **存储地址与包名解耦，这是有意的**：`POOL_RECORD_SCOPE`、`DEFAULT_SERVICE`（macOS 钥匙串）、`keychainService`、`$DSH_HOME/storages/dsh-chatgpt-subscription/`、`dsh-chatgpt-subscription-preferences.json`、`PREFERENCES_NAMESPACE` 至今仍是旧名。改成新包名等于换了数据地址，**已登录的 27 条线路与号池会全部读不到**。改名只动包标识（`package.json`、`tsdown` 的 `packageId`、`cordis.patch.yml`、`ROUTE_PREFIX`、日志前缀、User-Agent），不动这些。
 - **线路 id 有两套词汇**：`CONTROLLED_PROVIDERS`（`src/host/common/model-request-control.ts`）用线路 id，`HUB_PROVIDERS`（`src/client/hub/providers.tsx`）用卡片 id，两者不一致是既成事实（`codex-chatgpt` 对 `chatgpt`、`claude-subscription` 对 `claude`、`workbuddy-subscription` 对 `workbuddy`）。新增线路两处都要加，`proxyLine` 必须指回线路 id。
 - **配置页挂在插件管理页，不在设置栏**：`ProviderHubSection` 注册到 `plugins.row.config`，key 是 `@alm-allen/dsh-multi-provider#dsh-multi-provider`（包名 + `cordis.patch.yml` 的 row id）。改包名或改 row id 都要同时改这一处，否则那一行不再有「配置」按钮。`src/client/index.tsx` 里那条 `SlotMap` 声明是本地复述的平台契约：浏览器侧单文件自包含，不依赖插件管理页自己的包。
 - **同源校验不许放宽**：会改变状态的宿主路由必须过 `isSameOriginMutation`（校验 `Origin` 与 `Host`）。
@@ -67,7 +78,7 @@ DeepSeek Harness 的多订阅接入插件。**一条插件行挂 16 条相互隔
 
 ## 从上游拉改动时的判据
 
-上游是 `@eddyskywalker/dsh-chatgpt-subscription`（本机检出在 `../dsh-chatgpt-subscription`）。对比基线是 `v0.82.1`。
+上游是 `@eddyskywalker/dsh-chatgpt-subscription`（本机检出在 `../dsh-chatgpt-subscription`）。本包版本号与上游对齐，当前 `1.3.1`，即已吸收上游 `v0.88.0..v1.3.1` 区间内的全部协议层改动；下一次对齐沿用同一条规则。
 
 **拿**：模型适配器与 mapper 的协议形状、新增模型目录条目、凭据/号池/额度的修正、省掉一次上游请求的短路（如会话标题）、上游新增的 provider 线路（若属于订阅反向代理）。
 

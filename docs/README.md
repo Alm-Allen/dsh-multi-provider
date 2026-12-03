@@ -8,8 +8,8 @@
 
 | 文档 | 适用读者 | 核心内容 |
 | --- | --- | --- |
-| [根 README.md](../README.md) | 所有用户 | 项目简介、15 条供应线路矩阵、核心特性、快速安装与上手指南 |
-| [供应线路完整指南（providers.md）](providers.md) | 所有用户 / 运维 | 全部 15 条线路的登录鉴权、本机 CLI 收编规则、模型能力、缓存与额度机制、验证边界及完整 HTTP 路由表 |
+| [根 README.md](../README.md) | 所有用户 | 项目简介、27 条供应线路矩阵、核心特性、快速安装与上手指南 |
+| [供应线路完整指南（providers.md）](providers.md) | 所有用户 / 运维 | 全部 27 条线路的登录鉴权、本机 CLI 收编规则、模型能力、缓存与额度机制、验证边界及完整 HTTP 路由表 |
 | [部署配置与安全参考（configuration.md）](configuration.md) | 运维 / 高级用户 | `cordis.patch.yml` 全量配置项、`poolStorage`（桌面密钥环 vs 无头服务器凭据库）、共享网络代理与 `web_fetch`、全量环境变量及安全不变量 |
 | [架构设计与开发指南（architecture.md）](architecture.md) | 贡献者 / 维护者 | 目录与包导出边界、`volatile` 配置接线、共享号池内核、线路适配器结构与流可靠性、跨代际 DSH 兼容策略与测试发版规范 |
 | [故障排查手册（troubleshooting.md）](troubleshooting.md) | 所有用户 / 运维 | 登录回调/钥匙环报错、路由冲突、401/403/429/5xx 分类、上下文溢出与图片预算、`fake-ip` 代理抓网页排障 |

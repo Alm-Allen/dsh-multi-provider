@@ -7,7 +7,8 @@ import { createLineApi } from '../common/line-api.ts'
  *
  *   GET    /status            -> ClaudeApiStatusDto
  *   POST   /settings          ClaudeApiSettingsUpdateDto -> ClaudeApiStatusDto
- *   POST   /key               { apiKey }
+ *   POST   /accounts          account CRUD, rotation strategy, cooldown and auth resets
+ *   POST   /key               legacy primary-account key update
  *   DELETE /key
  *   POST   /test              -> ClaudeApiConnectionDto
  *   POST   /catalog/refresh
@@ -15,6 +16,7 @@ import { createLineApi } from '../common/line-api.ts'
 export const CLAUDE_API_CLIENT_ROUTES = {
   status: '/status',
   settings: '/settings',
+  accounts: '/accounts',
   key: '/key',
   test: '/test',
   catalogRefresh: '/catalog/refresh',

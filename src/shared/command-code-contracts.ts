@@ -140,6 +140,8 @@ export interface CommandCodeWebStatus {
   catalogStale?: boolean
   /** Whether Zero Data Retention (ZDR) routing is active for Command Code requests. */
   zeroDataRetention?: boolean
+  /** True when an environment variable pins ZDR, so the card cannot change it. */
+  zeroDataRetentionLocked?: boolean
   models: CommandCodeModelOption[]
   contextWindowOverrides: Record<string, number>
   defaultReasoningEffort: CommandCodeReasoningEffort | null
