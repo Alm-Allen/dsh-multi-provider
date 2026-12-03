@@ -1,11 +1,11 @@
 ---
 name: release-plugin
-description: Use when releasing a new version of this plugin, bumping package.json version, updating or archiving CHANGELOG.md, verifying through full typecheck and test suites, cleaning build artifacts, committing, tagging, and publishing to npm and GitHub Releases.
+description: Use when releasing a new version of this plugin, bumping package.json version, updating or archiving CHANGELOG.md, verifying through full typecheck and test suites, cleaning build artifacts, committing, tagging, opening the GitHub Release from a tag, and publishing to npm by hand.
 ---
 
 # Plugin Release Procedure & Skill
 
-This skill documents the standard operating procedure (SOP) for releasing versions of `@alm-allen/dsh-multi-provider`. It covers commit auditing, SemVer decisions, CHANGELOG archiving, dual-baseline verification, clean build enforcement, Git tagging, automated CI publishing, and local fallback publishing.
+This skill documents the standard operating procedure (SOP) for releasing versions of `@alm-allen/dsh-multi-provider`. It covers commit auditing, SemVer decisions, CHANGELOG archiving, dual-baseline verification, clean build enforcement, Git tagging, tag-driven GitHub Releases, and manual npm publishing.
 
 ---
 
@@ -20,8 +20,8 @@ graph TD
     E --> F[Preview pack: npm pack --dry-run]
     F --> G[Git commit & create release tag v*]
     G --> H[Push commit & tag to GitHub]
-    H --> I[GitHub Actions release.yml publishes npm & GitHub Release]
-    H -.Fallback.-> J[Local npm publish via Automation Token]
+    H --> I[release.yml opens the GitHub Release from CHANGELOG.md]
+    I --> J[Manual npm publish with an Automation token]
 ```
 
 1. **Commit Audit & SemVer**: Compare commits from the last release tag to `HEAD` and determine the version number.
@@ -35,9 +35,10 @@ graph TD
 4. **Git Commit & Tag**:
    - Commit changes: `git commit -m "chore(release): bump package version to <version>"`.
    - Create annotated/lightweight tag: `git tag v<version>`.
-5. **Push & CI Publishing**:
-   - Push to GitHub: `git push origin master --tags`.
-   - The `.github/workflows/release.yml` workflow triggers on `v*` tags, extracting release notes from `CHANGELOG.md`, publishing to npm via `secrets.NPM_TOKEN`, and creating the GitHub Release.
+5. **Push, GitHub Release & Manual npm Publish**:
+   - Push to GitHub: `git push origin main --tags`.
+   - The `.github/workflows/release.yml` workflow triggers on `v*` tags and opens the GitHub Release with the notes it extracts from `CHANGELOG.md`. It does **not** publish to npm.
+   - Publish to npm yourself, from this checkout: `npm publish --access public`. `publishConfig.registry` pins registry.npmjs.org, so a mirror in your local `.npmrc` cannot redirect the upload.
 
 ---
 
@@ -109,23 +110,24 @@ git commit -m "chore(release): bump package version to <version>"
 git tag v<version>
 ```
 
-### Step 5: Push & CI Automated Release
+### Step 5: Push, GitHub Release & Manual npm Publish
 
 ```powershell
 # Optional: Set local proxy if GitHub connection stalls
 # $env:all_proxy="http://127.0.0.1:7890"
 
-# Push branch and tags
-git push origin master
+# Push the branch first, then the tag
+git push origin main
 git push origin v<version>
 ```
 
-Once pushed, GitHub Actions `.github/workflows/release.yml` will automatically:
-1. Validate types and run the test suite.
-2. Clean and build production assets.
-3. Extract matching release notes from `CHANGELOG.md`.
-4. Publish to npm registry using `NPM_TOKEN`.
-5. Create a GitHub Release with the extracted notes and upload the `.tgz` tarball.
+Once the tag is pushed, `.github/workflows/release.yml` does exactly two things:
+1. Takes the `## <version> - <date>` section out of `CHANGELOG.md`.
+2. Creates the GitHub Release for that tag, falling back to GitHub's generated
+   commit list when the section is absent.
+
+It does **not** publish to npm and needs no `NPM_TOKEN` secret. Publish yourself
+(see section 4).
 
 ---
 
@@ -142,21 +144,39 @@ This helper automatically handles updating `package.json`, archiving `CHANGELOG.
 
 ---
 
-## 4. Local Fallback Publishing (Bypassing 2FA)
+## 4. Publishing to npm (Manual)
 
-If GitHub Actions is unavailable or immediate publishing is required:
+The registry upload is always a manual step. `publishConfig.registry` is pinned to
+`https://registry.npmjs.org`, so the mirror in the local `.npmrc`
+(`registry.npmmirror.com` on this machine) cannot redirect it.
+
+The mirror's credential does not work against npmjs.org. `~/.npmrc` already carries
+an `_authToken` line for npmmirror, so `npm whoami --registry https://registry.npmjs.org`
+still answers `E401 Unauthorized` — that is expected, not a broken login. Add a
+second, registry-scoped line for npmjs.org (an **Automation** token, so no
+interactive OTP is needed):
+
+```text
+//registry.npmjs.org/:_authToken=<automation token>
+```
+
+The two lines coexist: one is scoped to `registry.npmmirror.com`, the other to
+`registry.npmjs.org`. Do not replace the mirror line — the local install depends
+on it.
 
 ```powershell
-# 1. Verify npm identity
-npm whoami
+# 1. Verify which account the token belongs to
+npm whoami --registry https://registry.npmjs.org
 
-# 2. Publish (Automation Token configured in ~/.npmrc bypasses 2FA)
-# For stable:
+# 2. Publish (package.json already pins the registry)
 npm publish --access public
 
-# For prereleases:
+# Prereleases need an explicit dist-tag
 npm publish --access public --tag alpha
 ```
+
+`prepack` runs the build, so the tarball always carries a fresh `lib/`. Preview
+the file list first with `npm pack --dry-run`.
 
 ---
 
@@ -164,4 +184,5 @@ npm publish --access public --tag alpha
 
 1. **`lib/` Stale Files**: Never publish without `rm -rf lib && npm run build`. The build cache does not track deleted source files.
 2. **Prerelease Tags**: npm 11+ refuses to publish prereleases without an explicit `--tag <dist-tag>`.
-3. **Automation Tokens vs Publish Tokens**: Always use an `Automation` token in `~/.npmrc` and CI secrets; `Publish` tokens require interactive 2FA OTP for write actions.
+3. **Automation Tokens vs Publish Tokens**: Publish with an `Automation` token in `~/.npmrc`; a `Publish` token needs an interactive 2FA OTP the manual flow cannot answer. No CI secret is involved — the token lives only on the publishing machine.
+4. **Registry Pinning**: `publishConfig.registry` is what keeps `npm publish` pointed at npmjs.org. Do not remove it, or the local mirror in `.npmrc` becomes the upload target.

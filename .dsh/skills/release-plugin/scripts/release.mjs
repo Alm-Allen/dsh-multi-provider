@@ -121,8 +121,11 @@ async function main() {
   }
 
   console.log('\n\x1b[32m========================================================\x1b[0m');
-  console.log(`\x1b[32m发版准备就绪！请运行以下命令推送到 GitHub 触发云端自动发版：\x1b[0m`);
-  console.log(`\x1b[33mgit push origin master --tags\x1b[0m`);
+  console.log(`\x1b[32m发版准备就绪！先推送分支与标签（标签会触发 GitHub Release，不动 npm）：\x1b[0m`);
+  console.log(`\x1b[33mgit push origin main\x1b[0m`);
+  console.log(`\x1b[33mgit push origin ${tagName}\x1b[0m`);
+  console.log(`\x1b[32m然后手动发布到 npm：\x1b[0m`);
+  console.log(`\x1b[33mnpm publish --access public\x1b[0m`);
   console.log('\x1b[32m========================================================\x1b[0m\n');
 }
 

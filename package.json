@@ -1,7 +1,7 @@
 {
   "name": "@alm-allen/dsh-multi-provider",
   "version": "1.3.1",
-  "description": "DSH plugin hosting 15 isolated subscription-backed provider lines behind one settings hub.",
+  "description": "DSH plugin hosting 27 isolated subscription-backed provider lines behind one settings hub.",
   "icon": "./icon.svg",
   "author": {
     "name": "alm-allen",
@@ -9,11 +9,11 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/alm-allen/dsh-multi-provider.git"
+    "url": "git+https://github.com/Alm-Allen/dsh-multi-provider.git"
   },
-  "homepage": "https://github.com/alm-allen/dsh-multi-provider#readme",
+  "homepage": "https://github.com/Alm-Allen/dsh-multi-provider#readme",
   "bugs": {
-    "url": "https://github.com/alm-allen/dsh-multi-provider/issues"
+    "url": "https://github.com/Alm-Allen/dsh-multi-provider/issues"
   },
   "keywords": [
     "dsh-plugin",
@@ -37,6 +37,7 @@
     "node": ">=22.19.0"
   },
   "publishConfig": {
+    "registry": "https://registry.npmjs.org",
     "access": "public"
   },
   "main": "lib/index.js",
