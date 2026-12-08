@@ -4,6 +4,105 @@ All notable changes to this package are recorded here.
 
 ## Unreleased
 
+## 1.23.0 - 2026-12-08
+
+Twenty-eight lines. The version number matches upstream
+`@eddyskywalker/dsh-chatgpt-subscription` 1.23.0 for the provider side: everything
+it changed on the wire, in the model catalogs, in the credential pools and in the
+quotas between `v1.3.1` and `v1.23.0` is in here. The runtime-intervention layer
+under `src/host/runtime/` stays outside this fork by design, as does the
+`antigravity-acp` and `aws-quick` process lines.
+
+### Added
+
+- Experimental **condensed reasoning seed**, off by default. When on, tool-carrying
+  requests to a model that can carry it (DeepSeek V4.1 Flash, MiniMax M4, GLM-5.4,
+  and most concrete WorkBuddy models) get ten fixed note-style reasoning examples
+  prepended, so the model continues in that short form. The examples live only in
+  that one request's message copy: nothing is appended to the session log, nothing
+  reaches the system prompt, and the compression path never sees them. Insertion
+  depends only on original message indices, so history growth never moves an
+  already-inserted example and the prefix cache keeps hitting. Gated per line by
+  how it carries historical reasoning, and skipped for auxiliary requests, tool-less
+  requests and disabled thinking. The switch is the one setting on the plugin page
+  that belongs to no single line.
+- Huawei Cloud CodeArts (`:codearts`): a twenty-eighth line. OAuth2 PKCE + DPoP
+  exchanges a temporary STS AK/SK, every chat request is signed with
+  `SDK-HMAC-SHA256`, and one fixed `x-ot-session-id` per account keeps an upstream
+  session so the per-account three-session cap is not hit. The catalog merges the
+  builtin listing with the agent-center and benefit gateways and falls back to a
+  shipped conservative table (a bare `deepseek-v4.1-flash` stays at 131K text /
+  65K output / no images). Credits come from the plugin statistics endpoint and
+  read `unknown` rather than 0 when absent.
+- MiniMax M4 in the shipped catalog (1M native window, 512K default, 262,144
+  output ceiling with a 131,072 request default, forced thinking over five
+  effort levels, text and image input), a matching `minimax-m4` entry on
+  WorkBuddy and Tencent TokenHub, plus OpenDesign's own M4 row.
+- Step Code credit campaigns: auto-claim is off by default, queries every five
+  minutes, submits only when exactly one campaign is claimable, persists
+  `submitting` before it does (no write, no claim), parks an unknown answer as
+  `uncertain` and never resends it, and only ever reads reset-card counts —
+  it never uses a card.
+- Grok 4.7 and the `xhigh` effort level.
+- GLM-5.1 in the catalog: 202,752 window, pure text, no advertised effort ladder.
+- Qoder credit check-in and auto-claim: the auto switch is off by default and only
+  runs when check-in is also on; it submits only campaigns the upstream marks
+  claimable with a Credits reward, keys its window on the upstream `endAt` (else
+  UTC+8 10:00), parks an unknown answer as `uncertain` and never resends it, and
+  shares one serial queue with the manual claim.
+- Qoder SOTA credit gate (off by default): Sonus and Cantus are offered only to
+  accounts holding unexpired SOTA-only credits with a positive balance; without
+  one the models disappear from the picker and a request fails with `QUOTA`
+  instead of silently charging ordinary Credits.
+
+### Changed
+
+- MiniMax M3 / M3.1 Flash / M4 rely on server-side prefix caching now: no
+  explicit `cache_control` breakpoints are sent, the policy is `automatic`, and
+  M4's measured ~30-minute lifetime is recorded for diagnostics only — no
+  wait-time keepalive.
+- Kimi drops a message-level tool declaration whose name the request already
+  declares at the top level (upstream answers a duplicate name with 400), and
+  stops replaying reasoning another model produced: the OpenAI face writes an
+  empty `reasoning_content`, the Anthropic face a single placeholder block.
+- Claude Sonnet 5 no longer sends a temperature.
+- GLM model ids are matched case-insensitively for enablement and context-window
+  overrides, so ids saved in a different case keep working.
+- Remote compaction keeps the GPT context on Codex, RelayOne and Sub2API: only
+  the system/developer head survives the checkpoint, and a repeated origin
+  metadata no longer truncates history past the boundary.
+- RelayOne strips only known gateway decorations (`(0.1x)`, `[1m]`) from a model
+  id, retries an Anthropic request at most once when upstream names adaptive
+  thinking, and falls back to the output reservation's default `max_tokens` so
+  DeepSeek does not apply its own small default.
+- WorkBuddy no longer hands an empty tool-call id to the host: a call without a
+  usable id is announced once one arrives, or with a synthesized `call_<n>` at
+  the end.
+- Qoder compresses a generation body into a zstd envelope after signing, falling
+  back to the plain body for small requests, VPC endpoints, a disabled switch or
+  an endpoint that refused it (30-minute per-endpoint cooldown). The default
+  context budget tightens to 500K on the 1M tiers only.
+- Qoder's Auto / Ultimate / Performance / Fast / Efficient rows are routing tiers,
+  not models: the bundled table stops claiming thinking or image capability for
+  them, and a live catalog row stays authoritative. `Fast` joins as the current
+  name of `Performance`.
+- Qoder treats a paid-continuation prompt (146 / `MODEL_PAID_CONFIRM_REQUIRED`) as
+  a confirmation to send once per account, and only backs off if the retry is
+  refused as well.
+- Qoder keeps one business turn per question: tool steps share the request-set id,
+  the terminal answer closes it once, auxiliary requests never register or close
+  it, and a queue comment is polled every five seconds until the slot is released.
+- Condensed reasoning seed covers more than DeepSeek V4.1 Flash: MiniMax M4 and
+  GLM-5.4 are registered families, WorkBuddy carries it per model (thinking fields
+  for most concrete Chat models, visible assistant content for its DeepSeek rows,
+  nothing for the signed families or its dynamic routes), and CodeArts joins the
+  marker-carried lines. Injection now survives resume and compaction too: a
+  compaction checkpoint counts as conversation evidence, so a follow-up "继续" is
+  seeded again, and a leading `developer` block no longer blocks insertion.
+- The hub now registers on `plugins.bundle.config` instead of
+  `plugins.row.config`. On the package's own page it sits above the component rows,
+  so the settings are one click from the package card instead of two.
+
 ## 1.3.1 - 2026-12-03
 
 Twenty-seven lines. The version number now matches upstream
