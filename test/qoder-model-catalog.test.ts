@@ -72,7 +72,8 @@ describe('parseQoderModelListing', () => {
       upstreamKey: 'lite',
       supportsImages: false,
       reasoning: false,
-      defaultContextWindow: 1_000_000,
+      // 目录里的 1M 被收紧到可用的工作预算（见 model-catalog 的 capQoderContextWindow）。
+      defaultContextWindow: 500_000,
       defaultMaxTokens: QODER_MAX_OUTPUT_TOKENS,
     })
   })
@@ -86,8 +87,8 @@ describe('parseQoderModelListing', () => {
     expect(entries[0]).toMatchObject({ id: 'Qwen3.7Plus', name: 'Qwen3.7 Plus', upstreamKey: 'qmodel', regions: ['cn'] })
   })
 
-  it('context_config 缺省时走区域兜底（global 1M / cn 200K），绝不读 max_input_tokens 那个陈旧地板', () => {
-    expect(contextWindowFromRecord({ max_input_tokens: 180_000 }, 'global')).toBe(1_000_000)
+  it('context_config 缺省时走区域兜底（global 1M 收紧到 500K / cn 200K），绝不读 max_input_tokens 那个陈旧地板', () => {
+    expect(contextWindowFromRecord({ max_input_tokens: 180_000 }, 'global')).toBe(500_000)
     expect(contextWindowFromRecord({ max_input_tokens: 180_000 }, 'cn')).toBe(200_000)
     expect(contextWindowFromRecord({ context_config: { a: { token_count: 256_000 } } }, 'cn')).toBe(256_000)
   })
@@ -351,7 +352,8 @@ describe('落盘快照必须带回档位梯子', () => {
     expect(restoredLadder!.reasoningEfforts).toEqual(['low', 'medium', 'high', 'max'])
     expect(restoredLadder!.thinkingDisableable).toBe(true)
     expect(restoredLadder!.supportsImages).toBe(true)
-    expect(restoredLadder!.defaultContextWindow).toBe(1_048_576)
+    // 快照回读同样过工作预算：写入侧存的是收紧后的值，两侧一致。
+    expect(restoredLadder!.defaultContextWindow).toBe(500_000)
     // toggle 形态：推理仍在，但没有档位——不能被回读成「不推理」。
     expect(restoredToggle!.reasoning).toBe(true)
     expect(restoredToggle!.reasoningEfforts).toEqual([])

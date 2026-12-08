@@ -21,6 +21,9 @@ import {
   GLM_MODEL_CATALOG,
   GLM_START_PLAN_EXCLUDED_MODEL_IDS,
   GLM_VISION_BRIDGED_BY_PLAN_FACE,
+  canonicalGlmModelId,
+  canonicalGlmModelIds,
+  canonicalGlmModelOverrideKeys,
   catalogModelOptions,
   catalogSize,
   describeGlmModel,
@@ -144,7 +147,13 @@ describe('GLM 目录逐模型能力表', () => {
       'https://api.z.ai/api/anthropic',
       'https://open.bigmodel.cn/api/anthropic',
     ])
+    // GLM-5.1 是唯一的显式例外：它的已核验资料只确认纯文本输入，窗口与输出上限
+    // 有出处但图片能力没有，所以目录按 false 声明（不认图比乱认图安全）。其余模型
+    // 都在这两个基址上收图，漏标任何一个都要在这里失败。
+    const declaresNoImages = new Set(['GLM-5.1'])
+    expect(glmModelSupportsImages('GLM-5.1')).toBe(false)
     for (const entry of GLM_MODEL_CATALOG) {
+      if (declaresNoImages.has(entry.id)) continue
       expect(glmModelSupportsImages(entry.id)).toBe(true)
     }
   })
@@ -690,6 +699,17 @@ describe('GLM 模型目录拉取', () => {
 // ---------------------------------------------------------------------------
 
 describe('GLM 目录装配成设置面模型行', () => {
+  it('设置里存下的旧大小写与目录拼写等价', () => {
+    const options = catalogModelOptions(undefined, {
+      enabledModelIds: ['glm-5.4'],
+      contextWindowOverrides: { 'glm-5.4': 123_000 },
+    })
+    const glm54 = options.find((option) => option.id === 'GLM-5.4')!
+    // 拼写不同不等于没勾：否则用户勾过的模型会显示成没勾，请求侧也不会启用它。
+    expect(glm54.enabled).toBe(true)
+    expect(glm54.contextWindow).toBe(123_000)
+  })
+
   it('全选 + 覆盖窗口', () => {
     const options = catalogModelOptions(undefined, { contextWindowOverrides: { 'GLM-5.2': 64_000 } })
     expect(options.every((option) => option.enabled)).toBe(true)
@@ -720,6 +740,35 @@ describe('GLM 目录装配成设置面模型行', () => {
       { enabledModelIds: ['GLM-9.9-experimental'] },
     )
     expect(opted!.enabled).toBe(true)
+  })
+})
+
+describe('GLM 模型 ID 规范化', () => {
+  it('已知 id 用目录拼写，未知 id 原样保留', () => {
+    expect(canonicalGlmModelId('glm-5.4')).toBe('GLM-5.4')
+    expect(canonicalGlmModelId(' GLM-5.4 ')).toBe('GLM-5.4')
+    // 未知 id 原样返回：目录由上游 /models 决定，这一份可能还没转录到它。
+    expect(canonicalGlmModelId('glm-9.9-experimental')).toBe('glm-9.9-experimental')
+    expect(canonicalGlmModelIds(['glm-5.4', 'GLM-5.4', 'custom', 'custom']))
+      .toEqual(['GLM-5.4', 'custom'])
+  })
+
+  it('忽略大小写后命中多行时保持原样', () => {
+    const entry = GLM_MODEL_CATALOG[0]!
+    const ambiguous = [entry, { ...entry, id: 'glm-5.4' }]
+    expect(canonicalGlmModelId('Glm-5.4', ambiguous)).toBe('Glm-5.4')
+  })
+
+  it('覆盖键冲突时规范键优先，否则固定按键序取首个', () => {
+    const canonicalFirst = canonicalGlmModelOverrideKeys({ 'glm-5.4': 1, 'GLM-5.4': 2 })
+    const canonicalLast = canonicalGlmModelOverrideKeys({ 'GLM-5.4': 2, 'glm-5.4': 1 })
+    // 与对象枚举顺序无关：两种写法必须给出同一份结果。
+    expect(canonicalFirst).toEqual({ 'GLM-5.4': 2 })
+    expect(canonicalLast).toEqual(canonicalFirst)
+
+    const aliases = canonicalGlmModelOverrideKeys({ 'glm-5.4': 1, 'Glm-5.4': 2 })
+    expect(aliases).toEqual(canonicalGlmModelOverrideKeys({ 'Glm-5.4': 2, 'glm-5.4': 1 }))
+    expect(aliases).toEqual({ 'GLM-5.4': 2 })
   })
 })
 

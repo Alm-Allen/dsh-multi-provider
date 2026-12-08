@@ -430,4 +430,57 @@ describe('Qoder 设置卡片', () => {
     expect(emptyGroup.textContent).toContain(zh.cacheEmpty)
     expect(emptyGroup.textContent).not.toContain('0%')
   })
+
+  it('SOTA 开关行画出当前值，点一下就提交一个开关补丁', async () => {
+    const { node, calls } = await mountSection(status({ sotaModelsRequireCredits: true }))
+    const modelsGroup = groupOf(node, zh.modelsSection)
+    const row = [...modelsGroup.querySelectorAll<HTMLElement>('.dshq-switch-row')]
+      .find((element) => element.textContent?.includes(zh.sotaModelsRequireCredits))!
+    expect(row).toBeDefined()
+    expect(row.querySelector('input')?.checked).toBe(true)
+    // 说明文字与标题在同一行里：开关说的是什么，用户不用去别处找。
+    expect(row.textContent).toContain(zh.sotaModelsRequireCreditsHint)
+
+    await act(async () => {
+      row.querySelector('input')!.click()
+    })
+    const settings = calls.filter((call) => call.url === PREFIX + '/settings')
+    expect(settings.at(-1)?.body).toEqual({ sotaModelsRequireCredits: false })
+  })
+
+  it('倍率画在模型行尾；上游没声明时整格不画（不补一个 1×），错峰横幅只在有价格时出现', async () => {
+    const priced = await mountSection(status({
+      models: [
+        model('Lite', { enabled: true, priceFactor: 0.16 }),
+        model('Free', { enabled: true, priceFactor: 0 }),
+        model('Unknown', { enabled: true }),
+      ],
+    }))
+    const metas = [...priced.node.querySelectorAll<HTMLElement>('.dsh-mcl-meta')].map((element) => element.textContent)
+    expect(metas).toEqual(['0.16×', zh.modelRowFree])
+    // 有价格才谈错峰：这是目录之外的另一半事实。
+    expect(priced.node.querySelector('.dshq-promotion')).not.toBeNull()
+    await act(async () => root!.unmount())
+    root = null
+    container?.remove()
+    container = null
+
+    const unpriced = await mountSection(status())
+    expect(unpriced.node.querySelectorAll('.dsh-mcl-meta')).toHaveLength(0)
+    expect(unpriced.node.querySelector('.dshq-promotion')).toBeNull()
+  })
+
+  it('签到开启后多出一个「全号池自动领取」开关行，关闭时不渲染', async () => {
+    const on = await mountSection(status({ checkinEnabled: true, checkinAutoClaim: true }))
+    const checkinGroup = groupOf(on.node, zh.checkinTitle)
+    expect(checkinGroup.textContent).toContain(zh.checkinAutoToggle)
+    await act(async () => root!.unmount())
+    root = null
+    container?.remove()
+    container = null
+
+    const off = await mountSection(status({ checkinEnabled: false }))
+    const offGroup = groupOf(off.node, zh.checkinTitle)
+    expect(offGroup.textContent).not.toContain(zh.checkinAutoToggle)
+  })
 })

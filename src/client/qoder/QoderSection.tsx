@@ -39,6 +39,7 @@ import { useQoderSection, type QoderSectionProps } from './useQoderSection.ts'
 import { useLineDict } from '../common/line-locale.ts'
 import { LineProxySection } from '../common/LineProxySection.tsx'
 import { QoderCheckin } from './QoderCheckin.tsx'
+import { QoderSwitchRow } from './QoderSwitchRow.tsx'
 
 /** 百分比，最多一位小数；调用方已经排除了非有限值。 */
 function percentText(ratio: number): string {
@@ -115,6 +116,77 @@ export function qoderModelRowHint(model: QoderModelOption, t: typeof zh = zh): s
   return `${capacity} · ${input} · ${efforts} · ${output}`
 }
 
+/**
+ * 行尾倍率：目录 `price_factor` 是消耗倍率，`0` 表示免费。
+ *
+ * 上游没声明时返回 undefined，让组件整格不渲染——不能补一个 1×：那会把「不知道」
+ * 说成「跟别的模型一样贵」。
+ */
+export function qoderModelMultiplier(model: QoderModelOption, t: typeof zh = zh): string | undefined {
+  const factor = model.priceFactor
+  if (factor === undefined) return undefined
+  if (factor === 0) return t.modelRowFree
+  // 上游给的是有限小数（0.1 / 0.16 / 0.5）；抹掉二进制浮点可能带出的尾差。
+  return String(Math.round(factor * 10_000) / 10_000) + '×'
+}
+
+const QODER_OFFPEAK_START_MS = 22 * 60 * 60 * 1000
+const QODER_OFFPEAK_END_MS = 8 * 60 * 60 * 1000
+const QODER_UTC8_OFFSET_MS = 8 * 60 * 60 * 1000
+const DAY_MS = 24 * 60 * 60 * 1000
+
+/** 倒计时格式固定为 `HH:MM:SS`，与官方客户端的 "07:18:17" 一致。 */
+function formatCountdown(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000))
+  const hours = Math.floor(total / 3600)
+  const minutes = Math.floor((total % 3600) / 60)
+  const seconds = total % 60
+  return [hours, minutes, seconds].map((part) => String(part).padStart(2, '0')).join(':')
+}
+
+export interface QoderPromotionState {
+  /** 当前是否已经进入错峰时段。 */
+  live: boolean
+  /** 未进入时段时到 22:00 的倒计时；已进入时为 `00:00:00`。 */
+  countdown: string
+}
+
+/**
+ * Qoder 的错峰折扣是全局时段：**22:00–08:00（UTC+8）**。
+ *
+ * 与模型目录里的 `price_factor` 分开计算：目录给当前倍率，时段回答「什么时候便宜」。
+ * 时段是上游公开的活动规则，所以按 UTC+8 的钟点判断，不跟随本机时区。
+ */
+export function qoderPromotionState(now: number): QoderPromotionState {
+  const utc8Ms = now + QODER_UTC8_OFFSET_MS
+  const msOfDay = ((utc8Ms % DAY_MS) + DAY_MS) % DAY_MS
+  const live = msOfDay >= QODER_OFFPEAK_START_MS || msOfDay < QODER_OFFPEAK_END_MS
+  return {
+    live,
+    countdown: live ? '00:00:00' : formatCountdown(QODER_OFFPEAK_START_MS - msOfDay),
+  }
+}
+
+/** 错峰横幅：每秒自更新，文案与时段说明都走当前 locale。 */
+export function QoderPromotionBanner({ t, now }: { t: typeof zh; now?: number }): React.JSX.Element {
+  const [clock, setClock] = React.useState(() => now ?? Date.now())
+  React.useEffect(() => {
+    if (now !== undefined) return undefined
+    const timer = setInterval(() => setClock(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [now])
+  const state = qoderPromotionState(now ?? clock)
+  const text = state.live
+    ? t.promotionLive
+    : t.promotionUpcoming.replace('{countdown}', state.countdown)
+  return (
+    <div className="dshq-promotion" data-live={state.live} title={t.promotionWindow}>
+      <span>{text}</span>
+      <span className="dshq-promotion-window">{t.promotionWindowShort}</span>
+    </div>
+  )
+}
+
 export function QoderSection({ onModelChange }: QoderSectionProps = {}): React.JSX.Element {
   const { state, derived, actions } = useQoderSection({ onModelChange })
   const {
@@ -129,10 +201,13 @@ export function QoderSection({ onModelChange }: QoderSectionProps = {}): React.J
     setRegion, login: startLogin, cancelLogin, submitPaste, setPasteValue, togglePaste, adopt,
     clearAdoptResult, accountAction, setStrategy, toggleModel, setAllModels, saveContextWindow,
     resetContextWindow, resetAllContextWindows, updateContextDraft, setDefaultReasoningEffort,
-    refreshQuota, refreshCatalog, testConnection, setCheckinEnabled,
+    refreshQuota, refreshCatalog, testConnection, setCheckinEnabled, setCheckinAutoClaim,
+    setSotaModelsRequireCredits,
   } = actions
 
   const t = useLineDict(NS_QODER, zh)
+  // 只有实时目录带来价格时才谈错峰：随包兜底表没有价格，不能凭时段暗示折扣。
+  const hasPricing = models.some((model) => model.priceFactor !== undefined)
 
   if (loading) {
     return (
@@ -428,21 +503,34 @@ export function QoderSection({ onModelChange }: QoderSectionProps = {}): React.J
           </button>
         </div>
         <p className="dsha-muted dsha-models-hint">{t.modelsHint}</p>
+        <QoderSwitchRow
+          title={t.sotaModelsRequireCredits}
+          hint={t.sotaModelsRequireCreditsHint}
+          checked={status?.sotaModelsRequireCredits === true}
+          disabled={busy !== null}
+          onChange={(checked) => { void setSotaModelsRequireCredits(checked) }}
+        />
+        {hasPricing ? <QoderPromotionBanner t={t} /> : null}
         {models.length === 0 ? (
           <div className="dsha-empty">{t.modelsUnavailable}</div>
         ) : (
           <>
             <ModelChecklist
-              items={models.map((model: QoderModelOption) => ({
-                id: model.id,
-                name: model.name,
-                // 逐模型的一行能力：窗口 · 输入模态 · 档位 · 输出预算。曾经不画
-                // （「模型行下面不需要介绍文字」指的是 host 那段散文式 hint），
-                // 但一行数据与一段介绍不是同一件事——用户要在勾选时就知道这个
-                // 模型能收多大的上下文、收不收图、有几档思考。
-                hint: qoderModelRowHint(model, t),
-                enabled: model.enabled,
-              }))}
+              items={models.map((model: QoderModelOption) => {
+                const multiplier = qoderModelMultiplier(model, t)
+                return {
+                  id: model.id,
+                  name: model.name,
+                  // 逐模型的一行能力：窗口 · 输入模态 · 档位 · 输出预算。曾经不画
+                  // （「模型行下面不需要介绍文字」指的是 host 那段散文式 hint），
+                  // 但一行数据与一段介绍不是同一件事——用户要在勾选时就知道这个
+                  // 模型能收多大的上下文、收不收图、有几档思考。
+                  hint: qoderModelRowHint(model, t),
+                  // 倍率是选择成本，和能收多大上下文一样属于「勾选前就该知道」的事实。
+                  ...(multiplier === undefined ? {} : { meta: multiplier }),
+                  enabled: model.enabled,
+                }
+              })}
               busy={busy !== null}
               onToggle={toggleModel}
               onToggleAll={setAllModels}
@@ -583,6 +671,13 @@ export function QoderSection({ onModelChange }: QoderSectionProps = {}): React.J
                         {t.quotaUsed} {percentText(bucket.used / bucket.total)}
                       </span>
                     )}
+                    {bucket.expiresAt !== undefined && (
+                      <span className="dshq-quota-meta">
+                        {bucket.expiresAt !== null
+                          ? t.quotaBucketExpiresAt.replace('{time}', formatDate(bucket.expiresAt))
+                          : t.quotaBucketNoExpiry}
+                      </span>
+                    )}
                   </div>
                 ))}
               </div>
@@ -595,6 +690,8 @@ export function QoderSection({ onModelChange }: QoderSectionProps = {}): React.J
       <QoderCheckin
         enabled={status?.checkinEnabled === true}
         onToggle={(next) => { void setCheckinEnabled(next) }}
+        autoClaim={status?.checkinAutoClaim === true}
+        onAutoClaimToggle={(next) => { void setCheckinAutoClaim(next) }}
         t={t}
       />
       <LineProxySection line="qoder" />

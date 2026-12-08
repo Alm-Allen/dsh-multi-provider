@@ -10,8 +10,8 @@ export const STYLE_ID = 'dsh-qoder-settings-style'
  * （.dsha-page / .dsha-group / .dsha-row / 计量条 .dsha-meter-* 等）由兄弟线路的安装器
  * 负责；本卡直接用它们，不在这里再写一遍。
  *
- * 本文件只声明别处没有的三样：登录流程块（临时内容）、兜底入口行与 PAT 粘贴面板、
- * 等宽文本与额度桶列表。
+ * 本文件只声明别处没有的几样：登录流程块（临时内容）、兜底入口行与 PAT 粘贴面板、
+ * 等宽文本与额度桶列表、错峰折扣横幅、设置开关行。
  *
  * 前缀统一 .dshq-（Qoder），不与任何兄弟线路的选择器相撞。
  */
@@ -29,6 +29,10 @@ export function installQoderStyles(): void {
 .dshq-paste-row input{flex:1 1 260px;min-width:200px}
 .dshq-mono{font-family:var(--ds-font-family-code);font-size:11px;overflow-wrap:anywhere}
 .dshq-model-meta{color:var(--dsw-alias-label-tertiary);font-size:11px;margin-left:5px}
+/* 错峰折扣横幅：全局时段，不是单行模型属性；颜色只做提示，不替代倍率本身。 */
+.dshq-promotion{align-items:center;background:color-mix(in srgb,#3fb950 10%,transparent);border:0.5px solid color-mix(in srgb,#3fb950 35%,transparent);border-radius:7px;color:#3fb950;display:flex;flex-wrap:wrap;font-size:12px;gap:4px 10px;line-height:1.4;margin:8px 0 2px;padding:6px 9px}
+.dshq-promotion[data-live=true]{background:color-mix(in srgb,#3fb950 16%,transparent)}
+.dshq-promotion-window{color:var(--dsw-alias-label-tertiary);font-size:11px;margin-left:auto;white-space:nowrap}
 /* 额度桶列表：一桶一行，绝对量（剩余 / 总额 + 单位），不是百分比进度条——
    桶的额度语义是「量」，画成百分比需要先发明一个分母。 */
 .dshq-quota-list{display:flex;flex-direction:column;gap:9px;margin-top:12px}
@@ -54,6 +58,19 @@ export function installQoderStyles(): void {
 .dshq-details>summary::-webkit-details-marker{display:none}
 .dshq-details[open]>summary{color:var(--dsw-alias-label-primary)}
 .dshq-details>p{color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:1.55;margin:9px 0 0}
+
+/* 开关行：沿用 .dsha-pref-row 的标题/说明排版，右侧是开关而不是行首的原生复选框。 */
+.dshq-switch-row{cursor:pointer}
+.dshq-switch-row[data-disabled]{cursor:default}
+.dshq-switch-text{display:flex;flex:1 1 auto;flex-direction:column;gap:3px;min-width:0}
+.dshq-switch-text>.dsha-muted{display:block}
+.dshq-switch{appearance:none;-webkit-appearance:none;background:var(--dsw-specific-selector,rgba(127,127,127,.28));border:0;border-radius:10px;box-sizing:border-box;cursor:pointer;flex:none;height:20px;margin:0;padding:2px;transition:background-color .15s;width:34px}
+.dshq-switch::before{background:#fff;border-radius:50%;box-shadow:0 1px 2px rgba(0,0,0,.25);content:'';display:block;height:16px;transition:transform .15s;width:16px}
+.dshq-switch:checked{background:var(--dsw-alias-brand-primary,#397ee8)}
+.dshq-switch:checked::before{transform:translateX(14px)}
+.dshq-switch:focus-visible{outline:2px solid color-mix(in srgb,var(--dsw-alias-brand-primary,#397ee8) 55%,transparent);outline-offset:2px}
+.dshq-switch:disabled{cursor:default;opacity:.5}
+@media(prefers-reduced-motion:reduce){.dshq-switch,.dshq-switch::before{transition:none}}
 
 .dsha-badge.dshq-adopted{background:color-mix(in srgb,var(--dsw-alias-button-info-fill,#397ee8) 16%,var(--dsw-alias-bg-layer-1));border-color:color-mix(in srgb,var(--dsw-alias-button-info-fill,#397ee8) 45%,var(--dsw-alias-border-l2));color:var(--dsw-alias-label-primary)}
 `, STYLE_ID)

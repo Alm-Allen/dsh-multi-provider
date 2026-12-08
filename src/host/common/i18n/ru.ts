@@ -81,6 +81,7 @@ export const ru: Record<HostLocaleKey, string> = {
   'qo.storeUnsupportedPlatform': 'Хранилище учётных данных {label} поддерживает только Windows, macOS и Linux.',
   'qo.encryptedWriteVerifyFailed': 'Запись зашифрованных учётных данных {provider} не прошла проверку',
   'qo.modelSettingsWriteFailed': 'Запись настроек моделей {provider} не удалась: сохранённый выбор отличается от только что записанного',
+  'qo.sotaUnavailable': '{provider}: модели SOTA доступны только аккаунтам с неистёкшими эксклюзивными кредитами SOTA и положительным остатком; сейчас подходящих аккаунтов нет.',
   'sc.poolAccountFieldInvalid': '{provider}: недопустимое поле аккаунта пула: {key}',
   'sc.poolCredentialInvalid': 'Недопустимые учётные данные пула {provider}',
   'sc.poolCredentialNoAccess': 'В учётных данных пула {provider} нет поля access',

@@ -58,12 +58,16 @@ import {
   clearCachedQoderModelCatalog,
   getCachedQoderModelCatalog,
   getQoderCosyVersion,
+  loadQoderQuota,
   qoderCatalogIsLive,
   qoderChatUrl,
   qoderCosyIdentityOf,
   type QoderUpstreamCredential,
 } from './client.ts'
-import { buildQoderCosyHeaders, encodeQoderBody } from './cosy.ts'
+import { buildQoderCosyHeaders, encodeQoderGenerationBody } from './cosy.ts'
+import { disableQoderCompression, isQoderCompressionRejection, qoderWireBody } from './request-compression.ts'
+import { QoderBusinessLifecycle } from './business-lifecycle.ts'
+import { isQoderSotaModel, isQoderSotaModelEntry, qoderSotaRemaining } from './sota.ts'
 import {
   bundledQoderCatalog,
   catalogSize,
@@ -81,16 +85,21 @@ import {
   createQoderReplayDiagnostics,
   createQoderStreamState,
   type QoderReplayDiagnostics,
+  isQoderPaidConfirmFailure,
   isQoderQueueFailure,
   qoderQueueExhaustedError,
   qoderQueueHintOf,
   type QoderQueueHint,
   offloadOldestQoderRequestImages,
   processQoderStreamLine,
+  qoderBusinessName,
   qoderRequestOptionsFor,
+  qoderRequestSetId,
+  qoderSessionId,
   resolveRequestImages,
 } from './mapper.ts'
 import { clearQoderQueuePosition, recordQoderQueuePosition, recordQoderQueueWait } from './queue-state.ts'
+import { parseQoderQueueComment, QoderQueueLease, type QoderQueueStatus } from './queue-lifecycle.ts'
 import {
   QoderCredentialStore,
   QoderModelSettingsStore,
@@ -301,6 +310,13 @@ export const QODER_QUEUE_WAIT_TOTAL_CAP_MS = 90_000
  * 又不会让用户在没有反馈的情况下被挂几分钟。
  */
 export const QODER_OUTAGE_WAIT_TOTAL_CAP_MS = 90_000
+/**
+ * SOTA 保护在请求路径上等额度确认的上限。
+ *
+ * 超时按「没有可证明的积分」处理：宁可让用户看到一句明确的失败，也不要用普通 Credits
+ * 悄悄替 SOTA 模型付账。
+ */
+const QODER_SOTA_QUOTA_TIMEOUT_MS = 5_000
 /** 服务级排队最多等待次数（90 秒 / 30 秒）。 */
 export const QODER_OUTAGE_WAITS_MAX = 3
 
@@ -408,6 +424,8 @@ export class QoderAdapter extends LlmAdapter {
   private readonly options: QoderAdapterOptions
   /** 把主回合的 effort 带给压缩/时间线/评审等辅助请求（否则前缀缓存整段失效）。 */
   private readonly effortMemory = new SessionEffortMemory()
+  /** 业务回合的开合记账：同一次提问的每一步共用 id 与 begin_at。 */
+  private readonly business = new QoderBusinessLifecycle()
 
   constructor(
     store: QoderCredentialStore = new QoderCredentialStore(),
@@ -472,8 +490,13 @@ export class QoderAdapter extends LlmAdapter {
     excludeIds?: ReadonlySet<string>,
     sessionId?: string,
     model?: string,
+    settings?: QoderModelSettings,
   ): Promise<QoderPickedCredential> {
     const fetchFn = this.options.fetchFn ?? fetch
+    // SOTA 模型走硬过滤：普通 Credits 再充足也不能替它付账。
+    if (settings?.sotaModelsRequireCredits === true && model !== undefined && isQoderSotaModel(model)) {
+      return this.sotaCredentialFor(excludeIds, sessionId, model)
+    }
     if (this.accountPool !== null) {
       const affinity = this.cacheAffinityEnabled() ? qoderAffinityHint(sessionId) : undefined
       // 模型只在一个区域存在时，先把该区域账号排在前面；两区都有或目录没这个 id
@@ -500,6 +523,96 @@ export class QoderAdapter extends LlmAdapter {
       )
     }
     return { accountId: null, credentials: upstreamCredentialOf(stored) }
+  }
+
+  /** 当前部署是否至少有一个账号能证明仍有可用 SOTA 积分。 */
+  private async hasSotaCredits(region?: QoderRegion): Promise<boolean> {
+    const fetchFn = this.options.fetchFn ?? fetch
+    if (this.accountPool !== null) {
+      return (await this.accountPool.sotaAccountIds({
+        fetchFn,
+        timeoutMs: QODER_SOTA_QUOTA_TIMEOUT_MS,
+        ...(region === undefined ? {} : { regions: [region] }),
+      })).length > 0
+    }
+    const stored = await this.store.read()
+    if (stored === null || (region !== undefined && stored.region !== region)) return false
+    const read = await loadQoderQuota(upstreamCredentialOf(stored), {
+      fetchFn,
+      cacheKey: stored.uid ?? stored.accessToken,
+      signal: AbortSignal.timeout(QODER_SOTA_QUOTA_TIMEOUT_MS),
+    })
+    return read.ok && qoderSotaRemaining(read.snapshot) > 0
+  }
+
+  /** SOTA 请求在没有合格账号时的失败：明确的额度问题，不是「重新登录」。 */
+  private sotaUnavailableError(): LlmError {
+    return new LlmError(
+      t('qo.sotaUnavailable', { provider: PROVIDER_NAME }),
+      'QUOTA',
+    )
+  }
+
+  /**
+   * SOTA 请求的硬过滤选号。
+   *
+   * 先用池级扫描缩小候选，再对最终选中的账号强制重读一次额度；读失败、已过期或余额不为正
+   * 都把它移出本轮，绝不回落到普通 Credits 账号。
+   */
+  private async sotaCredentialFor(
+    excludeIds: ReadonlySet<string> | undefined,
+    sessionId: string | undefined,
+    model: string,
+  ): Promise<QoderPickedCredential> {
+    const fetchFn = this.options.fetchFn ?? fetch
+    if (this.accountPool === null) {
+      const stored = await this.store.read()
+      if (stored === null) throw this.sotaUnavailableError()
+      const credentials = upstreamCredentialOf(stored)
+      const read = await loadQoderQuota(credentials, {
+        fetchFn,
+        force: true,
+        cacheKey: stored.uid ?? stored.accessToken,
+        signal: AbortSignal.timeout(QODER_SOTA_QUOTA_TIMEOUT_MS),
+      })
+      if (!read.ok || qoderSotaRemaining(read.snapshot) <= 0) throw this.sotaUnavailableError()
+      return { accountId: null, credentials }
+    }
+
+    const rejected = new Set(excludeIds ?? [])
+    const modelRegions = this.modelRegions(model)
+    for (;;) {
+      const data = await this.accountPool.read()
+      const allowed = new Set(await this.accountPool.sotaAccountIds({
+        fetchFn,
+        timeoutMs: QODER_SOTA_QUOTA_TIMEOUT_MS,
+        ...(modelRegions.length === 0 ? {} : { regions: modelRegions }),
+      }))
+      const candidates = data.accounts.filter((account) => allowed.has(account.id)
+        && !rejected.has(account.id)
+        && (modelRegions.length !== 1 || modelRegions.includes(account.region)))
+      if (candidates.length === 0) throw this.sotaUnavailableError()
+      const candidateIds = new Set(candidates.map((account) => account.id))
+      const blocked = new Set(data.accounts.filter((account) => !candidateIds.has(account.id)).map((account) => account.id))
+      const affinity = this.cacheAffinityEnabled() ? qoderAffinityHint(sessionId) : undefined
+      const preferred = [...new Set([...(affinity?.preferAccountIds ?? []), ...candidateIds])]
+      const effective = await this.accountPool.getEffectiveCredential(
+        new Set([...rejected, ...blocked]),
+        fetchFn,
+        { preferAccountIds: preferred },
+      )
+      const read = await loadQoderQuota(effective.credentials, {
+        fetchFn,
+        force: true,
+        cacheKey: effective.account.id,
+        signal: AbortSignal.timeout(QODER_SOTA_QUOTA_TIMEOUT_MS),
+      })
+      if (read.ok && qoderSotaRemaining(read.snapshot) > 0) {
+        rememberQoderAffinity(sessionId, effective.account.id)
+        return { accountId: effective.account.id, credentials: upstreamCredentialOf(effective.credentials) }
+      }
+      rejected.add(effective.account.id)
+    }
   }
 
   /**
@@ -535,7 +648,12 @@ export class QoderAdapter extends LlmAdapter {
     const credentials = await this.metadataCredential().catch(() => null)
     if (credentials === null) return []
     const region = credentials.region
-    const available = this.catalog(region)
+    let available = this.catalog(region)
+    // SOTA 保护开启而当前没有任何账号能证明有 SOTA 积分时，这两个模型**隐藏**而不是
+    // 显示出来再报错：选择器里出现一个必然失败的模型比少一个更糟。
+    if (settings.sotaModelsRequireCredits === true && !(await this.hasSotaCredits(region))) {
+      available = available.filter((model) => !isQoderSotaModelEntry(model))
+    }
     // 三态：null / undefined = 不过滤（全选），[] = 用户全关，非空 = 白名单。
     //
     // **收敛只在实时目录上做，兜底表不做白名单过滤。** 理由是两套 id 词汇表不是同一套：
@@ -573,6 +691,12 @@ export class QoderAdapter extends LlmAdapter {
     const settings = await this.settings()
     const credentials = await this.metadataCredential().catch(() => null)
     const region = credentials?.region ?? 'global'
+    // 解析即拒绝：DSH 会在发请求前解析一次模型，这里明确失败比发出去再被拒更省一次往返。
+    if (settings.sotaModelsRequireCredits === true
+      && isQoderSotaModel(model)
+      && !(await this.hasSotaCredits(region))) {
+      throw this.sotaUnavailableError()
+    }
     const catalog = this.catalog(region)
     const entry = resolveQoderModel(model, catalog, region)
     const override = settings.contextWindowOverrides[model]
@@ -632,21 +756,24 @@ export class QoderAdapter extends LlmAdapter {
    * 只在实时目录上存在明确多模型时做轮询切换；仅剩兜底表（无实时目录）且没有显式
    * 白名单时不盲切，避免冷启动在未知目录上空转。
    */
-  private nextQueuedFallbackModel(
+  private async nextQueuedFallbackModel(
     currentModel: string,
     triedModels: ReadonlySet<string>,
     region: QoderRegion,
     settings: QoderModelSettings,
-  ): string | undefined {
+  ): Promise<string | undefined> {
     const live = qoderCatalogIsLive(region)
     const available = this.catalog(region)
+    // 换模型也不能绕过 SOTA 保护：没有积分时它不算候选。
+    const sotaAvailable = settings.sotaModelsRequireCredits !== true || await this.hasSotaCredits(region)
     if (!live && (settings.enabledModelIds === null || settings.enabledModelIds === undefined)) {
       return undefined
     }
     const selected = convergeQoderSelection(settings.enabledModelIds ?? null, live, available)
     const allow = selected === null ? null : new Set(selected)
     const enabled = available
-      .filter((model) => allow === null || allow.has(model.id))
+      .filter((model) => (allow === null || allow.has(model.id))
+        && (sotaAvailable || !isQoderSotaModelEntry(model)))
       .map((model) => model.id)
     if (enabled.length <= 1) return undefined
 
@@ -696,12 +823,85 @@ export class QoderAdapter extends LlmAdapter {
     const triedAccounts = new Set<string>()
     const triedModels = new Set<string>([options.model])
     let currentModel = options.model
-    let picked = await this.credentialFor(triedAccounts, options.sessionId, currentModel)
+    let picked = await this.credentialFor(triedAccounts, options.sessionId, currentModel, settings)
     // 排队等待的本回合记账：次数与累计毫秒，两者都有上限（见 qoderQueueWaitMs）。
     let queueWaits = 0
     let queueWaitedMs = 0
     const queueSleep = this.options.queueSleep ?? sleepAbortable
+    let currentRequestSetId: string | undefined
+    let currentRequestId: string | undefined
+    let currentUpstreamKey = options.model
+    let queueLease: QoderQueueLease | undefined
+    let queueLeaseUid: string | null | undefined
+    let queueLeaseModel: string | undefined
+    /** 本次生成以什么形态结束：闭合业务回合时按它选 stage。 */
+    let terminalKind: 'tool-calls' | 'max-tokens' | 'stop' | 'error' | 'aborted' | null = null
+    let streamFailed = false
+    // 付费确认按账号记账：每个账号最多自动确认一次；确认头在发包时消费，后续重试不再带。
+    const paidConfirmAttempted = new Set<string>()
+    const paidConfirmPending = new Set<string>()
+    const accountKeyOf = (): string =>
+      picked.accountId ?? picked.credentials.uid ?? picked.credentials.email ?? 'single'
 
+    /** 排队被观察到时才建立租约；没有排队的普通请求不产生任何额外上游调用。 */
+    const ensureQueueLease = (): QoderQueueLease | undefined => {
+      if (currentRequestSetId === undefined || currentRequestId === undefined) return undefined
+      const uid = picked.credentials.uid
+      if (queueLease !== undefined && (queueLeaseUid !== uid || queueLeaseModel !== currentUpstreamKey)) {
+        void queueLease.finish()
+        queueLease = undefined
+      }
+      if (queueLease === undefined) {
+        queueLease = new QoderQueueLease({
+          requestSetId: currentRequestSetId,
+          requestId: currentRequestId,
+          sessionId: options.sessionId,
+          modelKey: currentUpstreamKey,
+          region: picked.credentials.region,
+          credentials: picked.credentials,
+          fetchFn,
+        })
+        queueLeaseUid = uid
+        queueLeaseModel = currentUpstreamKey
+      }
+      return queueLease
+    }
+
+    /** 队列状态与错误报文里的排队事实走同一个胶囊（见 queue-state.ts）。 */
+    const applyQueueStatus = (status: QoderQueueStatus | undefined): void => {
+      if (status === undefined) return
+      if (!status.isQueued) {
+        clearQoderQueuePosition()
+        return
+      }
+      const hint: QoderQueueHint = {
+        isQueued: true,
+        ...(status.queueCount === undefined ? {} : { queueCount: status.queueCount }),
+        ...(status.retryAfterSeconds === undefined ? {} : { retryAfterSeconds: status.retryAfterSeconds }),
+        ...(status.serviceAvailable === undefined ? {} : { serviceAvailable: status.serviceAvailable }),
+        ...(status.modelKey === undefined ? {} : { modelKey: status.modelKey }),
+      }
+      if (recordQoderQueuePosition(hint) === undefined) recordQoderQueueWait(hint)
+    }
+
+    /** 只有排队注释才值得查一次队列状态：普通帧上打上游是纯浪费。 */
+    const observeQueueComment = (line: string): void => {
+      const comment = parseQoderQueueComment(line)
+      if (comment === undefined) return
+      const lease = ensureQueueLease()
+      if (lease === undefined) return
+      lease.register(comment.queueType)
+      void lease.poll().then(applyQueueStatus).catch(() => undefined)
+    }
+
+    /** 记下终止帧的种类；业务回合用它在 finally 里决定 complete 还是 abort。 */
+    const observeTerminal = (chunk: StreamChunk): void => {
+      if (chunk.type === 'finish') terminalKind = chunk.reason.kind
+    }
+
+    // 整个循环包一层 try/finally：业务回合与排队租约必须在**任何**出口闭合
+    // （正常结束、抛错、取消），否则上游那边会一直挂着一个没有 finish 的回合。
+    try {
     const handlePreContentFailure = async (
       failure: LlmError,
       responseHeaders?: Headers,
@@ -710,6 +910,13 @@ export class QoderAdapter extends LlmAdapter {
         const hint = qoderQueueHintOf(failure)
         // 让输入框胶囊能看到「排在第 N 位」：只在真的排进队列时记（见 queue-state.ts）。
         if (recordQoderQueuePosition(hint) === undefined) recordQoderQueueWait(hint)
+        // 报错报文里也可能出现排队事实：这时同样要建立并查询租约，否则这一轮永远
+        // 不会调用 finish，lease 会留到服务端 TTL。
+        const queuedLease = ensureQueueLease()
+        if (queuedLease !== undefined) {
+          queuedLease.register()
+          void queuedLease.poll().then(applyQueueStatus).catch(() => undefined)
+        }
         // serviceAvailable=false + queueCount=0 是**账号级托管队列**，不是单模型容量：
         // 换模型/换账号只会制造更多排队条目，必须留在同一模型上等。
         // 只有真的排进队列（queueCount > 0）时，换一个不排队的模型才有意义。
@@ -718,7 +925,7 @@ export class QoderAdapter extends LlmAdapter {
           && (hint.queueCount ?? 0) === 0
         if (qoderQueueMode() === 'fast') throw failure
         if (!serviceOutage) {
-          const nextModel = this.nextQueuedFallbackModel(
+          const nextModel = await this.nextQueuedFallbackModel(
             currentModel,
             triedModels,
             picked.credentials.region,
@@ -731,7 +938,7 @@ export class QoderAdapter extends LlmAdapter {
           }
           if (picked.accountId !== null && this.accountPool !== null) {
             if (await this.accountPool.hasAnotherAvailableAccount(triedAccounts)) {
-              picked = await this.credentialFor(triedAccounts, options.sessionId, currentModel)
+              picked = await this.credentialFor(triedAccounts, options.sessionId, currentModel, settings)
               return true
             }
           }
@@ -755,6 +962,17 @@ export class QoderAdapter extends LlmAdapter {
         return false
       }
 
+      // 上游要求确认改用 Credits 付费续用：带确认头重发一次，而不是把这个账号标成冷却。
+      // 每个账号只自动确认一次——用户没同意就无限重试，等于替他把钱花掉了。
+      if (failure.code === 'QUOTA' && isQoderPaidConfirmFailure(failure)) {
+        const key = accountKeyOf()
+        if (!paidConfirmAttempted.has(key)) {
+          paidConfirmAttempted.add(key)
+          paidConfirmPending.add(key)
+          return true
+        }
+      }
+
       if (picked.accountId !== null && this.accountPool !== null) {
         if (failure.code === 'RATE_LIMIT' || failure.code === 'QUOTA') {
           const after = responseHeaders === undefined ? undefined : retryAfterMs(responseHeaders)
@@ -765,14 +983,14 @@ export class QoderAdapter extends LlmAdapter {
             .markCooldown(picked.accountId, after ?? QODER_POOL_COOLDOWN_MS, reason)
             .catch(() => undefined)
           if (await this.accountPool.hasAnotherAvailableAccount(triedAccounts)) {
-            picked = await this.credentialFor(triedAccounts, options.sessionId, currentModel)
+            picked = await this.credentialFor(triedAccounts, options.sessionId, currentModel, settings)
             return true
           }
         } else if (failure.code === 'AUTH') {
           // 凭据被拒是**这个账号**的事：保留它（重新授权才恢复），把它移出本次请求。
           await this.accountPool.markAuthFailed(picked.accountId, failure.message).catch(() => undefined)
           if (await this.accountPool.hasAnotherAvailableAccount(triedAccounts)) {
-            picked = await this.credentialFor(triedAccounts, options.sessionId, currentModel)
+            picked = await this.credentialFor(triedAccounts, options.sessionId, currentModel, settings)
             return true
           }
         }
@@ -790,7 +1008,20 @@ export class QoderAdapter extends LlmAdapter {
       })
       // 请求体拼一次、串行化一次；编码与签名都吃这同一份字节。
       const replay = createQoderReplayDiagnostics()
-      const bodyText = JSON.stringify(buildQoderChatRequest(
+      // request_set_id 按用户轮次稳定（工具步进不换），business.begin_at 同理：
+      // 两者一起决定上游把这一轮认成几次提问。
+      const requestSetId = qoderRequestSetId(options.sessionId, requestOptions.messages)
+      const businessBeginAt = this.business.begin({
+        id: requestSetId,
+        sessionId: qoderSessionId(picked.credentials.uid ?? '', entry.upstreamKey, options.sessionId),
+        modelKey: entry.upstreamKey,
+        name: qoderBusinessName(requestOptions.messages),
+        product: 'cli',
+        version: getQoderCosyVersion(),
+        // 标题、压缩这类辅助请求不是用户提问，不建业务回合。
+        auxiliary: options.purpose !== undefined,
+      }).beginAt
+      const chatRequest = buildQoderChatRequest(
         requestOptions,
         images,
         wireOptions,
@@ -798,15 +1029,20 @@ export class QoderAdapter extends LlmAdapter {
           modelKey: entry.upstreamKey,
           entry,
           cosyVersion: getQoderCosyVersion(),
+          businessBeginAt,
           sessionId: options.sessionId,
           // 当前账号：会话稳定段按「账号 + 模型」算，换账号就得换一段。
           uid: picked.credentials.uid,
           // 诊断只进本进程的计数器，不进 body：body 的字节是被签名覆盖的那一份。
           replay,
         },
-      ))
+      )
+      const bodyText = JSON.stringify(chatRequest)
+      currentRequestSetId = typeof chatRequest.request_set_id === 'string' ? chatRequest.request_set_id : undefined
+      currentRequestId = typeof chatRequest.request_id === 'string' ? chatRequest.request_id : undefined
+      currentUpstreamKey = entry.upstreamKey
       rememberQoderReplayDiagnostics(replay)
-      const encodedBody = encodeQoderBody(bodyText)
+      const encodedBody = await encodeQoderGenerationBody(bodyText, signal)
       const url = qoderChatUrl(region)
       const identity = qoderCosyIdentityOf(picked.credentials)
       const headers = buildQoderCosyHeaders(identity, {
@@ -817,13 +1053,20 @@ export class QoderAdapter extends LlmAdapter {
         modelKey: entry.upstreamKey,
         modelSource: entry.source,
       })
+      // 官方客户端在用户点「继续」后带这个头重发。头只发一次：发包即消费，
+      // 断线或排队后的普通重试不能再自动确认一次。
+      if (paidConfirmPending.delete(accountKeyOf())) headers['Cosy-Paid-Confirmed'] = 'true'
+      // 压缩发生在 COSY 编码与签名之后：签名覆盖的仍是 encodedBody，
+      // 传输层只把同一份 ASCII 字节换成 zstd 信封。
+      const wireBody = await qoderWireBody(encodedBody, url)
+      if (wireBody.compressed) headers['Content-Encoding'] = 'zstd'
 
       let response: Response
       try {
         response = await fetchFn(url, {
           method: 'POST',
           headers,
-          body: encodedBody,
+          body: wireBody.body,
           // 空闲看门狗拥有这个 deadline：它在出字时重置，所以一次又长又活跃的生成
           // 不会被一个墙钟上限砍断。
           signal,
@@ -842,6 +1085,12 @@ export class QoderAdapter extends LlmAdapter {
 
       if (!response.ok) {
         const detail = await response.text().catch(() => '')
+        // 上游没见过 zstd 时只拒绝一次：禁用该端点后回到 identity 重发，
+        // 不能把一次编码协商失败说成账号或模型错误。
+        if (wireBody.compressed && isQoderCompressionRejection(response.status, detail)) {
+          disableQoderCompression(url)
+          continue
+        }
         // 错误分类**只在 mapper 里**，本文件不再写第二份：两份分类器一定会漂。
         const failure = classifyQoderFailure(response.status, detail.slice(0, 600))
         if (await handlePreContentFailure(failure, response.headers)) {
@@ -874,7 +1123,9 @@ export class QoderAdapter extends LlmAdapter {
           for (const line of lines) {
             // 每个完整帧各上报一次；纯注释帧正是展示层计时会误判成静默的那种。
             activity?.pulse()
+            observeQueueComment(line)
             for (const chunk of processQoderStreamLine(line, state)) {
+              observeTerminal(chunk)
               yielded = true
               yield chunk
             }
@@ -884,7 +1135,9 @@ export class QoderAdapter extends LlmAdapter {
         buffer += decoder.decode()
         if (buffer.trim() !== '') {
           for (const line of buffer.split('\n')) {
+            observeQueueComment(line)
             for (const chunk of processQoderStreamLine(line, state)) {
+              observeTerminal(chunk)
               yielded = true
               yield chunk
             }
@@ -894,6 +1147,7 @@ export class QoderAdapter extends LlmAdapter {
         // 没有终止事件的流是被截断的回复，不是一份完整答案。
         assertQoderStreamComplete(state)
         for (const chunk of closeQoderStream(state)) {
+          observeTerminal(chunk)
           yielded = true
           yield chunk
         }
@@ -931,6 +1185,29 @@ export class QoderAdapter extends LlmAdapter {
         }
         void reader.cancel().catch(() => undefined)
       }
+    }
+    } catch (error) {
+      streamFailed = true
+      throw error
+    } finally {
+      // 业务回合的 stage 只由**这次回答的结局**决定：拿到终止帧才算 complete；
+      // 中止、被截断、抛错都是 abort（上游据此区分「答完了」与「半路断了」）。
+      // 辅助请求既不建回合也不闭合别人建的那个。
+      const finishStage = options.purpose !== undefined
+        ? null
+        : terminalKind === 'aborted' || options.signal?.aborted
+          ? 'abort'
+          : terminalKind === 'stop' || terminalKind === 'max-tokens'
+            ? 'complete'
+            : terminalKind === null && !streamFailed
+              ? 'abort'
+              : null
+      if (finishStage !== null && currentRequestSetId !== undefined) {
+        void this.business.finish(currentRequestSetId, picked.credentials, fetchFn, finishStage)
+      }
+      const lease = queueLease
+      queueLease = undefined
+      void lease?.finish()
     }
   }
 }

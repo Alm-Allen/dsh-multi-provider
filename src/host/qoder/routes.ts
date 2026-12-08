@@ -15,6 +15,8 @@
  * POST /connection/test  { } -> QoderConnectionDto（裸 DTO）
  * POST /quota            { } -> QoderStatusDto（强制刷新额度）
  * POST /catalog/refresh  { } -> QoderStatusDto
+ * GET  /checkin          -> QoderCheckinListDto（默认关闭；关闭时一个上游请求都不发）
+ * POST /checkin          { campaignId } -> { campaignId, grantId?, rewardCredits? }
  * \`\`\`
  *
  * 信封：除 \`/adopt\` 与 \`/connection/test\` 外一律 \`{ ok, value }\`（客户端的
@@ -33,7 +35,8 @@ import { t } from '../common/i18n/index.ts'
 import type { ContextWindowOverridePatch } from '../common/context-window-overrides.ts'
 import { QuotaRefresh } from '../common/quota-refresh.ts'
 import { isSameOriginMutation } from '../common/same-origin.ts'
-import { claimQoderCampaign, listQoderCampaigns, qoderCheckinCampaignDto } from './checkin.ts'
+import { listQoderCampaigns, qoderCheckinCampaignDto } from './checkin.ts'
+import { QoderCheckinAlreadyAttemptedError, QoderCheckinAutoClaimService } from './checkin-auto.ts'
 import { currentQoderQueuePosition } from './queue-state.ts'
 import type { AccountRotationStrategy } from '../../shared/account-pool-contracts.ts'
 import {
@@ -72,6 +75,7 @@ import {
   type QoderUpstreamCredential,
 } from './client.ts'
 import { buildQoderCosyHeaders } from './cosy.ts'
+import { isQoderSotaModelEntry, qoderSotaRemaining } from './sota.ts'
 import {
   catalogModelOptions,
   parseQoderModelListing,
@@ -108,6 +112,13 @@ const MAX_BODY_BYTES = 64 * 1024
 const QODER_CATALOG_OBSERVE_MS = DISCOVERY_TIMEOUT_MS + 5_000
 /** 上面那个等待的轮询间隔：目录刷新落地没有可订阅的完成信号，只能轻轮询。 */
 const QODER_CATALOG_OBSERVE_POLL_MS = 100
+/**
+ * SOTA 积分的后台补检间隔。
+ *
+ * 请求路径仍会在发送前对选中账号强制重读一次额度，这个定时器只负责让**可见模型列表**
+ * 跟得上积分变化（积分用完了，那两个模型该从选择器里消失），所以五分钟一次足够。
+ */
+const QODER_SOTA_REFRESH_INTERVAL_MS = 5 * 60 * 1000
 
 function sendJson(response: ServerResponse, status: number, body: unknown): void {
   response.writeHead(status, { 'Content-Type': 'application/json' })
@@ -169,16 +180,26 @@ function readOption<T>(value: T | (() => T) | undefined, fallback: T): T {
  * 设置来源：register 后端与文件后端形状不同，这里收敛成一个（与 step-code 同形）。
  */
 export interface QoderSettingsSource {
+  /** 设置存储完成预热；旧调用方没有这个接缝时按已就绪处理。 */
+  ready?(): Promise<void>
   status(): QoderModelSettings | Promise<QoderModelSettings>
   update(patch: QoderSettingsPatch): Promise<QoderModelSettings>
 }
 
 function registeredSettingsSource(preferences: QoderPreferenceStore): QoderSettingsSource {
-  return { status: () => preferences.status(), update: (patch) => preferences.update(patch) }
+  return {
+    ready: () => preferences.ready(),
+    status: () => preferences.status(),
+    update: (patch) => preferences.update(patch),
+  }
 }
 
 function fileSettingsSource(store: QoderModelSettingsStore): QoderSettingsSource {
-  return { status: () => store.read(), update: (patch) => store.updateSettings(patch) }
+  return {
+    ready: async () => { await store.read() },
+    status: () => store.read(),
+    update: (patch) => store.updateSettings(patch),
+  }
 }
 
 /** 设置来源：register 后端优先，没有就落回凭据旁边的 JSON 文件。 */
@@ -199,6 +220,10 @@ export interface QoderRouteOptions {
   accountPool?: QoderAccountPool
   /** 环境变量读取处；缺省 process.env，且**调用时**读取。 */
   env?: NodeJS.ProcessEnv
+  /** 自动领取补检间隔；只给测试缩短周期，生产使用默认值。 */
+  checkinAutoClaimIntervalMs?: number
+  /** SOTA 积分补检间隔；只给测试缩短周期。 */
+  sotaRefreshIntervalMs?: number
 }
 
 /** 号池凭据 → 上游面认得的切片（client.ts 的结构化超集的反向）。 */
@@ -282,6 +307,8 @@ export async function getQoderStatus(
     ...sources.pool,
     enabled: settingsValue.enabled !== false,
     checkinEnabled: settingsValue.checkinEnabled === true,
+    checkinAutoClaim: settingsValue.checkinAutoClaim === true,
+    sotaModelsRequireCredits: settingsValue.sotaModelsRequireCredits === true,
     // 「有没有凭据」以号池为准：池是路由与轮转的权威。
     authenticated: accountCount > 0,
     hasCredentials: sources.account !== null || accountCount > 0,
@@ -341,6 +368,8 @@ function patchFromBody(body: Record<string, unknown>): QoderSettingsPatch {
     patch.selectedAccountId = typeof body.selectedAccountId === 'string' ? body.selectedAccountId : null
   }
   if (typeof body.checkinEnabled === 'boolean') patch.checkinEnabled = body.checkinEnabled
+  if (typeof body.checkinAutoClaim === 'boolean') patch.checkinAutoClaim = body.checkinAutoClaim
+  if (typeof body.sotaModelsRequireCredits === 'boolean') patch.sotaModelsRequireCredits = body.sotaModelsRequireCredits
   return patch
 }
 
@@ -368,6 +397,33 @@ export function registerQoderRoutes(
 ): () => void {
   const fetchFn = options.fetchFn ?? fetch
   const accountPool = options.accountPool
+  /**
+   * 自动领取服务。
+   *
+   * 与手动领取共用一条串行队列（见 checkin-auto.ts）：两个入口同时提交同一个活动，
+   * 上游会收到两次领取。没有号池就不建——自动领取要覆盖的是整个池。
+   */
+  const checkinService = accountPool === undefined
+    ? null
+    : new QoderCheckinAutoClaimService({
+      fetchFn,
+      ...(options.env === undefined ? {} : { env: options.env }),
+      ...(options.checkinAutoClaimIntervalMs === undefined
+        ? {}
+        : { intervalMs: options.checkinAutoClaimIntervalMs }),
+      ready: () => settings.ready?.() ?? Promise.resolve(),
+      settings: async () => {
+        const value = await settings.status()
+        return {
+          checkinEnabled: value.checkinEnabled === true,
+          checkinAutoClaim: value.checkinAutoClaim === true,
+        }
+      },
+      target: () => accountPool.getQuotaReadTarget(fetchFn),
+      targets: () => accountPool.getCheckinTargets(fetchFn),
+      ...(ctx.logger === undefined ? {} : { logger: ctx.logger }),
+    })
+  checkinService?.start()
   const quotaRefresh = new QuotaRefresh()
   /**
    * 目录的「应答背后刷新」器，与 `quotaRefresh` 逐字同一套模式。
@@ -379,6 +435,8 @@ export function registerQoderRoutes(
    * 卡片不该因此显示一句错误（见 refreshCatalog 的注释）。
    */
   const catalogRefresh = new QuotaRefresh()
+  /** SOTA 积分的后台补检；与额度、目录各用各的在飞去重。 */
+  const sotaRefresh = new QuotaRefresh()
 
   /** 上一次成功读到、属于当前账号的额度快照（纯内存）。 */
   let quotaSnapshot: QoderQuotaSnapshotDto | null = null
@@ -396,6 +454,64 @@ export function registerQoderRoutes(
    * 生产路径上它**不写**：号池才是路由与轮转的权威。
    */
   const singleCredentialStore = new QoderCredentialStore()
+
+  /** 最近一次全池扫描中仍有可用 SOTA 积分的区域；null = 尚未扫描。 */
+  let sotaRegions: Set<QoderRegion> | null = null
+  let disposed = false
+
+  /**
+   * 扫一遍全池，算出「哪些区域还有可用的 SOTA 积分」。
+   *
+   * 记区域而不是记账号：可见模型是按区域取的（目录属于区域），而请求路径会自己对选中
+   * 的账号再验一次，所以这里只要回答「这个区域现在还能不能显示 SOTA 模型」。
+   * 指纹没变就不发事件——每隔五分钟无条件通知一次选择器重建，是把优化做成打扰。
+   */
+  const refreshSotaAvailability = async (force: boolean): Promise<void> => {
+    if (!(await settings.status()).sotaModelsRequireCredits) {
+      sotaRegions = null
+      return
+    }
+    const regions = new Set<QoderRegion>()
+    if (accountPool !== undefined) {
+      const ids = new Set(await accountPool.sotaAccountIds({
+        fetchFn,
+        force,
+        ...(options.env === undefined ? {} : { env: options.env }),
+      }))
+      const data = await accountPool.read()
+      for (const account of data.accounts) {
+        if (ids.has(account.id)) regions.add(account.region)
+      }
+    } else {
+      const stored = await singleCredentialStore.read()
+      if (stored !== null) {
+        const read = await loadQoderQuota(upstreamCredentialOf(stored), {
+          fetchFn,
+          force,
+          cacheKey: stored.uid ?? stored.accessToken,
+          ...(options.env === undefined ? {} : { env: options.env }),
+        })
+        if (read.ok && qoderSotaRemaining(read.snapshot) > 0) regions.add(stored.region)
+      }
+    }
+    const fingerprint = [...regions].sort().join('|')
+    const previous = sotaRegions === null ? null : [...sotaRegions].sort().join('|')
+    if (fingerprint === previous) return
+    sotaRegions = regions
+    if (disposed) return
+    ctx.emit?.('llm/adapters-updated')
+  }
+
+  void settings.ready?.().catch(() => undefined)
+    .then(() => sotaRefresh.start(() => refreshSotaAvailability(false)))
+  const sotaTimer = setInterval(() => {
+    sotaRefresh.start(() => refreshSotaAvailability(true))
+  }, options.sotaRefreshIntervalMs !== undefined && options.sotaRefreshIntervalMs > 0
+    ? options.sotaRefreshIntervalMs
+    : QODER_SOTA_REFRESH_INTERVAL_MS)
+  // 定时器不许把进程钉住：插件卸载后宿主还要能正常退出。
+  const unrefSotaTimer = (sotaTimer as { unref?: () => void }).unref
+  unrefSotaTimer?.call(sotaTimer)
 
   /**
    * 三种凭据来源各自落库：有池时进池，没有池时落到单凭据存储（无头 host 与测试的形态）。
@@ -540,6 +656,13 @@ export function registerQoderRoutes(
     const pool = await poolSlice()
     const account = pickAccount(pool)
     const region = account?.region ?? 'global'
+    const settingsValue = await settings.status()
+    const catalog = cachedQoderModelCatalog(region)
+    // SOTA 保护开启而这个区域没有可用积分的账号时，卡片也不该列出这两个模型：
+    // 列表与实际能发的模型必须是同一份事实。
+    const visibleCatalog = settingsValue.sotaModelsRequireCredits && sotaRegions?.has(region) !== true
+      ? catalog.filter((model) => !isQoderSotaModelEntry(model))
+      : catalog
     // 在读 catalog **之前**判定：cachedQoderModelCatalog 在缓存为空时会回落
     // 随包表，读完之后就再也看不出「空」了。
     const catalogWanted = catalogNeedsRefresh(pool, region)
@@ -549,7 +672,7 @@ export function registerQoderRoutes(
       region,
       pool,
       account,
-      catalog: cachedQoderModelCatalog(region),
+      catalog: visibleCatalog,
       quota: quotaSnapshot,
       quotaRefreshing: quotaRefresh.refreshing,
       // 「正在拉」或「这次应答背后就要拉」——对客户端是同一句话：选择器里的
@@ -591,6 +714,8 @@ export function registerQoderRoutes(
           if (quotaSnapshot === null) await quotaRefresh.run(() => refreshQuota(false))
           else quotaRefresh.start(() => refreshQuota(false))
         }
+        // 同样的「应答背后」模式：可见模型的变化晚一拍到达不会伤害任何人。
+        sotaRefresh.start(() => refreshSotaAvailability(false))
         // 状态先组装（目录此时读的是缓存/兜底表），应答再发出去，目录的刷新
         // 排在应答**背后**：
         //
@@ -627,10 +752,15 @@ export function registerQoderRoutes(
         if (accountPool === undefined) {
           return sendJson(response, 400, { ok: false, error: 'Add an account first.' })
         }
-        const target = await accountPool.getEffectiveCredential().catch(() => null)
-        if (target === null) return sendJson(response, 400, { ok: false, error: 'Sign in an account first.' })
         if (method === 'GET') {
-          const campaigns = await listQoderCampaigns(target.credentials, { fetchFn })
+          // 签到是**读**而不是调度：走额度读那个入口，它认当前/主账号并顺带刷新令牌，
+          // 不会像适配器入口那样把一次 GET 变成一次轮转（把账号标记成已用、换掉下一个请求的号）。
+          const target = await accountPool.getQuotaReadTarget(fetchFn).catch(() => null)
+          if (target === null) return sendJson(response, 400, { ok: false, error: 'Sign in an account first.' })
+          const campaigns = await listQoderCampaigns(target.credentials, {
+            fetchFn,
+            ...(options.env === undefined ? {} : { env: options.env }),
+          })
           const value: QoderCheckinListDto = { enabled: true, campaigns: campaigns.map(qoderCheckinCampaignDto) }
           return sendJson(response, 200, { ok: true, value })
         }
@@ -639,7 +769,17 @@ export function registerQoderRoutes(
         const body = await readRequestJson(request)
         const campaignId = typeof body.campaignId === 'string' ? body.campaignId : ''
         if (campaignId === '') return sendJson(response, 400, { ok: false, error: 'campaignId is required.' })
-        const claimed = await claimQoderCampaign(target.credentials, campaignId, { fetchFn })
+        // 与后台自动领取共用串行队列：用户点击和定时任务不能同时提交同一活动。
+        if (checkinService === null) return sendJson(response, 400, { ok: false, error: 'Add an account first.' })
+        let claimed
+        try {
+          claimed = await checkinService.claimManual(campaignId)
+        } catch (error) {
+          if (error instanceof QoderCheckinAlreadyAttemptedError) {
+            return sendJson(response, 409, { ok: false, error: messageOf(error) })
+          }
+          throw error
+        }
         return sendJson(response, 200, { ok: true, value: claimed })
       }
 
@@ -652,6 +792,15 @@ export function registerQoderRoutes(
         await settings.update(patch)
         if (patch.enabled !== undefined || patch.enabledModelIds !== undefined) {
           ctx.emit?.('llm/adapters-updated')
+        }
+        if (patch.sotaModelsRequireCredits !== undefined) {
+          // 开关本身会立刻改变可见模型；开启后的首次全池扫描再按真实额度校正一次。
+          ctx.emit?.('llm/adapters-updated')
+          sotaRefresh.start(() => refreshSotaAvailability(true))
+        }
+        if (patch.checkinEnabled === true || patch.checkinAutoClaim === true) {
+          // 用户刚打开开关时不想等到下一次补检才有结果。
+          void checkinService?.runAuto().catch(() => undefined)
         }
         return sendJson(response, 200, { ok: true, value: await readStatus() })
       }
@@ -778,6 +927,8 @@ export function registerQoderRoutes(
         if (!isSameOriginMutation(request)) return sendCrossOrigin(response)
         // 一次失败的额度读不是一次失败的请求：契约让 quota 可空，卡片照旧渲染。
         await quotaRefresh.run(() => refreshQuota(true))
+        // 手动刷新额度时顺手重判 SOTA：用户点刷新就是为了看到真实状态。
+        await sotaRefresh.run(() => refreshSotaAvailability(true))
         return sendJson(response, 200, { ok: true, value: await readStatus() })
       }
 
@@ -798,6 +949,9 @@ export function registerQoderRoutes(
 
   const dispose = ctx.webServer.register({ kind: 'prefix', path: QODER_ROUTE_PREFIX, handler })
   return () => {
+    disposed = true
+    clearInterval(sotaTimer)
+    checkinService?.dispose()
     dispose()
   }
 }

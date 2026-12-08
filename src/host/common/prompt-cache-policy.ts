@@ -82,9 +82,11 @@ export const PROMPT_CACHE_POLICIES: Readonly<Record<string, PromptCachePolicy>> 
     stickyImages: true, affinity: false, waitWarmup: true, hint: false,
     ttlMs: 60 * MINUTE_MS, waitJobs: true,
   }),
+  // MiniMax 自己缓存前缀，M3/M3.1/M4 不接受显式 cache_control。M4 经 Qoder 实测
+  // 约 30 分钟寿命，记在这里供诊断使用；本包不接 cache-wait，所以不开续热。
   'minimax-code': policy({
-    mode: 'explicit', scope: 'unknown', staticPrefix: true, coldStart: 'in-flight',
-    stickyImages: true, affinity: false, waitWarmup: false, hint: false,
+    mode: 'automatic', scope: 'unknown', ttlMs: 30 * MINUTE_MS, staticPrefix: true,
+    coldStart: 'in-flight', stickyImages: true, affinity: false, waitWarmup: false, hint: false,
   }),
   'glm-coding-plan': policy({ ...DISABLED, mode: 'automatic' }),
   'command-code': policy({ ...DISABLED, mode: 'automatic' }),

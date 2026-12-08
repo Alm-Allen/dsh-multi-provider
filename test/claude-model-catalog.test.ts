@@ -145,6 +145,13 @@ const REFERENCE_ENTRY_COUNT = 17
  * `SNAPSHOT_AGREES_BUT_CURATED_WINS` below. Keeping them on this list is what
  * makes those exceptions visible and lets a stale declaration fail loudly.
  *
+ * `claude-sonnet-5` is here for one field only: `supportsTemperature`. The
+ * vendor refuses a non-default temperature on this row, and a newer pi-ai
+ * snapshot says so in so many words (`compat.supportsTemperature: false`); the
+ * snapshot this table is transcribed against predates that, so the row
+ * deliberately keeps the documented refusal. Its every other field is checked
+ * like any transcribed row.
+ *
  * `claude-haiku-5-5` also documents `canDisableThinking` as true: the vendor
  * accepts `thinking: { type: 'disabled' }` at low/medium/high effort (including
  * the server default `medium`) and refuses it only at xhigh/max. pi-ai 1.1.0
@@ -157,6 +164,7 @@ const LOCALLY_CURATED_MODEL_IDS: readonly string[] = [
   'claude-fable-5-2',
   'claude-haiku-5-5',
   'claude-opus-5-5',
+  'claude-sonnet-5',
 ]
 
 /**
@@ -190,6 +198,9 @@ const LOCALLY_CURATED_MODEL_IDS: readonly string[] = [
 const SNAPSHOT_AGREES_BUT_CURATED_WINS: readonly { id: string; field: string }[] = [
   { id: 'claude-opus-5-5', field: 'thinkingMode' },
   { id: 'claude-haiku-5-5', field: 'thinkingMode' },
+  // 这一行不接受非默认温度。照抄它的快照会说出同一件事，本机这份快照还没有那个字段，
+  // 所以分歧记在这里；快照一旦跟上，下面的检查就会失败并要求删掉这条声明。
+  { id: 'claude-sonnet-5', field: 'supportsTemperature' },
 ]
 /** Whether a curated row deliberately keeps `field` against a snapshot that carries it. */
 function hasCuratedField(id: string, field: string): boolean {
@@ -471,7 +482,11 @@ describe('claude model catalog / transcription fidelity', () => {
         expect(model.contextWindow).toBe(entry.contextWindow)
         expect(model.maxTokens).toBe(entry.maxTokens)
         expect(model.supportsImage).toBe((entry.input ?? []).includes('image'))
-        expect(model.supportsTemperature).toBe(referenceSupportsTemperature(entry))
+        if (hasCuratedField(entry.id, 'supportsTemperature')) {
+          expect(model.supportsTemperature, entry.id + ' keeps a temperature divergence').not.toBe(referenceSupportsTemperature(entry))
+        } else {
+          expect(model.supportsTemperature, entry.id + ' supportsTemperature').toBe(referenceSupportsTemperature(entry))
+        }
         // Declared exceptions: these rows are transcribed like every other,
         // except on the fields the curated rows deliberately keep. Asserted in
         // the OTHER direction so they cannot rot into a silent match: if a future
@@ -865,6 +880,8 @@ describe('claude model catalog / locally curated rows', () => {
       const tableValue = (row as unknown as Record<string, unknown>)[field]
       const snapshotValue = field === 'thinkingMode'
         ? referenceThinkingMode(entry as ReferenceEntry)
+        : field === 'supportsTemperature'
+          ? referenceSupportsTemperature(entry as ReferenceEntry)
         : field === 'canDisableThinking'
           ? referenceCanDisableThinking(entry as ReferenceEntry)
           : undefined

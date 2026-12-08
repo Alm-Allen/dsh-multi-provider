@@ -349,6 +349,69 @@ export const QUOTA_PATHS = {
 } as const
 
 /**
+ * 可用重置卡列表（`ListStepPlanResetCards`）。
+ *
+ * 只读数量、永不调用使用接口：重置卡是用户自己的资源，自动兑换等于替用户花掉一次机会。
+ * 它与上面两个接口同属开发者中心，改版风险也同一条，所以同样单列一个常量。
+ */
+export const RESET_CARD_PATHS = {
+  list: '/api/step.openapi.devcenter.Dashboard/ListStepPlanResetCards',
+} as const
+
+/**
+ * 额度活动接口。
+ *
+ * 来源：StepCode Desktop 1.0.2 安装包内 `@step-harness/web/dist/server.js`
+ * （SHA256 `e630e85c…36c8`）的 `fetchStepCreditCampaigns` /
+ * `claimStepCreditCampaign` / `fetchStepCreditGrants`。三件事都在同一个 Dashboard 命名空间下，
+ * 但它们的**结论码**在信封里（见 {@link CAMPAIGN_ENVELOPE_STATUS}），HTTP 200 不等于领取成功。
+ */
+export const CAMPAIGN_PATHS = {
+  list: '/api/step.openapi.devcenter.Dashboard/GetCreditCampaigns',
+  claim: '/api/step.openapi.devcenter.Dashboard/ClaimCreditCampaign',
+  grants: '/api/step.openapi.devcenter.Dashboard/ListMyCreditGrants',
+} as const
+
+/** 活动信封的结论码：1 正常、5 限流。其余取值一律按「读不到」处理，不猜第三种含义。 */
+export const CAMPAIGN_ENVELOPE_STATUS = { ok: 1, rateLimit: 5 } as const
+
+/** 活动分类与状态的机器值（逐字取自同一份 `server.js` 的判断分支）。 */
+export const CAMPAIGN_ACTIVITY = {
+  credit: 1,
+  state: { claimable: 1, soldOutWait: 2, claimed: 3, notVerified: 4 },
+  pageType: { claim: 1, claimed: 2 },
+  waitReason: { notOpen: 2 },
+  grantStatus: { granted: 2 },
+} as const
+
+/** 领取页模板 id 的形状：只认这个形状，免得把上游回来的自由文本当成路径片段用。 */
+export const CAMPAIGN_PAGE_TEMPLATE_ID_PATTERN = /^cpt_[\w-]{1,120}$/
+
+/**
+ * 官方桌面端身份头。
+ *
+ * 活动接口按客户端放行，缺了这三个头请求与真实桌面端不同源；deviceId 用的是**额度凭据里那一个**，
+ * 不是新生成的——服务端按它把活动状态绑到同一台设备上。
+ */
+export const CAMPAIGN_CLIENT = {
+  name: 'stepcode-desktop',
+  version: '1.0.2',
+  headers: {
+    name: 'x-step-client',
+    version: 'x-step-client-version',
+    deviceId: 'x-step-device-id',
+  },
+} as const
+
+/** 自动调度间隔：5 分钟足以覆盖整点批次，同时避免把查询变成请求循环。 */
+export const CAMPAIGN_TICK_MS = 5 * 60 * 1000
+export const CAMPAIGN_TIMEOUT_MS = 12_000
+/** 单个活动每天最多自动提交 3 次；响应未知不计入，因为它本来就禁止重发。 */
+export const CAMPAIGN_MAX_DAILY_ATTEMPTS = 3
+/** 活动响应大小上限，防止异常上游把 host 内存当成下载缓冲区。 */
+export const CAMPAIGN_MAX_RESPONSE_BYTES = 1024 * 1024
+
+/**
  * 账号密码换 Oasis-Token 的三步。
  *
  * 逐字：`GET {auth}` 取 `INGRESSCOOKIE` → `POST …/RegisterDevice` 拿匿名 token →

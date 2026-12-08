@@ -47,6 +47,24 @@ describe('Codex remote compaction v2', () => {
       { type: 'compaction', encrypted_content: 'opaque' },
       payload.input[3],
     ])
+    // 压缩点之前的历史已被 checkpoint 取代，只剩 developer 与 system 消息随请求发出
+    const withHistory = projectFreshCodexCompaction({
+      model: 'gpt-6.2-astra',
+      input: [
+        { type: 'message', role: 'developer', content: [] },
+        { type: 'message', role: 'system', content: [] },
+        { type: 'message', role: 'user', content: 'old' },
+        { type: 'function_call', call_id: 'c1', name: 'lookup', arguments: '{}' },
+        { type: 'function_call_output', call_id: 'c1', output: 'x' },
+        { type: 'message', role: 'user', content: 'current' },
+      ],
+    }, { model: 'gpt-6.2-astra', item: { type: 'compaction', encrypted_content: 'opaque' } })
+    expect(withHistory.input).toEqual([
+      { type: 'message', role: 'developer', content: [] },
+      { type: 'message', role: 'system', content: [] },
+      { type: 'compaction', encrypted_content: 'opaque' },
+      { type: 'message', role: 'user', content: 'current' },
+    ])
   })
 
   it('rejects checkpoints from an incompatible model configuration', () => {

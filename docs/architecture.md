@@ -21,7 +21,7 @@
 ```text
 .
 ├── src/
-│   ├── index.ts                  # 唯一宿主入口：Config schema、27 条线路接线、公开类型再导出
+│   ├── index.ts                  # 唯一宿主入口：Config schema、28 条线路接线、公开类型再导出
 │   ├── compat.ts                 # 跨层常量：ROUTE_PREFIX、PLUGIN_VERSION、Codex 的 OAuth 与上游端点
 │   ├── host/                     # Node.js 宿主侧实现
 │   │   ├── common/               # 共享内核（号池、存储、代理、看门狗、图片预算、思考档位记忆、i18n 等）
@@ -136,10 +136,10 @@
 
 客户端入口 `src/client/index.tsx` 挂载以下界面能力：
 
-- **插件管理页上的配置页（`plugins.row.config`）**：`ProviderHubSection` 以总览页为首页，一卡一条线路，展示启用开关、账号数与额度；点开卡片进入该线路的设置卡（`src/client/hub/providers.tsx` 是唯一的线路注册表，加线路只改这张表）。
+- **插件管理页上的配置页（`plugins.bundle.config`）**：`ProviderHubSection` 以总览页为首页，一卡一条线路，展示启用开关、账号数与额度；点开卡片进入该线路的设置卡（`src/client/hub/providers.tsx` 是唯一的线路注册表，加线路只改这张表）。注册在 bundle 级而非 row 级：包页面上它排在组件行之前，少一次点击，且页首那一个开关（`src/client/hub/HubGlobalSettings.tsx` 的精简思考示范）跟着模型走、不属于任何一条线路。这个开关的值不在任一条线路的 HTTP 路由里，而是本插件 `Config` 的 `deepseekV41FlashReasoningSeed`，浏览器侧通过 `configForms.get('dsh-multi-provider')`（loader 条目 id，不是包名）读写。
 - **共享号池 UI（`src/client/common/AccountPoolSection.tsx`）**：轮转策略、主账号、别名、冷却清理与存储后端切换在各线路卡片里复用同一份实现。
 - **全栈三语国际化（`zh` / `en` / `ru`）**：
-  - 客户端共 28 个强类型 `LocaleNamespaceMap` 命名空间（一个主命名空间加 27 条线路的命名空间）；
+  - 客户端共 29 个强类型 `LocaleNamespaceMap` 命名空间（一个主命名空间加 28 条线路的命名空间）；
   - 客户端通过 `installHostLocaleMirror` 把当前激活语言同步到宿主 `POST /api/dsh-multi-provider/i18n/locale`，使宿主侧的线路显示名、号池报错、登录引导与限流文案同步支持三种语言。
 
 ---

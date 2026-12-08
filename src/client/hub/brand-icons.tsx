@@ -16,7 +16,7 @@ export type HubProviderId =
   | 'minimax-code' | 'glm-coding-plan' | 'claude' | 'ollama'
   | 'step-code' | 'cline-pass' | 'qoder' | 'opendesign' | 'workbuddy' | 'qianwen-token-plan' | 'relayone'
   | 'claude-api' | 'opencode-go'
-  | 'copilot' | 'volcengine-ark' | 'qianfan-token-plan' | 'longcat' | 'xiaomi-mimo' | 'tencent-tokenhub' | 'alibaba-token-plan' | 'opencode-zen' | 'chatgpt-api' | 'grok' | 'sub2api'
+  | 'copilot' | 'volcengine-ark' | 'qianfan-token-plan' | 'longcat' | 'xiaomi-mimo' | 'tencent-tokenhub' | 'alibaba-token-plan' | 'opencode-zen' | 'chatgpt-api' | 'grok' | 'sub2api' | 'codearts'
 
 /**
  * GLM（ZCode 账号）这张卡自带的标记：智谱官方 logo.svg 里那个方形标记，逐字转录。
@@ -173,6 +173,8 @@ export const PROVIDER_BRANDS: Record<HubProviderId, ProviderBrand> = {
   'chatgpt-api': { mark: 'openai', color: '#10A37F', tile: '#10A37F' },
   grok: { mark: 'grok', tile: '#111111' },
   sub2api: { monogram: 'S2', color: '#ffffff', tile: '#5B21B6' },
+  // 华为云 CodeArts（码道）：暂用字标压华为云红（#C7000B），与官方 mark 的底砖同色。
+  codearts: { monogram: 'CA', color: '#ffffff', tile: '#C7000B' },
   'command-code': { monogram: '>_', color: '#7C6AEF', tile: '#7C6AEF' },
   'kimi-code': { mark: 'kimi', color: '#1F1F1F', tile: '#1783FF' },
   'minimax-code': { mark: 'minimax', tile: '#E2167E' },

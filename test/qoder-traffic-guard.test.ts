@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { createQoderTrafficGuardFetch } from '../src/host/qoder/traffic-guard.ts'
+import {
+  QODER_GUARD_DEFAULT_MAX_CONCURRENCY,
+  QODER_GUARD_DEFAULT_WAIT_MS,
+  createQoderTrafficGuardFetch,
+} from '../src/host/qoder/traffic-guard.ts'
 
 const URL_GENERATE = 'https://api3.qoder.sh/algo/api/v2/service/pro/sse/agent_chat_generation'
 const AUTH = { authorization: 'Bearer token' }
@@ -11,6 +15,12 @@ function deferredBody(): ReadableStream<Uint8Array> {
 }
 
 describe('Qoder 生成请求守卫', () => {
+  it('默认不再把同一账号压成单车道，也不会本地等 30 秒', () => {
+    // 这两个数字直接决定用户看到的首字等待；改动必须有理由，所以钉在测试里。
+    expect(QODER_GUARD_DEFAULT_MAX_CONCURRENCY).toBe(2)
+    expect(QODER_GUARD_DEFAULT_WAIT_MS).toBe(2_000)
+  })
+
   it('同一账号的第二个请求等第一个响应体关闭后才开始', async () => {
     let started = 0
     const baseFetch = (async () => {

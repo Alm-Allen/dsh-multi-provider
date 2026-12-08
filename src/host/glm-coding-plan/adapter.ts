@@ -61,6 +61,9 @@ import {
 } from './types.ts'
 import {
   GLM_MODEL_CATALOG,
+  canonicalGlmModelId,
+  canonicalGlmModelIds,
+  canonicalGlmModelOverrideKeys,
   modelsForRegion,
   resolveGlmModel,
   type GlmCatalogWire,
@@ -423,7 +426,9 @@ export class GlmCodingPlanAdapter extends LlmAdapter {
     const region = await this.catalogRegion(settings)
     if (region === null) return []
     const available = this.catalog(region)
-    const enabled = new Set(settings.enabledModelIds)
+    // 设置里的拼写与目录不同（`glm-5.3` 对 `GLM-5.3`）时，用户以为已经启用的模型
+    // 在适配器这里会被判成未启用而消失。先归一成目录拼写再比对。
+    const enabled = new Set(canonicalGlmModelIds(settings.enabledModelIds, available))
     return available
       .filter((model) => model.wire !== null && enabled.has(model.id))
       .map((model) => ({
@@ -441,7 +446,11 @@ export class GlmCodingPlanAdapter extends LlmAdapter {
     const region: GlmRegion = await this.catalogRegion(settings) ?? 'intl'
     const catalog = this.catalog(region)
     const entry = resolveGlmModel(model, catalog)
-    const override = settings.contextWindowOverrides[model]
+    // 覆盖表的键同样按目录拼写归一：否则大小写不同的那个键在这里查不到，
+    // 用户设的窗口会静默失效、请求改按目录默认值规划。
+    const override = canonicalGlmModelOverrideKeys(settings.contextWindowOverrides, catalog)[
+      canonicalGlmModelId(model, catalog)
+    ]
     const contextWindow = typeof override === 'number' && Number.isFinite(override) && override > 0
       ? override
       : entry.defaultContextWindow

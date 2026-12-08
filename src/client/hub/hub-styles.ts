@@ -11,6 +11,13 @@ const CSS = `
 .dsh-hub-overview{display:flex;flex-direction:column;min-width:0}
 .dsh-hub-hint{color:var(--dsw-alias-label-secondary,#5d5c52);font-size:13px;line-height:1.55;margin:0 0 14px}
 .dsh-hub-cards{border-top:0.5px solid var(--dsw-alias-border-l2,#eceadf)}
+/* The one switch that belongs to no card: a line above the card list, shaped like
+   the cards themselves so it reads as part of the same column. */
+.dsh-hub-global{align-items:center;border:0.5px solid var(--dsw-alias-border-l2,#eceadf);border-radius:var(--dsw-radius-md);display:flex;gap:14px;margin:0 0 14px;padding:11px 12px}
+.dsh-hub-global[data-unavailable=true]{opacity:.6}
+.dsh-hub-global-copy{display:flex;flex:1;flex-direction:column;gap:3px;min-width:0}
+.dsh-hub-global-name{font-size:13px;font-weight:600;line-height:1.3}
+.dsh-hub-global-hint{color:var(--dsw-alias-label-tertiary,#8f8d84);font-size:12px;line-height:1.5}
 .dsh-hub-card{align-items:center;background:transparent;border:none;border-bottom:0.5px solid var(--dsw-alias-border-l2,#eceadf);color:var(--dsw-alias-label-primary,#141413);cursor:pointer;display:flex;gap:14px;font:inherit;min-height:68px;padding:12px 6px;text-align:left;width:100%}
 .dsh-hub-card:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(0,0,0,.04))}
 .dsh-hub-card[data-dragging=true]{opacity:.45}

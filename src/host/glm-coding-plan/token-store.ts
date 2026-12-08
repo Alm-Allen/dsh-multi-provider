@@ -37,7 +37,12 @@ import { hasRegister, resolveSettingsNamespace, type SettingsScope } from '../co
 import { mergeContextWindowOverrides, type ContextWindowOverridePatch } from '../common/context-window-overrides.ts'
 import type { GlmReasoningEffort, GlmRegion } from '../../shared/glm-coding-plan-contracts.ts'
 import { GLM_REASONING_EFFORTS, isGlmAllowanceKind } from '../../shared/glm-coding-plan-contracts.ts'
-import { DEFAULT_VISIBLE_MODEL_IDS, listModelIds } from './model-catalog.ts'
+import {
+  DEFAULT_VISIBLE_MODEL_IDS,
+  canonicalGlmModelIds,
+  canonicalGlmModelOverrideKeys,
+  listModelIds,
+} from './model-catalog.ts'
 import { PROVIDER_ID, isGlmReasoningEffort } from './types.ts'
 import { ZCODE_CREDENTIAL_SOURCE, type GlmAdoptedCredential } from './adopt.ts'
 import type { GlmCliCredentials } from './oauth.ts'
@@ -431,20 +436,23 @@ function defaultGlmCodingPlanSettings(): GlmCodingPlanModelSettings {
  */
 function parseGlmCodingPlanModelSettings(value: unknown): GlmCodingPlanModelSettings {
   if (!isRecord(value)) return defaultGlmCodingPlanSettings()
+  // 读盘时的拼写归一：设置里存过 `glm-5.3` 而目录写 `GLM-5.3` 时，
+  // 不归一会让这个模型既显示成没勾、也不会被启用，用户完全无从判断发生了什么。
   const enabledModelIds = Array.isArray(value.enabledModelIds)
-    ? value.enabledModelIds.filter((id): id is string => typeof id === 'string')
+    ? canonicalGlmModelIds(value.enabledModelIds.filter((id): id is string => typeof id === 'string'))
     : [...DEFAULT_ENABLED_MODEL_IDS]
-  const contextWindowOverrides: Record<string, number> = {}
+  const rawContextWindowOverrides: Record<string, number> = {}
   if (isRecord(value.contextWindowOverrides)) {
     for (const [modelId, raw] of Object.entries(value.contextWindowOverrides)) {
       // 非正数或非有限值被丢弃而不是夹到某个下限：它会让该模型上的每一次请求都按
       // 一个目录从未声明过的窗口来规划，而路由层本来就拒绝这种值——走到这里只可能是
       // 文件被手改过，回落目录默认才是诚实的修复。
       if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) {
-        contextWindowOverrides[modelId] = Math.floor(raw)
+        rawContextWindowOverrides[modelId] = Math.floor(raw)
       }
     }
   }
+  const contextWindowOverrides = canonicalGlmModelOverrideKeys(rawContextWindowOverrides)
   return {
     // 只有显式 false 才是关闭：键缺失是出厂状态，把它读成「关」会让一个从没碰过开关的
     // 用户看不到任何模型。
@@ -468,12 +476,18 @@ export function mergeGlmCodingPlanSettings(
   current: GlmCodingPlanModelSettings,
   patch: GlmCodingPlanSettingsPatch,
 ): GlmCodingPlanModelSettings {
+  // 合并前后的两侧都带一遍归一：补丁与现值可能各用了不同拼写，只归一其中一侧
+  // 会在覆盖表里留下两个指向同一行的键。
+  const currentOverrides = canonicalGlmModelOverrideKeys(current.contextWindowOverrides)
+  const patchOverrides = patch.contextWindowOverrides === undefined
+    ? undefined
+    : canonicalGlmModelOverrideKeys(patch.contextWindowOverrides)
   return {
     enabled: patch.enabled !== undefined ? patch.enabled : current.enabled !== false,
-    enabledModelIds: patch.enabledModelIds ?? current.enabledModelIds,
-    contextWindowOverrides: patch.contextWindowOverrides !== undefined
-      ? mergeContextWindowOverrides(current.contextWindowOverrides, patch.contextWindowOverrides)
-      : current.contextWindowOverrides,
+    enabledModelIds: canonicalGlmModelIds(patch.enabledModelIds ?? current.enabledModelIds),
+    contextWindowOverrides: patchOverrides !== undefined
+      ? canonicalGlmModelOverrideKeys(mergeContextWindowOverrides(currentOverrides, patchOverrides))
+      : currentOverrides,
     defaultReasoningEffort: patch.defaultReasoningEffort !== undefined
       ? patch.defaultReasoningEffort
       : current.defaultReasoningEffort,
@@ -510,12 +524,14 @@ export class GlmCodingPlanModelSettingsStore {
   }
 
   async write(settings: GlmCodingPlanModelSettings): Promise<void> {
+    // 落盘的是归一后的文档：读盘会再做一次归一，两边一致才让下面那次回读比对成立。
+    const normalized = parseGlmCodingPlanModelSettings(settings)
     await fs.mkdir(path.dirname(this.filePath), { recursive: true })
     const temporary = this.filePath + '.tmp.' + Date.now()
-    await fs.writeFile(temporary, JSON.stringify(settings, null, 2) + '\n', 'utf8')
+    await fs.writeFile(temporary, JSON.stringify(normalized, null, 2) + '\n', 'utf8')
     await fs.rename(temporary, this.filePath)
     const restored = parseGlmCodingPlanModelSettings(JSON.parse(await fs.readFile(this.filePath, 'utf8')) as unknown)
-    if (!isDeepStrictEqual(restored, settings)) {
+    if (!isDeepStrictEqual(restored, normalized)) {
       throw new Error('GLM 模型设置写入失败：落盘的选择与刚写入的不一致')
     }
   }
@@ -579,16 +595,9 @@ export function registerGlmCodingPlanPreferenceStore(
   }>
 
   const currentValue = (): GlmCodingPlanModelSettings => {
-    const value = scope.get()
-    return {
-      enabled: value.enabled !== false,
-      enabledModelIds: value.enabledModelIds,
-      contextWindowOverrides: value.contextWindowOverrides,
-      defaultReasoningEffort: isGlmReasoningEffort(value.defaultReasoningEffort)
-        ? value.defaultReasoningEffort
-        : null,
-      selectedAccountId: value.selectedAccountId ?? null,
-    }
+    // register 后端与文件后端必须走同一套归一：不然同一次启动里两条路径会给出
+    // 两份拼写不同的选择，而适配器只认其中一份。
+    return parseGlmCodingPlanModelSettings(scope.get())
   }
 
   return {

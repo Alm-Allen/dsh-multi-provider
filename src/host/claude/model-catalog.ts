@@ -652,7 +652,9 @@ export const CLAUDE_MODELS: readonly ClaudeModelEntry[] = Object.freeze([
     contextWindow: 1000000,
     maxTokens: 128000,
     supportsImage: true,
-    supportsTemperature: true,
+    // 这一行不接受非默认温度：参考快照对它写的是拒绝，照抄它才不会发出一个适配器
+    // 本来会带上的采样控制。温度随思考形态一起是**逐模型事实**，不按家族推。
+    supportsTemperature: false,
     thinkingMode: 'adaptive',
     reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
     canDisableThinking: true,

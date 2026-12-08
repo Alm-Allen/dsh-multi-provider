@@ -45,6 +45,8 @@ export interface MinimaxCodeCatalogModel {
   optionalContextWindow: number | null
   /** Output cap the model accepts. */
   maxTokens: number
+  /** Recommended request default when the caller states none; defaults to maxTokens. */
+  defaultMaxTokens?: number
   /**
    * Input the model accepts.
    *
@@ -70,6 +72,14 @@ export interface MinimaxCodeCatalogModel {
   inputModalities: readonly ('text' | 'image' | 'video')[]
   /** How thinking behaves on this model. */
   thinking: MinimaxCodeThinkingMode
+  /**
+   * Whether this route documents explicit `cache_control` breakpoints.
+   *
+   * False means the service caches the prefix itself and the mapper must not mark:
+   * a breakpoint on a model that has no explicit-caching contract is a field the
+   * endpoint never agreed to read.
+   */
+  supportsExplicitCache?: boolean
   /**
    * Levels the model accepts, in escalating order.
    *
@@ -130,12 +140,12 @@ export interface MinimaxCodeCatalogModel {
 }
 
 /**
- * The four ids the subscription serves today.
+ * The five ids the subscription serves today.
  *
- * `MiniMax-M3` is the durable default: it is the flagship the measured request
- * used, and it is the one model whose wire behaviour is directly attested.
+ * `MiniMax-M3` is still the measured baseline, and `MiniMax-M4` is the current
+ * flagship published for the API, the M Plan and MiniMax Code.
  *
- * The fourth id used to be `MiniMax-M3.1-Flash-Preview`. MiniMax published
+ * The M3.1 id used to be `MiniMax-M3.1-Flash-Preview`. MiniMax published
  * `MiniMax-M3.1-Flash` (no suffix) and the preview id was measured answering
  * 200 on the same day, so the catalog carries the GA name only. Anything still
  * naming the preview id in a stored selection, a `provider/model` route string
@@ -221,6 +231,8 @@ export const MINIMAX_CODE_MODELS: readonly MinimaxCodeCatalogModel[] = [
     // spells out `max` and burns the most expensive setting on every turn.
     reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
     defaultReasoningEffort: null,
+    // M3 由服务端自己缓存前缀，explicit-caching 页没有为它列出 breakpoint。
+    supportsExplicitCache: false,
     // PENDING: this 9 is inherited from the snapshot this entry was transcribed
     // from, and the model's current file-API capability block says
     // `max_attachments_count: 4` — the same 4 M3.1-Flash carries. The value is
@@ -270,6 +282,7 @@ export const MINIMAX_CODE_MODELS: readonly MinimaxCodeCatalogModel[] = [
     // "thinking is on".
     reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
     defaultReasoningEffort: null,
+    supportsExplicitCache: false,
     maxAttachments: 4,
     maxImageBytes: 10 * 1024 * 1024,
     maxVideoBytes: 50 * 1024 * 1024,
@@ -282,6 +295,35 @@ export const MINIMAX_CODE_MODELS: readonly MinimaxCodeCatalogModel[] = [
     // preview entry: the docs state a 1M context window, not an output cap or a
     // per-model attachment count, and neither is cheap to re-measure.
     description: 'Flash model with a 1M context window. Thinking is forced on with a selectable effort level. Accepts up to 4 attachments.',
+  },
+  {
+    id: 'MiniMax-M4',
+    name: 'MiniMax M4',
+    // 模型本身够 1M，随包默认是 MiniMax 给编码工具推荐过的 512K 日常窗口；
+    // 要用满整仓上下文的人在模型卡里把窗口改大即可。
+    contextWindow: 512_000,
+    optionalContextWindow: 1_000_000,
+    // 官方 API 页给出的输出天花板是 262144，推荐请求默认是 131072：
+    // 两个数分开记，普通一轮才不会把整份天花板预约掉。
+    maxTokens: 262_144,
+    defaultMaxTokens: 131_072,
+    // 官方编码工具配置只声明文本与图片；没有任何公布配置把视频列为输入，
+    // 所以这里不承诺一个 mapper 无法核实的视频块。
+    inputModalities: ['text', 'image'],
+    thinking: 'forced-effort',
+    // MiniMax 只公布这五档，并说明省略 effort 时服务端按 max 处理。
+    // 默认留 null 就是把「没选档位」如实发成不带 output_config。
+    reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+    defaultReasoningEffort: null,
+    // M4 走服务端自动缓存，没有 cache_control breakpoint 的文档依据。
+    supportsExplicitCache: false,
+    // M4 的现行文档既没有每模型附件数，也没有 Files API 上界，
+    // 所以留未知，而不是继承 M3.1 的数字。
+    maxAttachments: null,
+    maxImageBytes: null,
+    maxVideoBytes: null,
+    filesApiDocumented: false,
+    description: '2.74T-parameter MoE flagship with 66B active parameters and a 1M-token context window. Thinking is always on with a selectable effort level. Accepts text and image input.',
   },
 ]
 
@@ -444,6 +486,18 @@ export function contextWindowForModel(
 }
 
 /**
+ * 早先版本随包发出的「全选」组合。
+ *
+ * 与当前组合等值的存储列表是没被编辑过的默认值，不是「故意排除新模型」的用户选择。
+ * 当前默认之外还要认这些旧组合，否则加一个模型就会在任何既有安装里被默认隐藏 ——
+ * 这正是「未编辑默认」规则要防的那种失败。
+ */
+const PREVIOUS_DEFAULT_MODEL_IDS: readonly (readonly string[])[] = [
+  ['MiniMax-M2.7', 'MiniMax-M2.7-highspeed', 'MiniMax-M3'],
+  ['MiniMax-M2.7', 'MiniMax-M2.7-highspeed', 'MiniMax-M3', 'MiniMax-M3.1-Flash'],
+]
+
+/**
  * The catalog ids the user's stored selection actually resolves to.
  *
  * A stored list that still equals the shipped default has never been edited, so
@@ -464,7 +518,12 @@ export function resolveMinimaxCodeEnabledModelIds(
   // selection made before the rename keeps the model it named instead of being
   // filtered away - which would leave the picker showing nothing at all.
   const resolved = stored.map((id) => resolveMinimaxCodeModelId(id))
-  const isUntouchedDefault = resolved.length === shipped.size && resolved.every((id) => shipped.has(id))
+  const isPreviousDefault = PREVIOUS_DEFAULT_MODEL_IDS.some((previous) =>
+    previous.length === resolved.length && previous.every((id) => resolved.includes(id)),
+  )
+  const isUntouchedDefault =
+    isPreviousDefault ||
+    (resolved.length === shipped.size && resolved.every((id) => shipped.has(id)))
   if (isUntouchedDefault) return catalogIds
   // De-duplicated: a stored list naming both the old and the new spelling of
   // one model resolves to one entry, and the picker must not list it twice.

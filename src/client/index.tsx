@@ -48,6 +48,8 @@ import { dictionaries as openCodeGoDicts, NS_OPENCODE_GO, type OpenCodeGoLocaleK
 import { installOpenCodeGoStyles } from './opencode-go/styles.ts'
 import { dictionaries as longcatDicts, NS_LONGCAT, type LongcatLocaleKey } from './longcat/locales.ts'
 import { installLongcatStyles } from './longcat/styles.ts'
+import { dictionaries as codeartsDicts, NS_CODEARTS, type CodeartsLocaleKey } from './codearts/locales.ts'
+import { installCodeartsStyles } from './codearts/styles.ts'
 import { dictionaries as qianfanTokenPlanDicts, NS_QIANFAN, type QianfanLocaleKey } from './qianfan-token-plan/locales.ts'
 import { installQianfanStyles } from './qianfan-token-plan/styles.ts'
 import { dictionaries as xiaomiMimoDicts, NS_XIAOMI_MIMO, type XiaomiMimoLocaleKey } from './xiaomi-mimo/locales.ts'
@@ -98,36 +100,36 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
     'dsh-claude-api': ClaudeApiLocaleKey
     'dsh-opencode-go': OpenCodeGoLocaleKey
     'dsh-longcat': LongcatLocaleKey
+  'dsh-codearts': CodeartsLocaleKey
     'dsh-qianfan-token-plan': QianfanLocaleKey
     'dsh-xiaomi-mimo': XiaomiMimoLocaleKey
   }
 
   /**
-   * The row's own configuration page on the Plugins page, keyed by
-   * `<package name>#<row id>` and rendered where the page's row detail goes.
+   * This bundle's own configuration page on the Plugins page, keyed by the
+   * package name and rendered between the package's description and its rows.
    *
    * Declared here because the page is drawn by a package this bundle is not
    * built against: the browser half stays one self-contained file, so the
    * contract it registers into is restated rather than imported. Only the part
-   * this plugin reads is declared — the page also offers a config form, which
-   * these lines do not use (their settings are their own HTTP routes).
+   * this plugin reads is declared — the page also hands each entry a shared
+   * config form, which this hub does not use (the lines' settings are their own
+   * HTTP routes, and the one hub-wide switch reads it through `configForms`).
    */
   interface SlotMap {
-    'plugins.row.config': { kind: 'keyed'; scope: 'root'; owner: { readonly view: 'summary' | 'page' } }
+    'plugins.bundle.config': { kind: 'keyed'; scope: 'root'; owner: { readonly view: 'summary' | 'page' } }
   }
 }
 
 /**
- * The id this package's row carries in `cordis.patch.yml`.
+ * The key this bundle's configuration registers under: its package name.
  *
- * Not the settings namespace and not part of the storage addresses: the
- * Plugins page reads it back from the patch to decide which row owns which
- * configuration page, so it has to be the Loader row's id verbatim.
+ * Not the row id: a bundle-level page is reachable one click sooner than the
+ * row's own page (the package's page lists it above the component rows), and
+ * the bundle is where a hub-wide switch belongs — it governs every line at
+ * once and none of them owns it.
  */
-const ROW_ID = 'dsh-multi-provider'
-
-/** The key a row's configuration registers under: bundle package name, `#`, row id. */
-const ROW_CONFIG_KEY = `${PLUGIN_ID}#${ROW_ID}`
+const BUNDLE_CONFIG_KEY = PLUGIN_ID
 
 export const inject = [
   'slots',
@@ -283,6 +285,11 @@ ctx.effect(() => installHostLocaleMirror(ctx.locale), 'dsh-multi-provider: host 
     installGrokStyles()
     return () => {}
   }, 'dsh-grok: styles')
+  ctx.effect(() => ctx.locale.register(NS_CODEARTS, codeartsDicts), 'dsh-codearts: dictionaries')
+  ctx.effect(() => {
+    installCodeartsStyles()
+    return () => {}
+  }, 'dsh-codearts: styles')
   // Badge variants the shared account-pool card adds on top of each provider's
   // own stylesheet; additive, so it never restyles an existing tab.
   ctx.effect(() => {
@@ -304,19 +311,35 @@ ctx.effect(() => installHostLocaleMirror(ctx.locale), 'dsh-multi-provider: host 
   }
 
   // This bundle's configuration rides on the Plugins page instead of adding a
-  // section to Settings: every one of the fifteen lines belongs to this
-  // package, so its controls belong on the package's own page there.
+  // section to Settings: every one of the lines belongs to this package, so its
+  // controls belong on the package's own page there.
   const ProviderHubSectionWrapper: React.FC<React.ComponentProps<typeof ProviderHubSection>> = (props) => {
     // The hub reuses the refresh callback contract so a model toggle in any
     // provider tab repaints the conversation model picker.
     return <ProviderHubSection {...props} onModelChange={handleModelDirectoryReload} />
   }
 
-  // The row's own page: the shell draws the crumb, the row title and its
-  // description, and hands the body to this component with `view: 'page'`.
-  ctx.slots.inject('plugins.row.config', () => ctx.slots.register({
-    name: 'plugins.row.config',
-    key: ROW_CONFIG_KEY,
+  // The bundle's own page: the shell draws the crumb, the package title and its
+  // description, then hands this component the body with `view: 'page'`. It sits
+  // above the component rows, so the settings are one click from the package
+  // card instead of two.
+  ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
+    name: 'plugins.bundle.config',
+    key: BUNDLE_CONFIG_KEY,
     locale: NS,
+    // The hub-wide switch lives in the shared config form of this plugin's own
+    // entry. The page hands each configuration entry a form derived from *its*
+    // entry id, which is the row here — not the plugin — so the section reads the
+    // form itself through the settings service.
+    //
+    // Deliberately NOT declared in `inject`: that makes the service required, and
+    // a host that composed no settings service would then leave this whole plugin
+    // — every line's page included — inactive. `ctx.reflect.get` is the read
+    // without the inject requirement and answers `undefined` when nothing
+    // provides it, so an absent service costs the one switch and nothing else.
+    // Reading `ctx.configForms` directly instead throws
+    // `cannot get property "configForms" without inject` from inside render,
+    // which takes the whole configuration section down with it.
+    inject: () => ({ configForms: ctx.reflect.get('configForms') }),
   }, ProviderHubSectionWrapper))
 }

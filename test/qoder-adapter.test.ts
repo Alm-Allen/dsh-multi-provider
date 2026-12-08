@@ -6,10 +6,14 @@
  * 这是把 cosy.ts 与 mapper.ts 缝在一起的那一层测试：请求侧的签名形状与
  * 响应侧的信封解析在同一拍里被看见。
  */
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { QoderAdapter } from '../src/host/qoder/adapter.ts'
 import { QoderAccountPool } from '../src/host/qoder/account-pool.ts'
-import { clearCachedQoderModelCatalog, loadQoderModelCatalog } from '../src/host/qoder/client.ts'
+import {
+  clearCachedQoderModelCatalog,
+  clearCachedQoderQuota,
+  loadQoderModelCatalog,
+} from '../src/host/qoder/client.ts'
 import { qoderSessionId } from '../src/host/qoder/mapper.ts'
 import { bundledQoderCatalog } from '../src/host/qoder/model-catalog.ts'
 import { QoderCredentialStore, QoderModelSettingsStore, type QoderCredentials } from '../src/host/qoder/token-store.ts'
@@ -29,7 +33,7 @@ class MemoryBackend<T> {
   async clear(): Promise<void> { this.data = null }
 }
 
-function credentials(): QoderCredentials {
+function credentials(overrides: Partial<QoderCredentials> = {}): QoderCredentials {
   return {
     accessToken: 'jt-test',
     refreshToken: 'jrt-test',
@@ -44,6 +48,7 @@ function credentials(): QoderCredentials {
     organizationTags: [],
     dataPolicyAgreed: false,
     authenticatedAt: Date.now(),
+    ...overrides,
   }
 }
 
@@ -87,6 +92,8 @@ describe('QoderAdapter 端到端（mock fetch）', () => {
     let seenHeaders: Record<string, string> = {}
     let seenBody = ''
     const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      // 业务回合闭合是生成之后的第二次上游调用；这里只关心对话请求本身。
+      if (String(input).includes('/api/v2/service/business/finish')) return new Response('{}')
       seenUrl = String(input)
       seenHeaders = Object.fromEntries(new Headers(init?.headers).entries())
       seenBody = typeof init?.body === 'string' ? init.body : ''
@@ -333,7 +340,9 @@ describe('QoderAdapter 端到端（mock fetch）', () => {
     await pool.addAccount({ ...credentials(), uid: 'u-2', accessToken: 'jt-2' })
 
     const seenUsers: string[] = []
-    const fetchFn = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      // 业务回合闭合也带 Cosy-User；它不是一次生成，不该进「轮转过谁」的序列。
+      if (String(input).includes('/api/v2/service/business/finish')) return new Response('{}')
       const headers = Object.fromEntries(new Headers(init?.headers).entries())
       const user = headers['cosy-user'] ?? ''
       seenUsers.push(user)
@@ -410,7 +419,9 @@ async function postOnce(options: {
   const pool = new QoderAccountPool({ backend: new MemoryBackend() as never })
   await pool.addAccount({ ...credentials(), uid: options.uid === undefined ? 'u-1' : options.uid })
   let seenBody = ''
-  const fetchFn = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+  const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    // 业务回合闭合跟在回答之后；它不属于「这一次请求」，跳过后再看对话 body。
+    if (String(input).includes('/api/v2/service/business/finish')) return new Response('{}')
     seenBody = typeof init?.body === 'string' ? init.body : ''
     return sseResponse(ANSWER_SSE)
   }) as unknown as typeof fetch
@@ -489,7 +500,10 @@ describe('QoderAdapter：图片预算按真正上线的字节算', () => {
   }
 
   it('★ 真超预算时最旧的先让位（附件图也受预算约束）', async () => {
+    // 路由档（Auto/Performance 等）现在不声明图片能力，这条测试要一个明确声明
+    // 图片输入的模型，否则图片会在预算之前就被 is_vl 拦掉。
     const body = await postOnce({
+      model: 'DeepSeek-V4-Flash',
       attachments,
       messages: [{
         role: 'user',
@@ -510,6 +524,7 @@ describe('QoderAdapter：图片预算按真正上线的字节算', () => {
   it('缩放后装得下的图不丢（预算是按请求版本量的）', async () => {
     const scaled = Buffer.from('scaled-request-version')
     const body = await postOnce({
+      model: 'DeepSeek-V4-Flash',
       attachments: {
         readImage: async () => {
           throw new Error('must not read the stored image: the long edge is over the ceiling')
@@ -630,3 +645,320 @@ describe('QoderAdapter.listModels：白名单只在实时目录上收敛', () =>
     expect((await adapter.listModels('qoder')).length).toBe(bundledQoderCatalog('global').length)
   })
 })
+
+// ---------------------------------------------------------------------------
+// SOTA 专属积分保护
+// ---------------------------------------------------------------------------
+
+function quotaPayload(withSota: boolean): Record<string, unknown> {
+  return {
+    userQuota: { total: 20_000, used: 0, remaining: 20_000, unit: 'credits' },
+    dedicatedResourcePackages: [{
+      total: withSota ? 10_000 : 1_000,
+      used: 0,
+      remaining: withSota ? 10_000 : 1_000,
+      unit: 'credits',
+      expiresAt: Date.now() + 3_600_000,
+      available: true,
+      status: 'QUOTA_DETAIL_STATUS_ACTIVE',
+      displayLabels: [{ dimension: 'title', value: withSota ? 'sota model series' : 'qbot model series' }],
+    }],
+  }
+}
+
+describe('QoderAdapter SOTA 专属积分保护', () => {
+  beforeEach(() => {
+    clearCachedQoderModelCatalog()
+    clearCachedQoderQuota()
+  })
+
+  afterEach(() => {
+    // 实时目录与额度都是进程级缓存；不还原会让后面的目录/图片用例读到本组夹具。
+    clearCachedQoderModelCatalog()
+    clearCachedQoderQuota()
+  })
+
+  async function rig(options: {
+    sotaByUid: Readonly<Record<string, boolean>>
+    enabled: boolean
+    exhaustAfterPrepare?: () => boolean
+  }): Promise<{ adapter: QoderAdapter; chatCalls: () => number; chatUsers: () => string[] }> {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'qoder-adapter-sota-'))
+    const pool = new QoderAccountPool({ backend: new MemoryBackend() as never })
+    await pool.addAccount(credentials({ uid: 'ordinary', accessToken: 'jt-ordinary' }))
+    await pool.addAccount(credentials({ uid: 'sota', accessToken: 'jt-sota' }))
+    const settingsStore = new QoderModelSettingsStore(path.join(dir, 'models.json'))
+    await settingsStore.updateSettings({ sotaModelsRequireCredits: options.enabled })
+
+    let chatCalls = 0
+    const chatUsers: string[] = []
+    const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('/model/list')) {
+        return Response.json({
+          chat: [
+            { key: 'lite', display_name: 'Lite', enable: true },
+            { key: 'smodel', display_name: 'Sonus', enable: true },
+            { key: 'cmodel', display_name: 'Cantus', enable: true },
+          ],
+        })
+      }
+      if (url.includes('/quota/usage')) {
+        const token = new Headers(init?.headers).get('authorization')?.replace('Bearer ', '') ?? ''
+        const uid = token === 'jt-sota' ? 'sota' : 'ordinary'
+        const withSota = options.exhaustAfterPrepare?.() === true ? false : options.sotaByUid[uid] === true
+        return Response.json(quotaPayload(withSota))
+      }
+      if (url.includes('/business/finish')) return new Response('success')
+      if (url.includes('/service/pro/sse/agent_chat_generation')) {
+        chatCalls += 1
+        chatUsers.push(new Headers(init?.headers).get('cosy-user') ?? '')
+        return sseResponse(ANSWER_SSE)
+      }
+      return new Response('', { status: 404 })
+    }) as unknown as typeof fetch
+
+    await loadQoderModelCatalog(
+      { accessToken: 'jt-ordinary', region: 'global', uid: 'ordinary', email: null, accountName: null },
+      { fetchFn },
+    )
+    const adapter = new QoderAdapter(
+      new QoderCredentialStore(path.join(dir, 'credentials.json'), new MemoryBackend() as never),
+      settingsStore,
+      undefined,
+      { accountPool: pool, fetchFn },
+    )
+    return { adapter, chatCalls: () => chatCalls, chatUsers: () => [...chatUsers] }
+  }
+
+  it('混合池只把 Sonus 交给有 SOTA 积分的账号', async () => {
+    const { adapter, chatCalls, chatUsers } = await rig({ sotaByUid: { sota: true }, enabled: true })
+    const prepared = await adapter.prepareCall('qoder', 'Sonus')
+    for await (const _ of prepared.stream({
+      provider: 'qoder', model: 'Sonus', sessionId: 'sota-mixed',
+      messages: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }],
+    } as never)) void _
+    expect(chatCalls()).toBe(1)
+    expect(chatUsers()).toEqual(['sota'])
+  })
+
+  it('没有任何账号有 SOTA 积分时，请求在发送前明确失败', async () => {
+    const { adapter, chatCalls } = await rig({ sotaByUid: {}, enabled: true })
+    await expect(adapter.prepareCall('qoder', 'Cantus')).rejects.toThrow(/SOTA/)
+    expect(chatCalls()).toBe(0)
+  })
+
+  it('准备后积分被扣尽时，发送前强制重读并拒绝，不再落到普通 Credits', async () => {
+    let exhausted = false
+    const { adapter, chatCalls } = await rig({
+      sotaByUid: { ordinary: true },
+      enabled: true,
+      exhaustAfterPrepare: () => exhausted,
+    })
+    const prepared = await adapter.prepareCall('qoder', 'Sonus')
+    exhausted = true
+    await expect((async () => {
+      for await (const _ of prepared.stream({
+        provider: 'qoder', model: 'Sonus', sessionId: 'sota-exhausted',
+        messages: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }],
+      } as never)) void _
+    })()).rejects.toThrow(/SOTA/)
+    expect(chatCalls()).toBe(0)
+  })
+
+  it('没有可用 SOTA 积分时模型从 listModels 里隐藏（列表与能发的模型是同一份事实）', async () => {
+    const { adapter } = await rig({ sotaByUid: {}, enabled: true })
+    const ids = (await adapter.listModels('qoder')).map((model) => model.id)
+    expect(ids).toContain('Lite')
+    expect(ids).not.toContain('Sonus')
+    expect(ids).not.toContain('Cantus')
+  })
+
+  it('关闭保护时 Sonus 照旧出现在列表里', async () => {
+    const { adapter } = await rig({ sotaByUid: {}, enabled: false })
+    const ids = (await adapter.listModels('qoder')).map((model) => model.id)
+    expect(ids).toContain('Sonus')
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 付费续用确认（146 / MODEL_PAID_CONFIRM_REQUIRED）
+// ---------------------------------------------------------------------------
+
+const PAID_CONFIRM_BODY = JSON.stringify({
+  code: 146,
+  message: 'Daily allowance exhausted. Confirm to continue at 0.8 times the normal model price using credits.',
+  confirmationExpiresAt: 1_796_745_600_000,
+  modelKey: 'mmodel_latest',
+  subCode: 'MODEL_PAID_CONFIRM_REQUIRED',
+})
+
+describe('QoderAdapter 付费确认门', () => {
+  async function rig(respond: (attempt: number) => Response) {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'qoder-adapter-paid-confirm-'))
+    const pool = new QoderAccountPool({ backend: new MemoryBackend() as never })
+    await pool.addAccount(credentials())
+    let attempts = 0
+    const requestHeaders: Headers[] = []
+    const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).includes('/business/finish')) return new Response('success')
+      if (!String(input).includes('agent_chat_generation')) return new Response('', { status: 404 })
+      attempts += 1
+      requestHeaders.push(new Headers(init?.headers))
+      return respond(attempts)
+    }) as unknown as typeof fetch
+    const adapter = new QoderAdapter(
+      new QoderCredentialStore(path.join(dir, 'credentials.json'), new MemoryBackend() as never),
+      new QoderModelSettingsStore(path.join(dir, 'models.json')),
+      undefined,
+      { accountPool: pool, fetchFn, queueSleep: async () => undefined },
+    )
+    return { adapter, pool, attempts: () => attempts, requestHeaders }
+  }
+
+  async function drain(adapter: QoderAdapter): Promise<Array<Record<string, unknown>>> {
+    const prepared = await adapter.prepareCall('qoder', 'Lite')
+    const chunks: Array<Record<string, unknown>> = []
+    for await (const chunk of prepared.stream({
+      provider: 'qoder',
+      model: 'Lite',
+      messages: [{ role: 'user', content: [{ type: 'text', text: '你好' }] }],
+    } as never)) {
+      chunks.push(chunk as Record<string, unknown>)
+    }
+    return chunks
+  }
+
+  it('146 要求付费确认时自动带 Cosy-Paid-Confirmed 重试一次，不冷却账号', async () => {
+    const { adapter, pool, attempts, requestHeaders } = await rig((attempt) => (
+      attempt === 1
+        ? new Response(PAID_CONFIRM_BODY, { status: 403, headers: { 'content-type': 'application/json' } })
+        : sseResponse(ANSWER_SSE)
+    ))
+
+    const chunks = await drain(adapter)
+
+    expect(attempts()).toBe(2)
+    expect(requestHeaders[0]?.get('cosy-paid-confirmed')).toBeNull()
+    expect(requestHeaders[1]?.get('cosy-paid-confirmed')).toBe('true')
+    const text = chunks.filter((chunk) => chunk.type === 'text-delta').map((chunk) => chunk.text).join('')
+    expect(text).toBe('你好，世界')
+    const [account] = await pool.listAccounts()
+    expect(account?.authStatus).toBeUndefined()
+    expect(account?.cooldownUntil).toBeUndefined()
+  })
+
+  it('付费确认只自动重试一次：第二次仍要求确认时按额度失败结束', async () => {
+    const { adapter, pool, attempts } = await rig(() => (
+      new Response(PAID_CONFIRM_BODY, { status: 403, headers: { 'content-type': 'application/json' } })
+    ))
+
+    let caught: { code?: string; message?: string } | undefined
+    try {
+      await drain(adapter)
+    } catch (error) {
+      caught = error as { code?: string; message?: string }
+    }
+
+    expect(attempts()).toBe(2)
+    expect(caught?.code).toBe('QUOTA')
+    expect(caught?.message).toContain('自动确认使用积分')
+    const [account] = await pool.listAccounts()
+    expect(account?.cooldownUntil).toBeGreaterThan(Date.now())
+  })
+
+  it('确认头只发一次：带确认的请求遇到排队后普通重试不再重复确认', async () => {
+    const { adapter, attempts, requestHeaders } = await rig((attempt) => {
+      if (attempt === 1) {
+        return new Response(PAID_CONFIRM_BODY, { status: 403, headers: { 'content-type': 'application/json' } })
+      }
+      if (attempt === 2) {
+        return new Response(JSON.stringify({
+          code: 10605,
+          subCode: 'RESOURCE_LIMIT',
+          queueCount: 0,
+          retryAfterSeconds: 1,
+          serviceAvailable: false,
+        }), { status: 403, headers: { 'content-type': 'application/json' } })
+      }
+      return sseResponse(ANSWER_SSE)
+    })
+
+    const chunks = await drain(adapter)
+
+    expect(attempts()).toBe(3)
+    expect(requestHeaders[0]?.get('cosy-paid-confirmed')).toBeNull()
+    expect(requestHeaders[1]?.get('cosy-paid-confirmed')).toBe('true')
+    expect(requestHeaders[2]?.get('cosy-paid-confirmed')).toBeNull()
+    const text = chunks.filter((chunk) => chunk.type === 'text-delta').map((chunk) => chunk.text).join('')
+    expect(text).toBe('你好，世界')
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 业务回合：同一次提问的每一步共用 id 与 begin_at，最终只闭合一次
+// ---------------------------------------------------------------------------
+
+describe('QoderAdapter 业务回合', () => {
+  async function rig() {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'qoder-adapter-business-'))
+    const pool = new QoderAccountPool({ backend: new MemoryBackend() as never })
+    await pool.addAccount(credentials())
+    const chatBodies: Array<Record<string, any>> = []
+    const finishes: Array<Record<string, any>> = []
+    const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('/business/finish')) {
+        finishes.push(decodeQoderBody(typeof init?.body === 'string' ? init.body : ''))
+        return new Response('success')
+      }
+      if (!url.includes('agent_chat_generation')) return new Response('', { status: 404 })
+      chatBodies.push(decodeQoderBody(typeof init?.body === 'string' ? init.body : ''))
+      return sseResponse(ANSWER_SSE)
+    }) as unknown as typeof fetch
+    const adapter = new QoderAdapter(
+      new QoderCredentialStore(path.join(dir, 'credentials.json'), new MemoryBackend() as never),
+      new QoderModelSettingsStore(path.join(dir, 'models.json')),
+      undefined,
+      { accountPool: pool, fetchFn },
+    )
+    return { adapter, chatBodies, finishes }
+  }
+
+  const messages = [{ role: 'user', content: [{ type: 'text', text: '你好' }] }]
+
+  it('正常结束：business.id 就是 request_set_id，并在结束后闭合一次（stage complete）', async () => {
+    const { adapter, chatBodies, finishes } = await rig()
+    const prepared = await adapter.prepareCall('qoder', 'Lite')
+    for await (const _ of prepared.stream({
+      provider: 'qoder', model: 'Lite', sessionId: 'biz-1', messages,
+    } as never)) void _
+
+    expect(chatBodies).toHaveLength(1)
+    const chat = chatBodies[0]!
+    expect(chat.business.id).toBe(chat.request_set_id)
+    expect(chat.chat_record_id).toBe(chat.request_id)
+
+    expect(finishes).toHaveLength(1)
+    const payload = JSON.parse(finishes[0]!.payload as string)
+    expect(payload.event_type).toBe('BUSINESS_FINISH')
+    expect(payload.event_data.business).toMatchObject({
+      id: chat.request_set_id,
+      begin_at: chat.business.begin_at,
+      stage: 'complete',
+      name: '你好',
+    })
+  })
+
+  it('辅助请求（压缩 / 标题）不建业务回合，也不闭合主对话', async () => {
+    const { adapter, chatBodies, finishes } = await rig()
+    const prepared = await adapter.prepareCall('qoder', 'Lite')
+    for await (const _ of prepared.stream({
+      provider: 'qoder', model: 'Lite', sessionId: 'biz-2', purpose: 'compaction', messages,
+    } as never)) void _
+
+    expect(chatBodies).toHaveLength(1)
+    expect(finishes).toHaveLength(0)
+  })
+})
+

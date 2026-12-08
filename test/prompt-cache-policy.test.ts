@@ -29,6 +29,14 @@ describe('prompt cache policy defaults', () => {
     expect(promptCachePolicyOf('step-code')).toMatchObject({ ttlMs: 300_000, hint: true, waitWarmup: false })
   })
 
+  it('records the measured MiniMax lifetime without enabling keepalive', () => {
+    // M3/M3.1/M4 拒绝显式 cache_control，所以这条线路是 automatic；M4 经 Qoder 实测
+    // 约 30 分钟。本包不接 cache-wait，ttlMs 只是记录，waitWarmup 必须保持 false。
+    expect(promptCachePolicyOf('minimax-code')).toMatchObject({
+      mode: 'automatic', ttlMs: 30 * 60_000, coldStart: 'in-flight', waitWarmup: false,
+    })
+  })
+
   it('fails closed for an unknown provider and Ollama', () => {
     for (const provider of ['unknown-provider', 'ollama']) {
       expect(promptCachePolicyOf(provider)).toMatchObject({

@@ -250,14 +250,9 @@ describe('MiniMax Code line', () => {
       } as never)
       expect(body.stream).toBe(true)
       expect(body.tools).toBeDefined()
-      // Caching is on by default, and a breakpoint cannot sit on a plain string,
-      // so the system text goes out as a marked block array - carrying the
-      // tool-call preamble rule, because this request has tools.
-      expect(body.system).toEqual([{
-        type: 'text',
-        text: 'be brief\n\n' + TOOL_CALL_PREAMBLE_REMINDER,
-        cache_control: { type: 'ephemeral' },
-      }])
+      // M3/M3.1/M4 走服务端自动缓存，系统文本不需要显式 breakpoint；
+      // 工具调用前言规则仍需追加，因为这个请求带工具。
+      expect(body.system).toBe('be brief\n\n' + TOOL_CALL_PREAMBLE_REMINDER)
     })
   })
 

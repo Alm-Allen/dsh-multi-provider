@@ -284,6 +284,11 @@ describe('client registration', () => {
           return () => undefined
         },
       },
+      // The real context proxy throws for a service that was not injected; the
+      // read-without-requirement is `ctx.reflect.get`. This stand-in answers
+      // `undefined` for anything nobody provides, which is what an absent
+      // settings service looks like.
+      reflect: { get: (_name: string): unknown => undefined },
     }
 
     apply(ctx as never)
@@ -293,19 +298,30 @@ describe('client registration', () => {
 
     // The composer quota capsules were removed, so the input row registers nothing
     // and the hub is the plugin's only injected slot.
-    expect(injectedSlots).toEqual(['plugins.row.config'])
-    // Settings no longer carries a section of its own: the sixteen lines live in
-    // this bundle, so their controls live on the bundle's row on the Plugins page.
+    expect(injectedSlots).toEqual(['plugins.bundle.config'])
+    // Settings no longer carries a section of its own: every line lives in this
+    // bundle, so their controls live on the bundle's own page on the Plugins page.
     expect(registrations.filter((registration) => registration.name === 'settings.section')).toEqual([])
-    // The key is the bundle's package name, a hash, and the row id the patch
-    // declares — the page reads that row id back from the patch, so the two
-    // strings have to be the same ones.
-    expect(registrations.filter((registration) => registration.name === 'plugins.row.config')).toEqual([
+    // The key is the bundle's package name: a bundle-level page sits above the
+    // component rows, so the settings are one click from the package card. The
+    // row keys the page reads back from the patch are `<package>#<row id>`, which
+    // is not what this registration answers to.
+    expect(registrations.filter((registration) => registration.name === 'plugins.bundle.config')).toEqual([
       expect.objectContaining({
-        name: 'plugins.row.config',
-        key: '@alm-allen/dsh-multi-provider#dsh-multi-provider',
+        name: 'plugins.bundle.config',
+        key: '@alm-allen/dsh-multi-provider',
       }),
     ])
+    expect(registrations.filter((registration) => registration.name === 'plugins.row.config')).toEqual([])
+    // The hub-wide switch reads the settings service through `reflect`, so an
+    // absent one leaves the switch out instead of taking the page down. Its
+    // inject factory must therefore run (and answer) without that service.
+    const bundleEntry = registrations.find((registration) => registration.name === 'plugins.bundle.config')
+    expect(typeof bundleEntry?.inject).toBe('function')
+    expect((bundleEntry!.inject as () => Record<string, unknown>)()).toEqual({ configForms: undefined })
+    // The service is never declared optional-but-required: `inject` would make it
+    // required and take every line's page down on a host that lacks it.
+    expect(inject).not.toContain('configForms')
     expect(registrations.filter((registration) => registration.name === 'conversation.input.right')).toEqual([])
     expect(document.querySelector('style[data-plugin="@alm-allen/dsh-multi-provider"]')).not.toBeNull()
     for (const dispose of disposers.reverse()) dispose()
@@ -477,13 +493,13 @@ describe('client registration', () => {
       // The opening screen is the overview: one card per provider, in registry
       // order, and no provider section mounted underneath.
       const cards = [...container.querySelectorAll<HTMLElement>('.dsh-hub-card')]
-      expect(cards.map((card) => card.querySelector('.dsh-hub-card-name')?.textContent)).toEqual(['ChatGPT', 'Command Code', 'Kimi Code', 'MiniMax Code', 'GLM（ZCode 账号）', 'Claude', 'Claude API', 'Ollama', 'Step Code（Step Plan 订阅）', 'Cline Pass', 'Qoder（订阅）', 'OpenDesign', 'WorkBuddy', 'Qwen Token Plan（千问）', 'RelayOne', 'OpenCode Go（订阅）', 'LongCat', '千帆 Token Plan（百度）', 'Xiaomi MiMo Token Plan（小米）', '腾讯 TokenHub（Token Plan）', '阿里云百炼（Token Plan）', '火山方舟（Ark 套餐）', 'OpenCode Zen', 'GitHub Copilot（订阅）', 'Sub2API', 'ChatGPT API', 'Grok'])
+      expect(cards.map((card) => card.querySelector('.dsh-hub-card-name')?.textContent)).toEqual(['ChatGPT', 'Command Code', 'Kimi Code', 'MiniMax Code', 'GLM（ZCode 账号）', 'Claude', 'Claude API', 'Ollama', 'Step Code（Step Plan 订阅）', 'Cline Pass', 'Qoder（订阅）', 'OpenDesign', 'WorkBuddy', 'Qwen Token Plan（千问）', 'RelayOne', 'OpenCode Go（订阅）', 'LongCat', '千帆 Token Plan（百度）', 'Xiaomi MiMo Token Plan（小米）', '腾讯 TokenHub（Token Plan）', '阿里云百炼（Token Plan）', '火山方舟（Ark 套餐）', 'OpenCode Zen', 'GitHub Copilot（订阅）', 'Sub2API', 'ChatGPT API', 'Grok', '华为云 CodeArts（码道）'])
       expect(container.querySelector('.dsh-hub-detail')).toBeNull()
       expect(container.querySelector('#dsh-codex-title')).toBeNull()
       // Every toggleable line renders a switch on its card; Ollama, which has
       // no enable switch on the host, renders none. Step Code joins the toggleable
       // side (it posts enabled to its own /settings like every other line).
-      expect(container.querySelectorAll('.dsh-hub-card [role="switch"]')).toHaveLength(26)
+      expect(container.querySelectorAll('.dsh-hub-card [role="switch"]')).toHaveLength(27)
       const ollamaCard = cards.find((card) => card.textContent?.includes('Ollama'))!
       expect(ollamaCard.querySelector('[role="switch"]')).toBeNull()
       // Annotations carry the account count from the aggregated overview.

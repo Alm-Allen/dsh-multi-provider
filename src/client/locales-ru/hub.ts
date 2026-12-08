@@ -166,6 +166,15 @@ export const dictionary: Record<LocaleKey, string> = {
   // The hub overview: the settings page's opening screen.
   hubBack: 'Подписки',
   hubOverviewHint: 'Перетаскивайте маркеры, чтобы менять порядок линий. Справа выбирается режим прокси, а переключатель решает, показывать ли провайдера в списке моделей.',
+  seedTitle: 'Сжатый образец рассуждений (эксперимент)',
+  seedHint:
+    'Когда включено, к запросам с инструментами у моделей, способных нести эти примеры (DeepSeek V4.1 Flash, '
+    + 'MiniMax M4, GLM-5.4 и большинство конкретных моделей WorkBuddy), спереди добавляется набор коротких примеров '
+    + 'рассуждений в виде заметок, чтобы модель продолжала в этой форме. Примеры существуют только внутри одного '
+    + 'запроса и не попадают в журнал сессии; текст побайтно неизменен на каждом шаге, поэтому кэш префикса '
+    + 'продолжает работать. Это меняет то, как модель рассуждает, поэтому по умолчанию выключено.',
+  seedFailed: 'Изменение не сохранилось. Попробуйте ещё раз.',
+  seedUnavailable: 'Эта страница сейчас не может прочитать конфигурацию плагина, поэтому переключатель недоступен. Убедитесь, что плагин включён в этом окружении, и откройте страницу снова.',
   hubAccountCount: 'Аккаунтов: {count}',
   hubNoAccounts: 'Аккаунтов пока нет — откройте, чтобы добавить',
   hubStateEnabled: 'Включён',
@@ -229,6 +238,7 @@ export const dictionary: Record<LocaleKey, string> = {
   'cardName.tencent-tokenhub': 'Tencent TokenHub (Token Plan)',
   'cardName.alibaba-token-plan': 'Alibaba Cloud Bailian (Token Plan)',
   'cardName.volcengine-ark': 'Volcengine Ark (план Ark)',
+  'cardName.codearts': 'Huawei Cloud CodeArts',
     modelChecklistCount: 'Включено {count}/{total}',
   codeRunTitle: 'Код',
   codeRunOutput: 'Вывод',

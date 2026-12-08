@@ -49,6 +49,8 @@
 | `codexStreamIdleTimeoutMs` | 正整数（ms） | `120000` | 重载插件 | Codex Responses 流式传输的活动空闲超时；它不是开关，下限为 1ms |
 | `cacheAffinity` | `boolean` | `true` | **热生效（volatile）** | 轮换时优先选择该前缀缓存仍热且剩余额度 ≥20% 的账号 |
 | `promptCacheOverrides` | `Record<string, object>` | `{}` | **重载插件** | 覆盖线路缓存 TTL、账号作用域、冷启动、亲和与提示；未知证据默认关闭 |
+| `skipSessionTitle` | `boolean` | `true` | **热生效（volatile）** | 在本插件自有线路上短路 DSH 的自动会话标题请求（不触达适配器、零消耗） |
+| `deepseekV41FlashReasoningSeed` | `boolean` | `false` | **热生效（volatile）** | 实验性：在 DeepSeek V4.1 Flash 的带工具对话请求最前面插入固定精简思考示范 |
 
 #### `promptCacheOverrides` 示例
 
@@ -64,6 +66,16 @@ promptCacheOverrides:
 `mode: none` 会强制关闭该线路的全部缓存优化；`affinity` 需要 `scope: account`；`coldStart: warm` 与 `hint` 都要求正整数 `ttlMs`。未知字段、非法数值和矛盾组合会在启动时报错，而不是静默开启。
 
 **策略 id 与路由 id**：Claude 订阅线路自身代码按 `claude` 读策略，宿主路由 id 则是 `claude-subscription`。策略表因此带一份别名，把路由 id `claude-subscription` 指向 `claude`，两个 id 解析到同一份事实。
+
+#### `deepseekV41FlashReasoningSeed`（实验，默认关闭）
+
+开启后在 DeepSeek V4.1 Flash 的**带工具**对话请求最前面插入 10 组固定的示范对话：每组是一句 `Practice round N, unrelated to the real request: plan the next move.` 加一段真实的笔记式思考，让模型把这种简短写法当作自己的先例。示范里的可见回复从不发送。
+
+它只改本次请求的 `messages` 副本——不写会话记录、不进系统提示、不 append 任何事件，所以界面上看不到这些示范，压缩也不会把它当历史。插入位置只由原始消息序号决定，历史增长不会移动旧示范，前缀缓存每步照常命中。
+
+门控：只对能回传历史思考的线路生效（`cline-pass`、`opendesign` 原生；`volcengine-ark`、`tencent-tokenhub`、`qianfan-token-plan`、`alibaba-token-plan`、`qianwen-token-plan`、`qoder` 走信封；`opencode-zen`、`opencode-go`、`relayone`、`command-code` 走标记）；`purpose` 存在（压缩、标题这类辅助请求）时不插；不带工具时不插；思考被显式关闭时不插；Command Code 只在 ZDR 路由开启时插。WorkBuddy 实测会丢弃历史 `reasoning_content`，因此不在任何一档里。
+
+设置入口在插件管理页该包的页首（整包开关，不属于任何一条线路）。
 
 ---
 
@@ -84,9 +96,9 @@ promptCacheOverrides:
   - macOS：登录钥匙串条目（如 `security delete-generic-password -s dsh-chatgpt-subscription -a oauth`）；
   - Linux：`$DSH_HOME/storages/`（默认 `~/.dsh/storages/`）下的 `0600` 凭据文件或 Secret Service 对应条目。
 
-### 本次新增 11 条线路的凭据与设置落点
+### 本次新增 12 条线路的凭据与设置落点
 
-下表只列本次移植进来的 11 条线路。文件名以 `src/host/<line>/token-store.ts` 与 `src/host/<line>/account-pool.ts`（或 `pool.ts`）里的路径为准，全部位于 `$DSH_HOME/storages/`。号池文档仍按上表两种后端存放：`keyring` 时以上面的路径为标识写进系统密钥环，`credentials` 时落到 `$DSH_HOME/.credentials.yaml` 的 `dsh-chatgpt-subscription/pool-<sha256>` 键，**不会**在 `storages/` 下多留一份明文池文件。
+下表只列本次移植进来的 12 条线路。文件名以 `src/host/<line>/token-store.ts` 与 `src/host/<line>/account-pool.ts`（或 `pool.ts`）里的路径为准，全部位于 `$DSH_HOME/storages/`。号池文档仍按上表两种后端存放：`keyring` 时以上面的路径为标识写进系统密钥环，`credentials` 时落到 `$DSH_HOME/.credentials.yaml` 的 `dsh-chatgpt-subscription/pool-<sha256>` 键，**不会**在 `storages/` 下多留一份明文池文件。
 
 | 线路 | 凭据 / 号池文件 | 设置文件 | 目录快照与其他 |
 | --- | --- | --- | --- |
@@ -101,6 +113,7 @@ promptCacheOverrides:
 | `tencent-tokenhub` | `tencent-tokenhub-credentials.json`（可含账号 SecretId / SecretKey） | `tencent-tokenhub-settings.json` | 套餐无 listing，没有目录快照 |
 | `alibaba-token-plan` | `alibaba-token-plan-credentials.json`（可含账号 AccessKey 对） | `alibaba-token-plan-settings.json` | 套餐无 listing，没有目录快照 |
 | `volcengine-ark` | `volcengine-ark-credentials.json`（可含账号 AccessKey 对） | `volcengine-ark-settings.json` | 套餐无 listing，没有目录快照 |
+| `codearts` | 号池 `codearts-credentials.json`（OAuth2 令牌 + DPoP P-256 私钥一起加密） | `codearts-settings.json` | 目录快照 `codearts-catalog.json`；积分额度直读上游，不落盘 |
 
 单凭据线路（`longcat`、`qianfan-token-plan`、`xiaomi-mimo`、`tencent-tokenhub`、`alibaba-token-plan`、`volcengine-ark`、`opencode-zen`）与其余线路一样走平台加密存储：Windows CurrentUser DPAPI、macOS 登录钥匙串、Linux Secret Service 与 `0600` 独占文件。控制面凭据（腾讯的 SecretId / SecretKey、阿里云与方舟的 AccessKey 对）与推理 Key 存在同一个凭据文档里，只发往各自的控制面，不进任何 web 响应。
 

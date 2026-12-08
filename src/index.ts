@@ -38,7 +38,7 @@ import { UsageService } from './host/usage-service.ts'
 import { configurePoolStorage } from './host/common/pool-storage.ts'
 import { PoolStorageSettings } from './host/common/pool-storage-settings.ts'
 import { asCredentialsSeam } from './host/common/credentials-compat.ts'
-import { CommandCodeAdapter } from './host/command-code/adapter.ts'
+import { CommandCodeAdapter, resolveZeroDataRetention } from './host/command-code/adapter.ts'
 import { CommandCodeAccountPool } from './host/command-code/account-pool.ts'
 import { registerCommandCodeRoutes } from './host/command-code/routes.ts'
 import {
@@ -180,6 +180,13 @@ import { registerLongcatRoutes } from './host/longcat/routes.ts'
 import { LongcatCredentialStore, LongcatSettingsStore } from './host/longcat/token-store.ts'
 import { LongcatCatalogManager, LONGCAT_MODEL_CATALOG, longcatModelOptions } from './host/longcat/model-catalog.ts'
 import { PROVIDER_ID as LONGCAT_PROVIDER_ID, PROVIDER_NAME as LONGCAT_PROVIDER_NAME } from './host/longcat/types.ts'
+import { CodeartsAdapter } from './host/codearts/adapter.ts'
+import { CodeartsAccountPool } from './host/codearts/account-pool.ts'
+import { CodeartsCatalogManager, catalogModelOptions as codeartsCatalogModelOptions } from './host/codearts/catalog.ts'
+import { CodeartsLoginManager } from './host/codearts/login.ts'
+import { registerCodeartsRoutes } from './host/codearts/routes.ts'
+import { CodeartsCredentialStore, CodeartsSettingsStore } from './host/codearts/token-store.ts'
+import { PROVIDER_ID as CODEARTS_PROVIDER_ID, PROVIDER_NAME as CODEARTS_PROVIDER_NAME } from './host/codearts/types.ts'
 import { QianfanTokenPlanAdapter } from './host/qianfan-token-plan/adapter.ts'
 import { registerQianfanTokenPlanRoutes } from './host/qianfan-token-plan/routes.ts'
 import { QianfanCredentialStore, QianfanSettingsStore } from './host/qianfan-token-plan/token-store.ts'
@@ -249,6 +256,11 @@ import {
   resolveSessionTitleSkipped,
   type SessionTitleGuardContext,
 } from './host/session-title-guard/index.ts'
+import {
+  installDeepSeekV41FlashReasoningSeed,
+  resolveDeepSeekV41FlashReasoningSeedEnabled,
+  type ReasoningSeedContext,
+} from './host/common/reasoning-seed.ts'
 
 interface Volatile<T> {
   get(): T
@@ -308,6 +320,13 @@ export interface Config {
    * Default on.
    */
   skipSessionTitle?: Volatile<boolean>
+  /**
+   * 实验性（默认关闭）：在 DeepSeek V4.1 Flash 的对话请求前插入固定的精简思考示范。
+   *
+   * 只改本次请求、不写会话；示范正文逐字节恒定，前缀缓存每步都命中。仅对能回传
+   * 历史思考的线路生效，其余线路零改动。
+   */
+  deepseekV41FlashReasoningSeed?: Volatile<boolean>
 }
 
 /**
@@ -347,6 +366,13 @@ export interface ConfigInput {
    * 不触达适配器、零消耗，标题改用 DSH 的确定性首条消息回退标题。
    */
   skipSessionTitle?: boolean
+  /**
+   * 实验性推理风格示范（默认关闭）。
+   *
+   * 开启后在 DeepSeek V4.1 Flash 的带工具对话请求最前面插入固定的笔记式思考示范，
+   * 让模型延续精简写法。示范只在本次请求里存在，不进入会话记录。
+   */
+  deepseekV41FlashReasoningSeed?: boolean
 }
 
 export const Config: z<ConfigInput, Config> = z.object({
@@ -374,6 +400,11 @@ export const Config: z<ConfigInput, Config> = z.object({
   // 零消耗），标题回退到 DSH 的确定性首条消息标题。volatile：保存即生效，无需重挂。
   skipSessionTitle: z.boolean().default(true).volatile()
     .description('在本插件自有线路上跳过自动会话标题的额外一次模型请求（不触达模型、零消耗），标题改用首条消息的确定性回退标题；默认开启。'),
+  // 实验性：在能承载示范的模型的带工具对话请求上插入固定思考示范。默认关闭——它改变
+  // 模型的写法，属于要用户自己决定的事；volatile 让开关保存即生效，不用重挂插件行。
+  // 字段名保留旧的那个：改名等于把已保存的开关值弄丢。
+  deepseekV41FlashReasoningSeed: z.boolean().default(false).volatile()
+    .description('实验性（默认关闭）：在可承载示范的模型（DeepSeek V4.1 Flash、MiniMax M4、GLM-5.4 与 WorkBuddy 的多数具体模型）的带工具对话请求前插入固定的精简思考示范，让模型延续笔记式推理；只改请求、不写会话。'),
 })
 
 export const inject = ['webServer', 'llm', 'attachments', 'tools', 'settings', 'loader']
@@ -448,6 +479,26 @@ export function apply(ctx: Context, pluginConfig: Config = {}): void {
   const commandCodeAccountPool = new CommandCodeAccountPool({ store: commandCodeStore })
   const commandCodeModelSettings = new CommandCodeModelSettingsStore()
   const commandCodePreferences = registerCommandCodePreferenceStore(ctx.settings, commandCodeModelSettings)
+
+  // 实验性精简思考示范（默认关闭）：在 DeepSeek V4.1 Flash 的带工具对话请求最前面插入
+  // 固定的笔记式思考示范。示范只改本次请求的副本、不写会话，正文逐字节恒定所以前缀缓存
+  // 每步都命中；按模型与线路承载能力门控，其余线路零改动。
+  // 装在 Command Code 的偏好之后：门控要读它的 ZDR 设置（只有 ZDR 路由才转发历史思考）。
+  // 上游把两个接缝声明成结构化形状而不是 import 宿主类型：这里按同一份声明转发，
+  // 老代宿主没有 on 时安装函数自己退化成空操作。
+  const seedHost: ReasoningSeedContext = {
+    on: (event, listener, options) =>
+      (ctx as unknown as ReasoningSeedContext).on?.(event, listener, options),
+    get: (name) => (ctx as unknown as { get?: (name: string) => unknown }).get?.(name),
+  }
+  ctx.effect(() => installDeepSeekV41FlashReasoningSeed(
+    seedHost,
+    {
+      enabled: () => resolveDeepSeekV41FlashReasoningSeedEnabled(pluginConfig),
+      allowProvider: (provider) => provider !== 'command-code'
+        || resolveZeroDataRetention(undefined, commandCodePreferences.status().zeroDataRetention),
+    },
+  ), 'dsh-multi-provider: DeepSeek V4.1 Flash reasoning seed')
 
   const kimiCodeStore = new KimiCodeCredentialStore()
   // One credential per signed-in Kimi Code account, with the pre-pool file
@@ -1040,6 +1091,34 @@ export function apply(ctx: Context, pluginConfig: Config = {}): void {
       conflict: () => longcatClaim.conflict(),
     })
     void longcatCatalog.restore().catch(() => undefined)
+
+    // CodeArts：OAuth2（PKCE + DPoP）换临时 STS AK/SK，再用华为云签名打 Chat
+    // Completions。号池负责轮换，目录发现后落盘快照。
+    const codeartsStore = new CodeartsCredentialStore()
+    const codeartsSettings = new CodeartsSettingsStore()
+    const codeartsPool = new CodeartsAccountPool({ store: codeartsStore })
+    const codeartsCatalog = new CodeartsCatalogManager(proxyFetchFor(CODEARTS_PROVIDER_ID))
+    const codeartsLogin = new CodeartsLoginManager(codeartsPool, codeartsCatalog, codeartsStore, {
+      fetchFn: proxyFetchFor(CODEARTS_PROVIDER_ID),
+      onCatalogChanged: () => ctx.emit?.('llm/adapters-updated'),
+    })
+    const codeartsAdapter = new CodeartsAdapter(codeartsPool, codeartsSettings, codeartsCatalog, {
+      fetchFn: modelFetch[CODEARTS_PROVIDER_ID],
+      attachments: ctx.attachments,
+      promptCache: promptCacheOverrides[CODEARTS_PROVIDER_ID],
+    })
+    const codeartsClaim = claimProviderRoute(ctx, {
+      providerId: CODEARTS_PROVIDER_ID, label: CODEARTS_PROVIDER_NAME, adapter: codeartsAdapter,
+    })
+    const disposeCodeartsRoutes = registerCodeartsRoutes(ctx, {
+      pool: codeartsPool, settings: codeartsSettings, catalog: codeartsCatalog, login: codeartsLogin,
+      options: {
+        fetchFn: proxyFetchFor(CODEARTS_PROVIDER_ID),
+        serving: () => codeartsClaim.serving(),
+        conflict: () => codeartsClaim.conflict(),
+      },
+    })
+    void codeartsCatalog.warm().catch(() => undefined)
 
     const qianfanStore = new QianfanCredentialStore()
     const qianfanSettings = new QianfanSettingsStore()
@@ -1790,6 +1869,24 @@ export function apply(ctx: Context, pluginConfig: Config = {}): void {
           }
         },
       },
+      {
+        id: 'codearts', providerId: CODEARTS_PROVIDER_ID, canToggle: true,
+        read: async () => {
+          const [current, accounts] = await Promise.all([
+            codeartsSettings.read(),
+            codeartsPool.listAccounts().catch(() => []),
+          ])
+          const enabledModels = codeartsCatalogModelOptions(codeartsCatalog.current(), current, codeartsCatalog.isLive()).filter(model => model.enabled)
+          return {
+            enabled: current.enabled,
+            accountCount: accounts.length,
+            authenticated: accounts.length > 0,
+            enabledModelCount: enabledModels.length,
+            totalModelCount: codeartsCatalog.current().length,
+            ...(enabledModels.length > 0 ? { modelIds: enabledModels.map(model => model.id) } : {}),
+          }
+        },
+      },
     ]
     const disposeHubOverview = registerHubOverviewRoutes(ctx, hubSources)
     const disposeAdapter = ctx.llm.registerAdapter([PROVIDER_ID], adapter)
@@ -1883,6 +1980,9 @@ export function apply(ctx: Context, pluginConfig: Config = {}): void {
       stopClaudeApiVersion()
       disposeLongcatRoutes()
       longcatClaim.dispose()
+      disposeCodeartsRoutes()
+      codeartsLogin.dispose()
+      codeartsClaim.dispose()
       disposeQianfanRoutes()
       qianfanClaim.dispose()
       disposeXiaomiMimoRoutes()
@@ -2685,6 +2785,13 @@ export { registerLongcatRoutes } from './host/longcat/routes.ts'
 export { LongcatCredentialStore, LongcatSettingsStore } from './host/longcat/token-store.ts'
 export { LONGCAT_MODEL_CATALOG, LongcatCatalogManager, longcatModelOptions } from './host/longcat/model-catalog.ts'
 export * from './shared/longcat-contracts.ts'
+export { CodeartsAdapter } from './host/codearts/adapter.ts'
+export { CodeartsAccountPool } from './host/codearts/account-pool.ts'
+export { CodeartsCatalogManager, CODEARTS_FALLBACK_MODELS } from './host/codearts/catalog.ts'
+export { CodeartsLoginManager } from './host/codearts/login.ts'
+export { registerCodeartsRoutes, getCodeartsWebStatus } from './host/codearts/routes.ts'
+export { CodeartsCredentialStore, CodeartsSettingsStore } from './host/codearts/token-store.ts'
+export * from './shared/codearts-contracts.ts'
 export { QianfanTokenPlanAdapter } from './host/qianfan-token-plan/adapter.ts'
 export { registerQianfanTokenPlanRoutes } from './host/qianfan-token-plan/routes.ts'
 export { QianfanCredentialStore, QianfanSettingsStore } from './host/qianfan-token-plan/token-store.ts'

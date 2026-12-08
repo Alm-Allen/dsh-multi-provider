@@ -215,6 +215,47 @@ export interface StepCodeQuotaSnapshotDto {
   sources: string[]
   /** 这份快照是在哪个区域的开发者中心读到的。 */
   region: StepCodeRegion
+  /**
+   * 可用重置卡数量。
+   *
+   * `null` 表示上游未应答或响应形状不可识别；`0` 表示明确读到零张。
+   * 本线路只展示数量，永远不自动使用或兑换重置卡——那是用户自己的资源。
+   */
+  resetCards: number | null
+}
+
+/** 额度活动的公开状态；每个取值对应一种用户可见结论。 */
+export type StepCodeCampaignState =
+  | 'disabled'
+  | 'idle'
+  | 'claimable'
+  | 'not_open'
+  | 'sold_out'
+  | 'claimed'
+  | 'verification_required'
+  | 'rate_limited'
+  | 'granting'
+  | 'granted'
+  | 'uncertain'
+  | 'failed'
+  | 'unavailable'
+
+/**
+ * 额度活动的只读状态切片。
+ *
+ * 这里没有任何凭据或桌面端一次性 token；`verifyUrl` 只在服务端要求实名认证时出现，
+ * 供用户主动打开官方认证页。`uncertain` 是**稳定的终态**（不会自动重发），
+ * 所以它必须能被用户看见，而不是被折叠成一句「失败」。
+ */
+export interface StepCodeCampaignStatusDto {
+  enabled: boolean
+  state: StepCodeCampaignState
+  checkedAt: number | null
+  lastAttemptAt: number | null
+  retryAfterSeconds: number | null
+  verifyUrl: string | null
+  /** 面向用户的失败原因；不得包含上游响应正文或任何凭据。 */
+  error?: string | null
 }
 
 /**
@@ -323,6 +364,12 @@ export interface StepCodeSettingsUpdateDto {
    * 等真实账号实测过端点接受度再决定要不要打开。
    */
   cacheRequestParams?: boolean
+  /**
+   * 是否自动领取额度活动；缺省（含旧文档）一律是关。
+   *
+   * 领取是不可撤销的写操作，所以「用户没表态」必须读成关，而不是读成默认开。
+   */
+  autoClaimCampaigns?: boolean
 }
 
 /** 显式连通性测试的结果。 */
@@ -398,6 +445,9 @@ export interface StepCodeQuotaCredentialStatusDto {
  * 「官方支持缓存参数」≠「会对 Step 发」：所以默认关，把是否发做成用户可见的能力位。
  */
 export const STEP_CODE_CACHE_REQUEST_PARAMS_DEFAULT = false
+
+/** 自动领取额度活动包的出厂状态：关。 */
+export const STEP_CODE_AUTO_CLAIM_CAMPAIGNS_DEFAULT = false
 
 /**
  * `prompt_cache_key` 的长度上限：64 个**码点**。
@@ -503,6 +553,8 @@ export interface StepCodeStatusDto extends Partial<AccountPoolStatusDto> {
   quotaCredential?: StepCodeQuotaCredentialStatusDto
   /** 请求侧是否发送缓存参数；false 时本线路一个缓存参数都不发（见缓存一节）。 */
   cacheRequestParams: boolean
+  /** 额度活动的自动领取状态；读不到凭据/号池时是 `unavailable`，不是 `disabled`。 */
+  campaign: StepCodeCampaignStatusDto
   /**
    * 本进程累计的缓存用量；尚无样本时为 undefined。
    *

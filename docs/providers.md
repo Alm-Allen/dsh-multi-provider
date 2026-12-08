@@ -1,6 +1,6 @@
 # 供应线路完整指南与接口参考
 
-本文档详细记录 `@alm-allen/dsh-multi-provider` 接入的全部 **27 条供应线路**（Provider）的鉴权方式、协议细节、模型目录策略、多模态输入与思考档位映射、验证边界以及宿主 HTTP 路由表。
+本文档详细记录 `@alm-allen/dsh-multi-provider` 接入的全部 **28 条供应线路**（Provider）的鉴权方式、协议细节、模型目录策略、多模态输入与思考档位映射、验证边界以及宿主 HTTP 路由表。
 
 > 跨线路共用的号池调度、存储后端（`poolStorage`）、统一网络代理与环境变量详见 [部署配置与安全参考](configuration.md)。
 
@@ -37,6 +37,7 @@
 27. [ChatGPT API：`chatgpt-api`](#27-chatgpt-apichatgpt-api)
 28. [Grok：`grok`](#28-grokgrok)
 29. [Sub2API：`sub2api`](#29-sub2apisub2api)
+30. [华为云 CodeArts（码道）：`codearts`](#30-华为云-codearts码道codearts)
 
 ---
 
@@ -188,6 +189,8 @@
   - 覆盖 `k3`、`k3-256k`、`kimi-for-coding`、`kimi-for-coding-highspeed`、`k3.1-pro`、`k3.1-pro-highspeed`，实时以 `GET /v1/models` 为准；默认走 OpenAI Chat Completions，实时目录声明支持时可走 Anthropic Messages（携带 `clear_thinking_20251015` 与尾部可缓存块 `ephemeral` 断点）；
   - 严格遵循 K3 规范：思考档位仅发模型声明集合（`low` / `high` / `max`；`k3.1-pro` 系列强制开启思考），开启思考时历史 assistant 消息必带 `reasoning_content`，不发 `temperature`，`stop` 裁剪至 ≤5 条且每条 ≤32 字节；
   - 支持 `k3` 消息级动态工具声明（`dynamically_loaded_tools`），并在工具调用批次未闭合前自动缓冲中途插入的系统/用户消息，杜绝工具结果乱序 400；
+  - 消息级动态工具声明与本请求顶层声明同名时只保留顶层那一条（上游对重复名字直接回 400），载体消息的文字照旧保留；
+  - 历史 assistant 回合的思考只在由当前线路 + 当前模型产出时才回放：别的模型/线路的思考在 OpenAI 面写成空 `reasoning_content`，在 Anthropic 面换成一句 `Reasoning from another model was omitted after the model switch.` 的 `thinking` 块；
   - 支持视频输入（`k3`、`kimi-for-coding`、`k3.1-pro` 系列）；
   - **粘性双水位内联图片预算**：默认 20 MiB 高水位 / 10 MiB 低水位（`DSH_KIMI_CODE_MAX_IMAGE_BYTES` 可覆盖），只计量实际发送的 base64 字节；OpenAI 协议下成功上传的 `ms://` 图片引用不占该预算，上传失败回退为内联时重新计量。已淘汰旧图持久化记录，避免后续轮次反复重算打断前缀缓存；
   - **请求体守卫与自动压缩衔接**：1M 档模型默认上限 **24 MiB**、256K 档默认 **2 MiB**（`DSH_KIMI_CODE_MAX_BODY_BYTES` 可覆盖），超限抛出 `CONTEXT_WINDOW_EXCEEDED` 交由 DSH 自动压缩重试；另支持 `DSH_KIMI_CODE_BYTES_PER_TOKEN` 提前压缩折算；
@@ -209,11 +212,12 @@
   - 优先只读复用本机桌面端 `~/.minimax/auth/<buildEnv>/<region>/mcode-public/auth.json`（或显式导入号池），无桌面端时使用 RFC 8628 设备码登录并存入 `$DSH_HOME/storages/minimax-code-credentials.json`；
   - 单次刷新令牌提前 5 分钟按身份单飞轮换，落盘前先核对磁盘是否已被桌面端刷新，避免跨进程误判失效。
 - **模型与思考能力**：
-  - 因上游订阅网关未开放 `GET /v1/models`，随包内置硬编码目录（`MiniMax-M2.7`、`MiniMax-M2.7-highspeed`、`MiniMax-M3`、`MiniMax-M3.1-Flash`）；
+  - 因上游订阅网关未开放 `GET /v1/models`，随包内置硬编码目录（`MiniMax-M2.7`、`MiniMax-M2.7-highspeed`、`MiniMax-M3`、`MiniMax-M3.1-Flash`、`MiniMax-M4`）；M4 原生 1M 上下文，随包默认 512K（可在模型卡按模型上调窗口），输出天花板 262,144、推荐请求默认 131,072，输入按官方声明为文本 + 图片；
   - 宿主自动压缩对齐官方 `contextManagement.compactionTriggerAt` 的口径：扣除输出预留后按 95% 触发（DSH 策略为 `thresholdRatio: 0.95`、`headroomTokens: 0`）；用户在会话模型配置里显式写的策略仍优先，MiniMax 请求体不增加任何压缩字段；
-  - 思考控制统一走 `output_config.effort`（M2.7 恒开无档位，M3 开关二态，M3.1 Flash 支持 `low`/`medium`/`high`/`xhigh`/`max`，未选档位时不默认顶到 `max`）；携带 `interleaved-thinking-2025-05-14` 支持跨轮签名思考回放；
+  - 思考控制统一走 `output_config.effort`（M2.7 恒开无档位，M3 开关二态，M3.1 Flash 与 M4 强制开启并支持 `low`/`medium`/`high`/`xhigh`/`max`，未选档位时不发 `output_config`、由服务端默认）；携带 `interleaved-thinking-2025-05-14` 支持跨轮签名思考回放；
   - 请求体默认上限 **64 MB**，单次请求图片预算 **16 MB**（可通过 `DSH_MINIMAX_CODE_MAX_BODY_BYTES` / `DSH_MINIMAX_CODE_MAX_IMAGE_BYTES` 覆盖）；
-  - M3 / M3.1 Flash 支持原生视频块输入，视频块按共享字节预算计量，超限时替换为说明文字；
+  - M3 / M3.1 Flash 支持原生视频块输入，视频块按共享字节预算计量，超限时替换为说明文字；M4 不声明视频输入；
+  - 前缀缓存由服务端自动完成：M3 / M3.1 Flash / M4 不接受显式 `cache_control` breakpoint，`promptCachePolicy` 记为 `automatic`；M4 前缀缓存实测存活约 30 分钟，只记录在策略表里供诊断，不启用等待期续热；
   - 支持每日签到与重置卡操作。
 - **额度说明**：`coding_plan/remains` 端点要求第一方客户端标识头；插件默认**不伪造**客户端签名头，如需读取 5 小时 / 每周额度条，需显式设置环境变量 `DSH_MINIMAX_CODE_QUOTA_ATTRIBUTION=1`。
 
@@ -265,11 +269,14 @@
 - **能力与缓存**：
   - OpenAI Chat Completions 协议；模型目录**纯运行时实时发现**（随包目录为空），图片支持、思考档位梯子与上下文窗口均以实时目录字段为准；无真实输出上限声明时省略 `max_tokens`；
   - Step 服务端采用自动前缀缓存，设置卡仅展示读侧缓存命中统计，不伪造写侧计数或未公开单价。
+- **额度活动与重置卡**：
+  - 自动领取额度活动包默认关闭；开启后每 5 分钟查询一次，只在唯一可领取时提交，提交前先把 `submitting` 落盘（写不进去就不领取），应答未知即进 `uncertain` 且不再重发（只有换新 seriesCode 才继续）；每日最多 3 次，限流遵守上游 `retry_after`；状态文件 `$DSH_HOME/storages/step-code-campaign.json`，不含 token 或账号。
+  - 活动只使用开发者中心额度凭据，不遍历 Step Code 号池；`POST /campaign/check` 永远只读，绝不下单；重置卡只展示数量、永不自动使用，数量未知与零张分开（未知回落 `null`，不画 0 张）。
 - **验证边界**：云端轮询登录、`Oasis-Token` 换取与额度接口、实时目录解析已完成实机验证；完整多轮模型对话与 `adopt` 异常分支由 mock 覆盖。
 
 ### 宿主路由（`/step-code/api`）
 
-`GET /status` · `POST /settings` · `POST /accounts` · `POST /login/start` · `GET /login/status` · `POST /login/cancel` · `POST /login/manual` · `POST /adopt` · `POST /connection/test` · `POST /quota` · `POST /catalog/refresh` · `POST /quota/credential`
+`GET /status` · `POST /settings` · `POST /accounts` · `POST /login/start` · `GET /login/status` · `POST /login/cancel` · `POST /login/manual` · `POST /adopt` · `POST /connection/test` · `POST /quota` · `POST /catalog/refresh` · `POST /quota/credential` · `POST /campaign/check`
 
 ---
 
@@ -297,11 +304,18 @@
   - 登录入口：① 浏览器设备流（仅全球区支持）；② 粘贴 Personal Access Token（`pt-...`，两区均支持，自动兑换短期 `jt-...` job token 并在到期前 1 小时续期）；③ 只读导入本机 `~/.qoder/.auth/user`（自动双区探测归属）。
 - **协议与目录**：
   - 对接 Qoder 自有 `RemoteChatAsk` 信封 + 自定义 body codec + COSY 请求头签名 + 信封 SSE；生成请求纳入共享并发闸门，会话亲和 `session_id` 按账号 `uid + model` 隔离；
-  - 模型目录通过 COSY 签名实时发现并结合随包能力兜底表解析 `context_config`、`is_vl`、`thinking_config`。
+  - 模型目录通过 COSY 签名实时发现并结合随包能力兜底表解析 `context_config`、`is_vl`、`thinking_config`；目录下发 `price_factor`，设置卡显示调用倍率、免费标记与错峰窗口（22:00–08:00 UTC+8）。
+  - 默认上下文预算收紧到 500K（只压 1M 档，`DSH_QODER_CONTEXT_WINDOW_CAP` 可放宽）；随包表、目录解析与快照回读三处统一。
+  - 请求体在签名之后压成 zstd 信封；小请求、VPC 端点、开关关闭与端点拒绝（按端点冷却 30 分钟）都保持原样发送。
+  - 路由档（Auto / Ultimate / Performance / Fast / Efficient）是入口不是模型：随包表不对它们声明思考档位与图片能力，实时目录里的行仍是权威。
 - **订阅侧行为**：
   - 账号操作统一走 `POST /accounts`：`set-primary`、`clear-cooldown`、`delete`、`relogin`，以及 `action: 'strategy'` 切换 `sequential` / `round-robin` / `sticky`；
   - 上游排队时不报错也不换号，原地等待并按账号串行；同一会话按 `uid + model` 粘在同一账号上；
   - 每日签到默认**关闭**：关着时一个上游请求都不发，开启后设置卡才列出可领取的活动；
+  - 自动领取另有一个开关，默认**关闭**；签到与自动领取都开启时才运行，只提交上游明确可领、奖励是 Credits 的活动，窗口键优先取上游 `endAt`、否则按 UTC+8 10:00 翻页；提交后结果不明不重发，只有上游结算或进入新窗口才解除；手动与自动共用一条串行队列；
+  - **SOTA 专属积分门**（默认关闭）：Sonus / Cantus 只在账号有未过期且余额大于 0 的 SOTA 专属积分时启用；没有合格账号时这两个模型从选择器隐藏、请求以 `QUOTA` 明确失败，绝不改扣普通 Credits；
+  - 日额度用尽、上游要求确认付费续用时，按官方客户端的方式为每个账号自动确认一次并重试，确认后仍被拒才按额度耗尽处理（错误码 `146` / `MODEL_PAID_CONFIRM_REQUIRED`）；
+  - 同一次提问下的工具步骤共用一个业务回合 id，最终回答或中止时只收尾一次；辅助请求（标题、压缩）不登记也不收尾主对话；排队注释按 5 秒节流轮询 `queue/status`，结束或中止时释放排队位；
   - 缓存命中按每次请求留诊断记录，设置卡显示读写分离的命中率。
 - **验证边界**：协议编解码、COSY 签名与流解析由官方 CLI v1.1.34 frozen fixtures 逐字节锁定测试，尚未做真实付费账号线上联调。
 
@@ -335,6 +349,8 @@
 - **协议与风控保护**：
   - 常规模型走 `/v2/chat/completions`，国区 Claude 模型走 `/v1/messages`（保留签名 thinking 与 `output_config.effort`），目录取自 `/v3/config`；
   - 针对上游 `11128` 渠道校验实现窄指纹修正与单次头部指令搬移记忆；遇到 `11140` 账号受限立即停用该账号，若 30 分钟内第二个不同账号再遇 `11140`，整个号池自动熔断暂停 **30 分钟**以保护剩余账号。
+  - 目录补齐 `minimax-m4`（国区，1M 上下文、128K 输出、`low`/`medium`/`high`/`xhigh`/`max`、默认 `high`）；`default-model`、`hy4-preview-x`、`hunyuan-chat`、`hy4std`、`hy4flash-free`、`hy4flash` 只是网关 id 而非已确认模型名，因此按 128K/32K 兜底，不声明图片输入与思考档位；
+  - 上游流里的工具调用缺有效编号时不再把空编号交给宿主：编号缺失的调用等线上给出非空编号后才宣告，始终没有编号的在收尾时用 `call_<序号>` 宣告并避开流内已有编号；Messages 面按 `toolu_<序号>` 兜底；
 
 ### 宿主路由（`/workbuddy/api`）
 
@@ -729,4 +745,31 @@
 所有写操作校验 `Origin` 与 `Host` 同源。
 
 - **验证边界**：真实上游调用未在本工作区验证（这里没有可连的 Sub2API 部署）。离线侧截至本次文档更新只有客户端注册、总览与三语文案的通用测试触及本线路，`test/` 下没有导入 `src/host/sub2api/` 的专属 mock 测试；某个部署的转换层是否完整支持原生入口，以那个部署的实际行为为准。
+
+## 30. 华为云 CodeArts（码道）：`codearts`
+
+- **登录**：设置页发起 OAuth2 授权，PKCE verifier 与 DPoP P-256 私钥只留在宿主；回调由宿主的本地回环服务接收（GET 与 POST 表单两种形状都接），卡片只轮询流程状态。refresh token 与 DPoP 私钥绑定，两者一起加密存储；刷新时保留旧 refresh token，避免一次竞态把账号登出。响应 200 但没有临时 AK/SK 一律判失败——那是上游的半成品响应，不是成功。
+- **请求**：聊天走 CodeArts 的 OpenAI 兼容端点，但必须用 STS 临时 AK/SK 做华为云 `SDK-HMAC-SHA256` 签名并附 `x-auth-token`。`Chat-Id` / `Session-Id` 在签名之后追加——`Session-Id` 被签进去上游会拒收。每个账号使用固定的 `x-ot-session-id` / `user-session-id`，同一账号复用一条上游会话，绕开每账号 3 个并发会话的上限。
+- **目录**：登录后读账号的 `/v1/model/builtin`，并用 `allSettled` 合并 agent-center 与福利网关两路发现，`/v1/model/thinking-variants` 补思考档位；随包保守表兜底（裸 `deepseek-v4.1-flash` 按 131K 文本窗口 / 65K 输出 / 不支持图片处理，那是实测值，不要抬成 1M）。目录落盘快照，离线冷启动仍有模型可选；模型勾选白名单只对实时目录生效，兜底表不会被白名单挡掉。状态路由先返回答案、再把目录与额度的刷新排到后台，一次状态轮询不会变成一次网络加载测试；只有目录指纹真的变了才发 `llm/adapters-updated`。
+- **额度**：读 `/snap-manager/v1/statistics/plugin` 的积分指标；总量缺失或为 0 时显示未知，不画 0% 进度条。额度读取失败不阻断聊天，卡片按 `diagnostics` 报出读取失败。
+- **错误分类**：`TM.00001041` 归为 `RATE_LIMIT` 并冷却 15 秒；401/403 与 429 各自换一次号后仍失败才向上报。
+- **账号池**：复用共享 `AccountPoolCore`。身份取 `userId` / `userName`（`domainId` 是租户级，不能当身份）；STS 到期前 5 分钟刷新；支持主账号、顺序/轮询/粘性、冷却清除、失效重登与删除，摘要带 userName / domainId / planName 与单账号额度。
+- **落点**：号池 `$DSH_HOME/storages/codearts-credentials.json`（Windows DPAPI / macOS Keychain / Linux Secret Service，`0600`），设置 `$DSH_HOME/storages/codearts-settings.json`。
+
+### 宿主路由（`/codearts/api`）
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `GET` | `/status` | 账号（脱敏）、模型目录、额度与登录流程状态；刷新排在答案之后 |
+| `POST` | `/login/start` / `/login/cancel` / `/login/callback` | 发起、取消与手工提交回调地址 |
+| `GET` | `/login/status` | 轮询登录流程 |
+| `GET` / `POST` | `/settings` | 启停、模型勾选、上下文窗口覆盖、默认思考档位 |
+| `POST` | `/accounts` | 号池操作：`strategy` / `set-primary` / `clear-cooldown` / `delete` / `relogin` |
+| `POST` | `/catalog/refresh` / `/quota/refresh` | 立即重拉目录 / 额度 |
+| `POST` | `/connection/test` | 手动连通性检查 |
+
+所有写操作校验 `Origin` 与 `Host` 同源。
+
+- **验证边界**：登录、签名与聊天端点来自上游 dsh-codearts 1.4.18 与 CodeArts2API 的公开实现；本工作区没有华为云账号，真实登录与聊天未做外网验收。离线侧覆盖 mapper、签名/协议形状、adapter 与设置卡共 30 个用例，外加俄语字典与包完整性检查。
+
 

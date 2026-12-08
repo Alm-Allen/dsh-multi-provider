@@ -557,6 +557,30 @@ describe('GLM 路由：设置与账号', () => {
     api.dispose()
   })
 
+  it('/settings 把已知的大小写变体写成目录拼写，并保留未知 id', async () => {
+    const api = harness(upstreamFetch())
+    const captured = await api.call({
+      url: '/glm-coding-plan/api/settings',
+      method: 'POST',
+      body: {
+        enabledModelIds: ['glm-5.4', 'GLM-5.4', 'glm-5.3-flash', 'custom-model'],
+        contextWindowOverrides: { 'glm-5.4': 900_000, 'custom-model': 12_000 },
+      },
+    })
+    expect(captured.status).toBe(200)
+    // 落盘的是目录拼写，且重复的别名被去重：否则「已勾选」会存成三行各不相同的东西。
+    expect(api.settings.value().enabledModelIds)
+      .toEqual(['GLM-5.4', 'GLM-5.3-Flash', 'custom-model'])
+    expect(api.settings.value().contextWindowOverrides)
+      .toEqual({ 'GLM-5.4': 900_000, 'custom-model': 12_000 })
+    const status = valueOf(captured) as unknown as GlmStatusDto
+    expect(status.models.find((model) => model.id === 'GLM-5.4')).toMatchObject({
+      enabled: true,
+      contextWindow: 900_000,
+    })
+    api.dispose()
+  })
+
   it('/settings 认不出的档位被丢掉，而不是被存成会被发出去的值', async () => {
     const api = harness(upstreamFetch())
     await api.call({

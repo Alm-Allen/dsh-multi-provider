@@ -27,8 +27,14 @@ describe('Qoder 签到', () => {
     expect(Object.keys(headers).some((name) => name.toLowerCase().includes('sign'))).toBe(false)
   })
 
-  it('列表解析：从任意信封里找出带 id 的活动，其余字段缺就不编', () => {
-    const payload = { data: { results: [{ id: 'c-1', name: '每日签到', credits: 100 }, { name: '没有 id' }] } }
+  it('列表解析：只认 campaigns 这一个键，其余字段缺就不编', () => {
+    // 别的键里同样有带 id 的对象（placements[].commands[]），一律不当活动。
+    const payload = {
+      data: {
+        campaigns: [{ id: 'c-1', name: '每日签到', benefit: { kind: 'CREDITS', amount: 100 } }, { name: '没有 id' }],
+        placements: [{ id: 'p-1', commands: [{ id: 'cmd-1' }] }],
+      },
+    }
     expect(parseQoderCampaigns(payload)).toEqual([{ id: 'c-1', name: '每日签到', rewardCredits: 100 }])
     expect(parseQoderCampaigns(null)).toEqual([])
     expect(qoderCheckinCampaignDto({ id: 'c-1', name: '每日签到', state: 'available', rewardCredits: 100 }))

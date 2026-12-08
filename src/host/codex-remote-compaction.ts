@@ -97,7 +97,10 @@ export function projectFreshCodexCompaction<T extends Record<string, unknown>>(
     if (firstUser < 0) firstUser = index
     latestUser = index
   }
-  const head = firstUser < 0 ? [] : input.slice(0, firstUser)
+  // 压缩点之前的旧回合、工具调用与工具结果都已被 checkpoint 取代，只剩 developer 与 system
+  // 消息（系统提示本体）必须继续随请求发出
+  const head = firstUser < 0 ? [] : input.slice(0, firstUser).filter(item =>
+    item.type === 'message' && (item.role === 'developer' || item.role === 'system'))
   const tail = latestUser < 0 ? [] : input.slice(latestUser)
   return { ...payload, input: [...head, structuredClone(checkpoint.item), ...tail] } as T
 }

@@ -39,7 +39,7 @@ import { AccountPoolSection } from '../common/AccountPoolSection.tsx'
 import { ContextWindowEditor } from '../common/ContextWindowEditor.tsx'
 import { ModelChecklist } from '../common/ModelChecklist.tsx'
 import { formatCapacity, formatDate } from '../common/format.ts'
-import { adoptReasonText, profileText, quotaCredentialSourceText, quotaKindText, quotaWindowKeyText, zh, type StepCodeLocaleKey, NS_STEP_CODE } from './locales.ts'
+import { adoptReasonText, campaignStateText, profileText, quotaCredentialSourceText, quotaKindText, quotaWindowKeyText, zh, type StepCodeLocaleKey, NS_STEP_CODE } from './locales.ts'
 import { useLineDict } from '../common/line-locale.ts'
 import { LineProxySection } from '../common/LineProxySection.tsx'
 import {
@@ -174,7 +174,7 @@ export function StepCodeSection({ onModelChange }: StepCodeSectionProps = {}): R
   } = state
   const {
     accounts, models, contextModels, overrideCount, login, quota, authenticated, poolLabels,
-    cache, cacheHitRatio: hitRatio, quotaCredential,
+    cache, cacheHitRatio: hitRatio, quotaCredential, campaign,
   } = derived
   const {
     setProfile, login: startLogin, cancelLogin, submitPaste, setPasteValue, togglePaste, adopt,
@@ -182,6 +182,7 @@ export function StepCodeSection({ onModelChange }: StepCodeSectionProps = {}): R
     resetContextWindow, resetAllContextWindows, updateContextDraft, setDefaultReasoningEffort,
     setCacheRequestParams, refreshQuota, refreshCatalog, testConnection, setQuotaAccount,
     setQuotaPassword, setQuotaToken, submitQuotaPassword, submitQuotaToken, clearQuotaCredential,
+    setAutoClaimCampaigns, checkCampaign,
   } = actions
 
   const t = useLineDict(NS_STEP_CODE, zh)
@@ -519,7 +520,7 @@ export function StepCodeSection({ onModelChange }: StepCodeSectionProps = {}): R
           </div>
           <label className="dsha-label">
             <input
-              type="checkbox"
+              type="checkbox" role="switch" className="dshsc-switch"
               aria-label={t.cacheRequestParams}
               checked={status?.cacheRequestParams === true}
               disabled={busy !== null}
@@ -689,7 +690,15 @@ export function StepCodeSection({ onModelChange }: StepCodeSectionProps = {}): R
                 <span>{t.quotaRegion}</span>
                 <span>{quota.region === 'cn' ? t.regionCn : t.regionIntl}</span>
               </div>
+              {/* 重置卡只在**读到数量**时出现：null 是「没读到」，画成 0 张会让用户以为一张都没有。 */}
+              {typeof quota.resetCards === 'number' && (
+                <div className="dshsc-fact">
+                  <span>{t.quotaResetCards}</span>
+                  <span>{t.quotaResetCardsValue.replace('{count}', String(quota.resetCards))}</span>
+                </div>
+              )}
             </div>
+            {typeof quota.resetCards === 'number' && <p className="dsha-muted">{t.quotaResetCardsNote}</p>}
 
             {quota.kind === 'windowed' && quota.windows.length > 0 && (
               <div className="dshsc-quota-list">
@@ -742,6 +751,66 @@ export function StepCodeSection({ onModelChange }: StepCodeSectionProps = {}): R
           t.quotaKindHint,
           quotaMachineFactsText(quota, t),
         ])}
+      </section>
+
+      {/* 额度活动：自动领取默认关闭；「检查活动」只读，永远不会提交领取。 */}
+      <section className="dsha-group">
+        <div className="dsha-grouphead">
+          <h3>{t.campaignSection}</h3>
+          <button
+            className="dsha-btn"
+            disabled={busy !== null || campaign === null}
+            onClick={() => void checkCampaign()}
+          >
+            {busy === 'campaign-check' ? t.campaignChecking : t.campaignCheck}
+          </button>
+        </div>
+        <p className="dsha-muted">{t.campaignDesc}</p>
+        <div className="dsha-pref-row">
+          <div>
+            <strong>{t.campaignAutoClaim}</strong>
+            <p className="dsha-muted">{campaign?.enabled === true ? t.campaignAutoClaimOnHint : t.campaignAutoClaimHint}</p>
+          </div>
+          <label className="dsha-label">
+            <input
+              type="checkbox" role="switch" className="dshsc-switch"
+              aria-label={t.campaignAutoClaim}
+              checked={campaign?.enabled === true}
+              disabled={busy !== null || campaign === null}
+              onChange={(event) => void setAutoClaimCampaigns(event.currentTarget.checked)}
+            />
+          </label>
+        </div>
+        <div className="dsha-row">
+          <span className="dsha-label">{t.campaignError}</span>
+          <span className="dsha-value">{campaignStateText(campaign?.state ?? 'unavailable', t)}</span>
+        </div>
+        {campaign?.checkedAt !== null && campaign?.checkedAt !== undefined && (
+          <div className="dsha-row">
+            <span className="dsha-label">{t.campaignCheckedAt}</span>
+            <span className="dsha-value">{formatDate(campaign.checkedAt)}</span>
+          </div>
+        )}
+        {campaign?.lastAttemptAt !== null && campaign?.lastAttemptAt !== undefined && (
+          <div className="dsha-row">
+            <span className="dsha-label">{t.campaignLastAttemptAt}</span>
+            <span className="dsha-value">{formatDate(campaign.lastAttemptAt)}</span>
+          </div>
+        )}
+        {campaign?.retryAfterSeconds !== null && campaign?.retryAfterSeconds !== undefined && (
+          <p className="dsha-notice">{t.campaignRetryAfter.replace('{seconds}', String(campaign.retryAfterSeconds))}</p>
+        )}
+        {campaign?.error !== null && campaign?.error !== undefined && campaign.error !== '' && (
+          <p className="dsha-notice">{campaign.error}</p>
+        )}
+        {campaign?.verifyUrl !== null && campaign?.verifyUrl !== undefined && (
+          <div className="dsha-actions">
+            <a className="dsha-btn" href={campaign.verifyUrl} target="_blank" rel="noreferrer">
+              {t.campaignVerify}
+            </a>
+          </div>
+        )}
+        {moreNotes(t.moreNotes, [t.campaignScope])}
       </section>
 
       {/* 额度凭据：非公开接口，账号密码或 Token 都要过手。这里显示的只是「有没有、

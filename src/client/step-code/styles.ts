@@ -20,7 +20,9 @@ export const STYLE_ID = 'dsh-step-code-settings-style'
  *      组件的，不在这里重复；
  *   3. 两处版面纪律所需的类：**补充说明的折叠区**（.dshsc-details）与**额度凭据的输入
  *      网格**（.dshsc-cred-grid）。网格窄屏回落成单列，媒体查询照抄 common/styles.ts
- *      里 max-width:560px 的现成写法。
+ *      里 max-width:560px 的现成写法；
+ *   4. 本卡自己的开关（.dshsc-switch）：外观照 hub 的 .dsh-hub-switch，但它套在原生
+ *      <input type="checkbox"> 上，所以不能在别处复用那颗类。
  *
  * 折叠区不删信息：每一句说明仍然在 DOM 与 textContent 里，只是默认不占版面；正文因此
  * 只留「标题 → 一句话 → 控件 → 折叠的补充说明」。
@@ -79,5 +81,16 @@ export function installStepCodeStyles(): void {
 @media(max-width:560px){.dshsc-cred-grid,.dshsc-cred-grid-narrow{grid-template-columns:minmax(0,1fr)}}
 
 .dsha-badge.dshsc-adopted{background:color-mix(in srgb,var(--dsw-alias-button-info-fill,#397ee8) 16%,var(--dsw-alias-bg-layer-1));border-color:color-mix(in srgb,var(--dsw-alias-button-info-fill,#397ee8) 45%,var(--dsw-alias-border-l2));color:var(--dsw-alias-label-primary)}
+
+/* 开关：外观照 hub 那颗 .dsh-hub-switch 的取值（同一组 token、同样的行程）。
+   它在本卡里仍是原生 <input type="checkbox">（表单语义与键盘行为不变），
+   所以不能用那颗类——那颗是给 role="switch" 的非表单元素画的。 */
+.dshsc-switch{-webkit-appearance:none;appearance:none;background:var(--dsw-alias-border-l3);border:0;border-radius:999px;box-sizing:border-box;cursor:pointer;flex:none;height:20px;margin:0;padding:2px;transition:background var(--ds-transition-duration-fast,.1s) ease;vertical-align:middle;width:36px}
+.dshsc-switch::before{background:var(--dsw-alias-switch-thumb);border-radius:50%;box-shadow:0 1px 2px rgba(0,0,0,.25);content:"";display:block;height:16px;transition:transform 120ms ease,background var(--ds-transition-duration-fast,.1s) ease;width:16px}
+.dshsc-switch:checked{background:var(--dsw-alias-brand-primary)}
+.dshsc-switch:checked::before{background:var(--dsw-alias-label-primary-foreground);transform:translateX(16px)}
+.dshsc-switch:disabled{cursor:default;opacity:.5}
+.dshsc-switch:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:2px}
+@media(prefers-reduced-motion:reduce){.dshsc-switch,.dshsc-switch::before{transition:none}}
 `, STYLE_ID)
 }

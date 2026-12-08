@@ -45,7 +45,21 @@ describe('provider reasoning replay', () => {
 
   it('OpenDesign replays under the learned key', () => {
     openDesignReasoningOf({ reasoning: 'learn' })
-    const body = buildOpenDesignBody(reasoningHistory('opendesign'), { maxTokens: 1024 }, NO_RESOLVED_IMAGES)
+    // 回放有来源门：没有来源标记的历史消息一律不回放，跨模型切换后不会把别人的
+    // 思考当成这条线路自己的。
+    const bare = buildOpenDesignBody(reasoningHistory('opendesign'), { maxTokens: 1024 }, NO_RESOLVED_IMAGES)
+    expect(bare.messages[0]).not.toHaveProperty('reasoning')
+
+    // 同一线路、同一模型产出的历史才回放，字段名用这条线路学到的那个。
+    const history = reasoningHistory('opendesign')
+    const message = history.messages[0] as { source?: unknown }
+    message.source = {
+      kind: 'model',
+      provider: 'opendesign',
+      model: 'model',
+      replayState: { response: { provider: 'opendesign', model: 'model', form: 'full' } },
+    }
+    const body = buildOpenDesignBody(history, { maxTokens: 1024 }, NO_RESOLVED_IMAGES)
     expect(body.messages[0]).toMatchObject({ reasoning: 'preserved' })
     expect(body.messages[0]?.reasoning_content).toBeUndefined()
   })

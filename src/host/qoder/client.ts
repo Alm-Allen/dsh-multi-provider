@@ -71,6 +71,7 @@ import {
   persistedQoderModelRecord,
   type QoderModelEntry,
 } from './model-catalog.ts'
+import { isQoderSotaPackage, isQoderSotaPackageActive } from './sota.ts'
 import { qoderExpiresAtFrom, type QoderCredentials } from './token-store.ts'
 import path from 'node:path'
 import { t } from '../common/i18n/index.ts'
@@ -898,6 +899,31 @@ function normalizeQoderBucket(value: unknown, kind: QoderQuotaBucketKind): Qoder
 }
 
 /**
+ * 一笔 SOTA 专属积分。
+ *
+ * 逐笔保留而不是汇总：一笔额度一个到期日，汇总会把不同有效期揉成一个假事实
+ * （「还有 300 分」在你只能用其中 100 分的时候是错的）。
+ */
+function normalizeQoderSotaBucket(value: unknown): QoderQuotaBucketDto | undefined {
+  if (!isQoderSotaPackage(value)) return undefined
+  const record = value as Record<string, unknown>
+  const total = asQuotaNumber(record.total) ?? null
+  const used = asQuotaNumber(record.used) ?? null
+  const remaining = asQuotaNumber(record.remaining) ?? null
+  if (total === null && used === null && remaining === null) return undefined
+  const expiresRaw = asQuotaNumber(record.expiresAt) ?? null
+  return {
+    kind: 'sota',
+    total,
+    used,
+    remaining,
+    unit: asText(record.unit) ?? null,
+    expiresAt: expiresRaw !== null && expiresRaw <= 8.64e15 ? expiresRaw : null,
+    available: isQoderSotaPackageActive(record),
+  }
+}
+
+/**
  * 归一化一份额度载荷。
  *
  * 一只桶都不认识时返回 undefined（上游改版或账号没有套餐）——快照不下发，
@@ -917,6 +943,12 @@ export function normalizeQoderQuotaSnapshot(
   if (addOn !== undefined) buckets.push(addOn)
   const org = normalizeQoderBucket(value.orgResourcePackage, 'org')
   if (org !== undefined) buckets.push(org)
+  // SOTA 专属积分是**另一笔钱**：普通 Credits 再多也不能用它跑 Sonus / Cantus，
+  // 所以要逐笔读出来（见 sota.ts 的判定）。
+  for (const item of Array.isArray(value.dedicatedResourcePackages) ? value.dedicatedResourcePackages : []) {
+    const sota = normalizeQoderSotaBucket(item)
+    if (sota !== undefined) buckets.push(sota)
+  }
   // 上游另外报的两个字段：额度用尽（isQuotaExceeded）与升级页（upgradeUrl）。
   // 它们是**账号层面的事实**，不是某只桶的数字：三只桶全是 0 时上游也会说
   // 「额度已用尽」，而卡片此前只看得见 0/0，于是「额度看着还在」与「请求被拒」

@@ -12,6 +12,7 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import type { StepCodeProfile, StepCodeRegion } from '../src/shared/step-code-contracts.ts'
 import {
+  STEP_CODE_AUTO_CLAIM_CAMPAIGNS_DEFAULT,
   STEP_CODE_CACHE_READ_FIELD_ORDER,
   STEP_CODE_CACHE_REQUEST_PARAMS_DEFAULT,
   STEP_CODE_CACHE_WRITE_NOTE,
@@ -204,6 +205,23 @@ describe('缓存常量（官方对 Step 端点一个缓存参数都不发）', (
 
   it('官方单价表全为 0，因此用量卡片只剩 token 维度、不展示金额', () => {
     expect(STEP_CODE_PRICING_STATUS).toBe('undocumented-zero')
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 额度活动与重置卡
+// ---------------------------------------------------------------------------
+
+describe('额度活动与重置卡契约', () => {
+  it('自动领取出厂即关，旧设置缺字段时不会误领', () => {
+    expect(STEP_CODE_AUTO_CLAIM_CAMPAIGNS_DEFAULT).toBe(false)
+  })
+
+  it('重置卡数量区分未知与明确零张，且契约不出现使用动作', () => {
+    const source = readFileSync(new URL('../src/shared/step-code-contracts.ts', import.meta.url), 'utf8')
+    expect(source).toMatch(/resetCards: number \| null/)
+    // 只读展示是这条线路的选择：契约里一旦出现「使用 / 兑换」字段，界面就有办法替用户花掉一张卡。
+    expect(source).not.toMatch(/useResetCards|redeemResetCards|consumeResetCards/)
   })
 })
 

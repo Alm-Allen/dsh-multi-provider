@@ -91,7 +91,10 @@ export type QoderModelFacts = Omit<QoderModelEntry, 'hint'>
  * 生成让「文案与能力表漂移」在结构上不可能发生（同 step-code 的 withHint）。
  */
 function withHint(facts: QoderModelFacts): QoderModelEntry {
-  const entry: QoderModelEntry = { ...facts, hint: '' }
+  // 随包兜底表也守同一条工作预算：目录里写 1M 不等于一次请求该按 1M 建会话
+  // （理由见 {@link qoderContextWindowCap}）。用户在设置里的逐模型覆盖仍然优先。
+  const contextWindow = capQoderContextWindow(facts.defaultContextWindow)
+  const entry: QoderModelEntry = { ...facts, defaultContextWindow: contextWindow, hint: '' }
   return { ...entry, hint: describeQoderModel(entry) }
 }
 
@@ -159,6 +162,34 @@ export function toQoderModelId(displayName: string | undefined): string {
   return (displayName || 'QoderModel').replace(/\s+/g, '')
 }
 
+/**
+ * 目录里的 1M 不是可用的默认工作窗口。
+ *
+ * 官方桌面客户端对同一批模型按 200K 建会话；本插件按目录的 1M 建会话时上下文越滚越大，
+ * 首字延迟从 3 秒涨到 45 秒以上。默认收紧到 500K：仍是长上下文，但上下文涨到不可用之前
+ * DSH 会先触发压缩。需要更大窗口的部署可用 `DSH_QODER_CONTEXT_WINDOW_CAP` 放宽，
+ * 用户在设置里写的逐模型覆盖仍然优先。
+ */
+export const QODER_DEFAULT_CONTEXT_WINDOW_CAP = 500_000
+
+/** 目录预算的上限；环境变量是部署级逃生阀，不改变目录里的事实读数。 */
+export function qoderContextWindowCap(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = Number(env.DSH_QODER_CONTEXT_WINDOW_CAP)
+  if (!Number.isFinite(raw) || raw <= 0) return QODER_DEFAULT_CONTEXT_WINDOW_CAP
+  return Math.min(2_000_000, Math.max(32_000, Math.floor(raw)))
+}
+
+/**
+ * 只收紧 1M 这一档，不动 256K 这类真实的中档能力。
+ *
+ * 上游目录把多个模型都写成 1M，但客户端实际按小得多的窗口工作；把 1M 原样交给 DSH 会
+ * 得到一个几乎不会触发压缩的会话。比上限小的目录值保持原样。
+ */
+export function capQoderContextWindow(value: number, env: NodeJS.ProcessEnv = process.env): number {
+  if (!Number.isFinite(value) || value <= 0) return value
+  return value >= 1_000_000 ? qoderContextWindowCap(env) : value
+}
+
 /** 上游 `context_config` → 上下文窗口：所有选项里最大的 `token_count`（pi-provider `contextWindowFromCatalog`）。 */
 export function contextWindowFromRecord(record: QoderUpstreamModelRecord, region: QoderRegion): number {
   const config = record.context_config
@@ -169,9 +200,9 @@ export function contextWindowFromRecord(record: QoderUpstreamModelRecord, region
       const tokens = option.token_count
       if (typeof tokens === 'number' && Number.isFinite(tokens) && tokens > advertised) advertised = tokens
     }
-    if (advertised > 0) return Math.round(advertised)
+    if (advertised > 0) return capQoderContextWindow(Math.round(advertised))
   }
-  return QODER_DEFAULT_CONTEXT_WINDOW[region]
+  return capQoderContextWindow(QODER_DEFAULT_CONTEXT_WINDOW[region])
 }
 
 /** 线路级档位顺序（与 {@link describeQoderModel} 和收敛函数共用一份排名）。 */
@@ -265,6 +296,8 @@ export function persistedQoderModelRecord(entry: QoderModelEntry): QoderUpstream
     // 形态把它写回去，读侧仍是同一个 readQoderThinkingConfig，读写互为反函数。
     ...(entry.reasoning ? { thinking_config: thinkingConfigOf(entry) } : {}),
     context_config: { default: { token_count: entry.defaultContextWindow, is_default: true } },
+    // 倍率也要落盘：快照回填后模型行仍要显示同一个倍率，不能等下一次联网刷新。
+    ...(entry.priceFactor === undefined ? {} : { price_factor: entry.priceFactor }),
     ...(entry.description === null ? {} : { description: entry.description }),
   }
 }
@@ -403,11 +436,13 @@ interface StaticSeed {
  * 形态逐模型下发，这里随包表没有逐模型数据，给全档并在注释里说明）。
  */
 const STATIC_GLOBAL_SEEDS: readonly StaticSeed[] = [
-  // 实时目录把 Auto 标为 is_reasoning=false：它是路由入口，不暴露档位。
-  { id: 'Auto', upstreamKey: 'auto', name: 'Auto', reasoning: false, supportsEffort: false, supportsImages: true },
-  { id: 'Ultimate', upstreamKey: 'ultimate', name: 'Ultimate', reasoning: true, supportsEffort: true, supportsImages: true },
-  { id: 'Performance', upstreamKey: 'performance', name: 'Performance', reasoning: true, supportsEffort: true, supportsImages: true },
-  { id: 'Efficient', upstreamKey: 'efficient', name: 'Efficient', reasoning: false, supportsEffort: false, supportsImages: true, contextWindow: 200_000 },
+  // 这几条是路由档而不是模型：同一档背后的模型会换，所以随包表不对档位声明任何
+  // 能力，实时目录里的行（若存在）仍是权威。Performance 是旧档，Fast 是它的现名。
+  { id: 'Auto', upstreamKey: 'auto', name: 'Auto', reasoning: false, supportsEffort: false, supportsImages: false, contextWindow: 200_000 },
+  { id: 'Ultimate', upstreamKey: 'ultimate', name: 'Ultimate', reasoning: false, supportsEffort: false, supportsImages: false, contextWindow: 200_000 },
+  { id: 'Performance', upstreamKey: 'performance', name: 'Performance', reasoning: false, supportsEffort: false, supportsImages: false, contextWindow: 200_000 },
+  { id: 'Fast', upstreamKey: 'fast', name: 'Fast', reasoning: false, supportsEffort: false, supportsImages: false, contextWindow: 200_000 },
+  { id: 'Efficient', upstreamKey: 'efficient', name: 'Efficient', reasoning: false, supportsEffort: false, supportsImages: false, contextWindow: 200_000 },
   { id: 'Lite', upstreamKey: 'lite', name: 'Lite', reasoning: false, supportsEffort: false, supportsImages: false },
   { id: 'Qwen3.7Plus', upstreamKey: 'qmodel', name: 'Qwen3.7 Plus', reasoning: true, supportsEffort: false, supportsImages: true },
   // 上游 key 已按 2026-11 的三份同源记录（qoder2api / QCCG / qodercli2api）对齐：
@@ -433,8 +468,8 @@ const STATIC_GLOBAL_SEEDS: readonly StaticSeed[] = [
 
 /** 中国站随包兜底（照录 pi-provider `staticCnModels`，2026-06 抓取）。 */
 const STATIC_CN_SEEDS: readonly StaticSeed[] = [
-  // CN Auto 没有在 1M 实测过，保守 200K（pi-provider 注释逐字）。
-  { id: 'Auto', upstreamKey: 'auto', name: 'Auto', reasoning: false, supportsEffort: false, supportsImages: true, contextWindow: 200_000 },
+  // 动态路由档：能力不挂在档位上；CN Auto 没有在 1M 实测过，保守 200K（pi-provider 注释逐字）。
+  { id: 'Auto', upstreamKey: 'auto', name: 'Auto', reasoning: false, supportsEffort: false, supportsImages: false, contextWindow: 200_000 },
   // `qmodel_latest` 现在服务 Qwen4-Max（2026-11 记录），旧名会让用户以为选的是 Qwen3.7。
   { id: 'Qwen4-Max', upstreamKey: 'qmodel_latest', name: 'Qwen4-Max', reasoning: true, supportsEffort: false, supportsImages: true },
   { id: 'Qwen3.7-Plus', upstreamKey: 'qmodel', name: 'Qwen3.7-Plus', reasoning: true, supportsEffort: false, supportsImages: false },
@@ -699,6 +734,7 @@ export function catalogModelOptions(
       supportsImages: entry.supportsImages,
       regions: entry.regions,
       description: entry.description,
+      ...(entry.priceFactor === undefined ? {} : { priceFactor: entry.priceFactor }),
     }
   })
 }

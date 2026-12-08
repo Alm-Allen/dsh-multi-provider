@@ -257,6 +257,9 @@ export const MODEL_CATALOG: Readonly<Record<string, OpenDesignModelMeta>> = Obje
   // No sibling table documents this model: its window, output cap and ladder
   // stay unset and the line's defaults apply (the editor can override).
   'minimax-m3.1-flash': { name: 'MiniMax M3.1 Flash', pricing: { input: 0.15, output: 0.6 }, reasoning: true, input: ['text'] },
+  // 价格取自 2026-12-03 的公开价目；窗口、输出与档位是 M4 模型卡的数字。
+  // 网关没有为这一行提供图片通道，所以静态条目不引入它的视觉输入
+  'minimax-m4': { name: 'MiniMax M4', pricing: { input: 0.8, output: 3.1 }, contextWindow: 1_000_000, maxTokens: 262_144, input: ['text'], efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
   'muse-spark-1.3': { name: 'Muse Spark 1.3', pricing: { input: 1.25, output: 4.25 }, contextWindow: 1_048_576, input: ['text', 'image'], efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
   // No sibling table documents this model: its window, output cap and ladder
   // stay unset and the line's defaults apply (the editor can override).

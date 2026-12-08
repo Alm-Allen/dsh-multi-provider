@@ -48,18 +48,19 @@ function fakeRequest(input: { url: string; method?: string; body?: unknown; orig
       const list = listeners.get(event) ?? []
       list.push(listener)
       listeners.set(event, list)
+      // 按**注册时刻**投递，而不是在造请求时排一次微任务：处理函数里常常先 await
+      // 别的东西（例如读设置）再读请求体，那时才注册的监听器会错过早先那次投递，
+      // 读到的是一个永远不结束的请求。
+      if (input.method === 'POST') {
+        if (event === 'data' && input.body !== undefined) {
+          queueMicrotask(() => listener(Buffer.from(JSON.stringify(input.body))))
+        }
+        if (event === 'end') queueMicrotask(() => listener())
+      }
       return request
     },
     destroy() {},
   } as unknown as IncomingMessage
-  if (input.method === 'POST') {
-    queueMicrotask(() => {
-      if (input.body !== undefined) {
-        listeners.get('data')?.forEach((listener) => listener(Buffer.from(JSON.stringify(input.body))))
-      }
-      listeners.get('end')?.forEach((listener) => listener())
-    })
-  }
   return request
 }
 
@@ -490,6 +491,56 @@ describe('Qoder 路由', () => {
     const clearedStatus = cleared.body.value as QoderStatusDto
     expect(clearedStatus.enabledModelIds).toEqual([])
     expect(clearedStatus.models.every((model) => !model.enabled)).toBe(true)
+    dispose()
+  })
+
+  it('签到与 SOTA 两个开关能被写入并如实回读', async () => {
+    const { call, dispose } = setup()
+    const written = await call({
+      url: QODER_ROUTE_PREFIX + '/settings',
+      method: 'POST',
+      body: { checkinAutoClaim: true, sotaModelsRequireCredits: true },
+    })
+    const status = written.body.value as QoderStatusDto
+    // 两个开关都必须落盘并回读：缺一个，卡片勾上之后刷新就变回关闭。
+    expect(status.checkinAutoClaim).toBe(true)
+    expect(status.sotaModelsRequireCredits).toBe(true)
+    expect(status.checkinEnabled).toBe(false)
+    dispose()
+  })
+
+  it('签到关闭时一个上游请求都不发，开启后手动领取走串行队列（同一活动只提交一次）', async () => {
+    const claimCalls: string[] = []
+    const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('/model/list')) return Response.json({ chat: [] })
+      if (url.includes('/quota/usage')) return Response.json({ userQuota: { remaining: 10 } })
+      if (url.endsWith('/campaigns')) {
+        return Response.json({ campaigns: [{ id: 'c-1', claimable: true, benefits: [] }] })
+      }
+      claimCalls.push((init?.method ?? 'GET') + ' ' + url)
+      return Response.json({ grantId: 'g-1' })
+    }) as unknown as typeof fetch
+    const { pool, call, dispose } = setup({ fetchFn })
+    await pool.addAccount(credentials())
+
+    // 默认关闭：GET 只回「未启用」，一个上游请求都不发。
+    const closed = await call({ url: QODER_ROUTE_PREFIX + '/checkin' })
+    expect(closed.body).toMatchObject({ ok: true, value: { enabled: false, campaigns: [] } })
+    const closedPost = await call({ url: QODER_ROUTE_PREFIX + '/checkin', method: 'POST', body: { campaignId: 'c-1' } })
+    expect(closedPost.status).toBe(400)
+    expect(claimCalls).toEqual([])
+
+    await call({ url: QODER_ROUTE_PREFIX + '/settings', method: 'POST', body: { checkinEnabled: true } })
+    const listed = await call({ url: QODER_ROUTE_PREFIX + '/checkin' })
+    expect((listed.body.value as { campaigns: unknown[] }).campaigns).toHaveLength(1)
+
+    const claimed = await call({ url: QODER_ROUTE_PREFIX + '/checkin', method: 'POST', body: { campaignId: 'c-1' } })
+    expect(claimed.status).toBe(200)
+    // 同一进程内重复提交同一个活动：409，而不是再打一次上游。
+    const again = await call({ url: QODER_ROUTE_PREFIX + '/checkin', method: 'POST', body: { campaignId: 'c-1' } })
+    expect(again.status).toBe(409)
+    expect(claimCalls).toHaveLength(1)
     dispose()
   })
 })

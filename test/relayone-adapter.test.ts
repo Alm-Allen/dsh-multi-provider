@@ -20,6 +20,7 @@ import {
   RELAYONE_RESPONSES_URL,
 } from '../src/host/relayone/types.ts'
 import { RELAYONE_PROVIDER_ID } from '../src/shared/relayone-contracts.ts'
+import { resetRelayOneRemoteCompaction } from '../src/host/relayone/remote-compaction.ts'
 
 const models = {
   object: 'list', data: [
@@ -69,19 +70,19 @@ function fakeStores(key = 'sk-test', initialSettings = defaultRelayOneSettings()
     setSettings(value: RelayOneSettings) { settings = value },
   }
 }
-function catalogFetch(fetchGeneration?: (url: string, init?: RequestInit) => Promise<Response>) {
+function catalogFetch(fetchGeneration?: (url: string, init?: RequestInit) => Promise<Response>, listing: unknown = models) {
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = String(input)
-    if (url.endsWith('/v1/models')) return new Response(JSON.stringify(models), { status: 200 })
+    if (url.endsWith('/v1/models')) return new Response(JSON.stringify(listing), { status: 200 })
     if (url.endsWith('/api/pricing')) return new Response(JSON.stringify(pricing), { status: 200 })
     if (fetchGeneration !== undefined) return fetchGeneration(url, init)
     throw new Error('unexpected fetch ' + url)
   }) as unknown as typeof fetch
 }
-function chatResponse(text = 'ok'): Response {
+function chatResponse(text = 'ok', finishReason = 'stop'): Response {
   const frames = [
     { choices: [{ delta: { content: text }, finish_reason: null }] },
-    { choices: [{ delta: {}, finish_reason: 'stop' }], usage: { prompt_tokens: 2, completion_tokens: 1 } },
+    { choices: [{ delta: {}, finish_reason: finishReason }], usage: { prompt_tokens: 2, completion_tokens: 1 } },
   ]
   return new Response(frames.map(frame => 'data: ' + JSON.stringify(frame) + '\n\n').join('') + 'data: [DONE]\n\n', { status: 200 })
 }
@@ -95,12 +96,22 @@ function responsesToolStream(): Response {
   return new Response(frames.map(frame => 'data: ' + JSON.stringify(frame) + '\n\n').join(''), { status: 200 })
 }
 
+/** 从 finish chunk 里取这次新压出来的 checkpoint item，测试只关心这一层 */
+function nativeCheckpointOf(chunk: StreamChunk | undefined): Record<string, unknown> | undefined {
+  if (chunk?.type !== 'finish') return undefined
+  const replayState = chunk.replayState as {
+    response?: { nativeCompaction?: { item?: Record<string, unknown> } }
+  } | undefined
+  return replayState?.response?.nativeCompaction?.item
+}
+
 let testHome = ''
 beforeEach(async () => {
   testHome = await fs.mkdtemp(path.join(os.tmpdir(), 'relayone-adapter-'))
   vi.stubEnv('DSH_HOME', testHome)
 })
 afterEach(async () => {
+  resetRelayOneRemoteCompaction()
   await flushCatalogSnapshots()
   vi.unstubAllEnvs()
   const directory = path.join(testHome, 'storages')
@@ -262,6 +273,8 @@ describe('RelayOne adapter protocol integration', () => {
     const catalog = new RelayOneCatalogManager(stores.store, { fetchFn })
     await catalog.refresh(true)
     const adapter = new RelayOneAdapter(stores.store, stores.settingsStore, catalog, { fetchFn })
+    await expect(adapter.resolveModel(RELAYONE_PROVIDER_ID, 'deepseek-v4.1-flash-1017'))
+      .resolves.toMatchObject({ defaultMaxTokens: 393_216 })
     const forSession = (model: string) => ({ ...options(model), sessionId: 'test-conversation' } as GenerateOptions)
     const claude = await collect(adapter.stream(forSession('claude-opus-5-5')))
     const deepseek = await collect(adapter.stream(forSession('deepseek-v4.1-flash-1017')))
@@ -271,10 +284,320 @@ describe('RelayOne adapter protocol integration', () => {
     expect(claudeBody).not.toHaveProperty('prompt_cache_key')
     expect(chatBody).not.toHaveProperty('prompt_cache_key')
     expect(chatBody).not.toHaveProperty('metadata')
+    expect(chatBody.max_tokens).toBe(393_216)
     expect(JSON.stringify(claude)).toContain('claude')
     expect(JSON.stringify(deepseek)).toContain('deepseek')
     expect(seen.map(item => item.url)).toEqual([RELAYONE_MESSAGES_URL, RELAYONE_CHAT_URL])
   })
+  it('preserves an explicit small output cap and reports length without auto-continuing', async () => {
+    const bodies: Record<string, unknown>[] = []
+    let generationCalls = 0
+    const fetchFn = catalogFetch(async (_url, init) => {
+      generationCalls += 1
+      bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>)
+      return chatResponse('partial', 'length')
+    })
+    const stores = fakeStores()
+    const catalog = new RelayOneCatalogManager(stores.store, { fetchFn })
+    await catalog.refresh(true)
+    const adapter = new RelayOneAdapter(stores.store, stores.settingsStore, catalog, { fetchFn })
+    const chunks = await collect(adapter.stream({ ...options('deepseek-v4.1-flash-1017'), maxTokens: 4096 }))
+    expect(bodies[0]?.max_tokens).toBe(4096)
+    expect(generationCalls).toBe(1)
+    expect(chunks.at(-1)).toMatchObject({ type: 'finish', reason: { kind: 'max-tokens' } })
+  })
+
+  it('resolves decorated catalog ids and sends adaptive Messages with the original wire id', async () => {
+    const decoratedModels = {
+      object: 'list',
+      data: [
+        { id: 'claude-opus-5-5[1m] (0.1x)', supported_endpoint_types: ['openai', 'anthropic'] },
+        { id: 'claude-opus-5-5 (1.2x)', supported_endpoint_types: ['openai', 'anthropic'] },
+        { id: 'deepseek-v4.1-flash (0.35x)', supported_endpoint_types: ['openai'] },
+      ],
+    }
+    const seen: Array<{ url: string; body: Record<string, unknown> }> = []
+    const generation = vi.fn(async (url: string, init?: RequestInit) => {
+      seen.push({ url, body: JSON.parse(String(init?.body)) as Record<string, unknown> })
+      return url === RELAYONE_CHAT_URL ? chatResponse() : new Response('data: {"type":"message_stop"}\n\n')
+    })
+    const stores = fakeStores()
+    const fetchFn = catalogFetch(generation, decoratedModels)
+    const catalog = new RelayOneCatalogManager(stores.store, { fetchFn })
+    await catalog.refresh(true)
+    const adapter = new RelayOneAdapter(stores.store, stores.settingsStore, catalog, { fetchFn })
+    const claudeIds = ['claude-opus-5-5[1m] (0.1x)', 'claude-opus-5-5 (1.2x)']
+    for (const model of claudeIds) {
+      await expect(adapter.resolveModel(RELAYONE_PROVIDER_ID, model))
+        .resolves.toMatchObject({ id: model, context: { contextWindow: 1_000_000 } })
+      await collect(adapter.stream({ ...options(model), reasoningEffort: 'high' } as GenerateOptions))
+    }
+    await expect(adapter.resolveModel(RELAYONE_PROVIDER_ID, 'deepseek-v4.1-flash (0.35x)'))
+      .resolves.toMatchObject({
+        id: 'deepseek-v4.1-flash (0.35x)',
+        context: { contextWindow: 1_000_000 },
+        defaultMaxTokens: 393_216,
+      })
+    await collect(adapter.stream({ ...options('deepseek-v4.1-flash (0.35x)'), reasoningEffort: 'high' } as GenerateOptions))
+
+    // 请求体里必须是原始 wire id，网关按带装饰的 id 路由与计费
+    expect(seen).toHaveLength(3)
+    for (const [index, model] of claudeIds.entries()) {
+      expect(seen[index]!.url).toBe(RELAYONE_MESSAGES_URL)
+      expect(seen[index]!.body).toMatchObject({
+        model,
+        thinking: { type: 'adaptive', display: 'summarized' },
+        output_config: { effort: 'high' },
+      })
+      expect(seen[index]!.body.thinking).not.toHaveProperty('budget_tokens')
+    }
+    expect(seen[2]!.url).toBe(RELAYONE_CHAT_URL)
+    expect(seen[2]!.body).toMatchObject({ model: 'deepseek-v4.1-flash (0.35x)', reasoning_effort: 'high' })
+  })
+
+  it('retries an unknown Claude id once on an explicit adaptive-thinking 400 and remembers success by key and model', async () => {
+    const model = 'claude-opus-6-preview'
+    const bodies: Array<Record<string, unknown>> = []
+    const generation = vi.fn(async (_url: string, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>
+      bodies.push(body)
+      const thinking = body.thinking as Record<string, unknown> | undefined
+      const outputConfig = body.output_config as Record<string, unknown> | undefined
+      if (thinking?.type !== 'adaptive' || 'budget_tokens' in thinking || outputConfig?.effort !== 'high') {
+        return Response.json({ error: { message: model + ' requires adaptive thinking' } }, { status: 400 })
+      }
+      return new Response('data: {"type":"message_stop"}\n\n')
+    })
+    const stores = fakeStores()
+    const fetchFn = catalogFetch(generation, { object: 'list', data: [{ id: model, supported_endpoint_types: ['anthropic'] }] })
+    const catalog = new RelayOneCatalogManager(stores.store, { fetchFn })
+    await catalog.refresh(true)
+    const adapter = new RelayOneAdapter(stores.store, stores.settingsStore, catalog, { fetchFn })
+    const turn = { ...options(model), reasoningEffort: 'high' } as GenerateOptions
+
+    await collect(adapter.stream(turn))
+    expect(generation).toHaveBeenCalledTimes(2)
+    expect(bodies[0]!).toMatchObject({ model, thinking: { type: 'enabled', budget_tokens: 16_384 } })
+    expect(bodies[1]!).toMatchObject({
+      model,
+      thinking: { type: 'adaptive', display: 'summarized' },
+      output_config: { effort: 'high' },
+    })
+    expect(bodies[1]!.thinking).not.toHaveProperty('budget_tokens')
+
+    await collect(adapter.stream(turn))
+    expect(generation).toHaveBeenCalledTimes(3)
+    expect(bodies[2]!.thinking).toEqual({ type: 'adaptive', display: 'summarized' })
+
+    // 换 key 就是换上游契约，学到的形状不能跟着走
+    stores.setKey('sk-other')
+    await catalog.refresh(true)
+    await collect(adapter.stream(turn))
+    expect(generation).toHaveBeenCalledTimes(5)
+    expect(bodies[3]!.thinking).toEqual({ type: 'enabled', budget_tokens: 16_384 })
+    expect(bodies[4]!.thinking).toEqual({ type: 'adaptive', display: 'summarized' })
+  })
+
+  it('does not remember a failed adaptive retry or retry any other Anthropic 400', async () => {
+    const model = 'claude-opus-6-preview'
+    const bodies: Array<Record<string, unknown>> = []
+    const generation = vi.fn(async (_url: string, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>
+      bodies.push(body)
+      const thinking = body.thinking as Record<string, unknown> | undefined
+      if (thinking?.type === 'adaptive') {
+        return Response.json({ error: { message: 'invalid adaptive request' } }, { status: 400 })
+      }
+      return Response.json({ error: { message: model + ' requires adaptive thinking' } }, { status: 400 })
+    })
+    const stores = fakeStores()
+    const fetchFn = catalogFetch(generation, { object: 'list', data: [{ id: model, supported_endpoint_types: ['anthropic'] }] })
+    const catalog = new RelayOneCatalogManager(stores.store, { fetchFn })
+    await catalog.refresh(true)
+    const adapter = new RelayOneAdapter(stores.store, stores.settingsStore, catalog, { fetchFn })
+    const turn = { ...options(model), reasoningEffort: 'high' } as GenerateOptions
+
+    await expect(collect(adapter.stream(turn))).rejects.toThrow(/invalid adaptive request/)
+    expect(generation).toHaveBeenCalledTimes(2)
+    await expect(collect(adapter.stream(turn))).rejects.toThrow(/invalid adaptive request/)
+    expect(generation).toHaveBeenCalledTimes(4)
+    expect(bodies[2]!.thinking).toEqual({ type: 'enabled', budget_tokens: 16_384 })
+  })
+
+  it('does not apply adaptive retry to the same 400 text outside Anthropic Messages', async () => {
+    const model = 'o3 (0.1x)'
+    const generation = vi.fn(async () => Response.json(
+      { error: { message: model + ' requires adaptive thinking' } },
+      { status: 400 },
+    ))
+    const stores = fakeStores()
+    const fetchFn = catalogFetch(generation, { object: 'list', data: [{ id: model, supported_endpoint_types: ['openai'] }] })
+    const catalog = new RelayOneCatalogManager(stores.store, { fetchFn })
+    await catalog.refresh(true)
+    const adapter = new RelayOneAdapter(stores.store, stores.settingsStore, catalog, { fetchFn })
+
+    await expect(collect(adapter.stream(options(model)))).rejects.toThrow(/requires adaptive thinking/)
+    expect(generation).toHaveBeenCalledTimes(1)
+  })
+
+  it('runs native compaction with the v2 header and replays the scoped checkpoint', async () => {
+    const bodies: Array<Record<string, unknown>> = []
+    const headers: Headers[] = []
+    const compaction = { type: 'compaction', id: 'cp-relay-1', encrypted_content: 'opaque-checkpoint' }
+    const fetchFn = catalogFetch(async (_url, init) => {
+      bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>)
+      headers.push(new Headers(init?.headers))
+      const events = bodies.length === 1
+        ? [
+            { type: 'response.output_item.done', item: compaction },
+            { type: 'response.completed', response: { output: [] } },
+          ]
+        : [
+            { type: 'response.output_text.delta', delta: 'ok' },
+            { type: 'response.completed', response: { output: [] } },
+          ]
+      return new Response(events.map(event => 'data: ' + JSON.stringify(event) + '\n\n').join(''))
+    })
+    const stores = fakeStores('sk-test', {
+      ...defaultRelayOneSettings(),
+      contextWindowOverrides: { 'gpt-6-astra': 128 },
+    })
+    const catalog = new RelayOneCatalogManager(stores.store, { fetchFn })
+    await catalog.refresh(true)
+    const adapter = new RelayOneAdapter(stores.store, stores.settingsStore, catalog, { fetchFn })
+    const turn = {
+      ...options('gpt-6-astra'),
+      sessionId: 'relay-native-session',
+      messages: [{ role: 'user', content: [{ type: 'text', text: 'old-'.repeat(400) }] }],
+    } as unknown as GenerateOptions
+    const chunks = await collect(adapter.stream(turn))
+    expect(chunks.filter(chunk => chunk.type === 'text-delta')).toEqual([{ type: 'text-delta', index: 0, text: 'ok' }])
+    expect(bodies).toHaveLength(2)
+    expect((bodies[0]!.input as unknown[]).at(-1)).toEqual({ type: 'compaction_trigger' })
+    expect(headers[0]!.get('x-codex-beta-features')).toBe('remote_compaction_v2')
+    expect(headers[1]!.get('x-codex-beta-features')).toBeNull()
+    expect(bodies[1]!.input).toContainEqual(compaction)
+    expect(bodies[1]!.input).not.toContainEqual({ type: 'compaction_trigger' })
+    const finish = chunks.find(chunk => chunk.type === 'finish')
+    expect(finish?.replayState).toMatchObject({
+      response: {
+        nativeCompaction: {
+          model: 'gpt-6-astra',
+          scope: relayOneCredentialFingerprint({ apiKey: 'sk-test', authenticatedAt: 1 }),
+          item: compaction,
+        },
+      },
+    })
+    const assistant = {
+      role: 'assistant',
+      content: [{ type: 'text', text: 'ok' }],
+      source: { kind: 'model', replayState: finish?.replayState },
+    }
+    stores.setSettings({ ...defaultRelayOneSettings(), contextWindowOverrides: { 'gpt-6-astra': 1_000_000 } })
+    const second = await collect(adapter.stream({
+      ...turn,
+      messages: [...turn.messages, assistant, { role: 'user', content: [{ type: 'text', text: 'next' }] }],
+    } as GenerateOptions))
+    expect(bodies).toHaveLength(3)
+    expect(bodies[2]!.input).toEqual([
+      compaction,
+      { role: 'assistant', content: [{ type: 'output_text', text: 'ok' }] },
+      { role: 'user', content: [{ type: 'input_text', text: 'next' }] },
+    ])
+    const secondFinish = second.find(chunk => chunk.type === 'finish')
+    // 复用的 checkpoint 不该再被当成这一次新压出来的结果写回回复
+    expect(secondFinish?.replayState).not.toHaveProperty('response.nativeCompaction')
+    const secondAssistant = {
+      role: 'assistant',
+      content: [{ type: 'text', text: 'ok' }],
+      // 旧适配器会在之后每个回复里重复同一份原始元数据
+      source: { kind: 'model', replayState: finish?.replayState },
+    }
+    await collect(adapter.stream({
+      ...turn,
+      messages: [...turn.messages, assistant, { role: 'user', content: [{ type: 'text', text: 'next' }] }, secondAssistant, { role: 'user', content: [{ type: 'text', text: 'after' }] }],
+    } as GenerateOptions))
+    expect(bodies).toHaveLength(4)
+    expect(bodies[3]!.input).toEqual([
+      compaction,
+      { role: 'assistant', content: [{ type: 'output_text', text: 'ok' }] },
+      { role: 'user', content: [{ type: 'input_text', text: 'next' }] },
+      { role: 'assistant', content: [{ type: 'output_text', text: 'ok' }] },
+      { role: 'user', content: [{ type: 'input_text', text: 'after' }] },
+    ])
+  })
+
+  it('recompacts accumulated history and advances from checkpoint A to B', async () => {
+    const bodies: Array<Record<string, unknown>> = []
+    let compactionCount = 0
+    const nextCompaction = () => ({ type: 'compaction', id: 'cp-' + (++compactionCount), encrypted_content: 'opaque-' + compactionCount })
+    const fetchFn = catalogFetch(async (_url, init) => {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>
+      bodies.push(body)
+      const input = Array.isArray(body.input) ? body.input as Array<Record<string, unknown>> : []
+      const events = input.at(-1)?.type === 'compaction_trigger'
+        ? [
+            { type: 'response.output_item.done', item: nextCompaction() },
+            { type: 'response.completed', response: { output: [] } },
+          ]
+        : [
+            { type: 'response.output_text.delta', delta: 'ok' },
+            { type: 'response.completed', response: { output: [] } },
+          ]
+      return new Response(events.map(event => 'data: ' + JSON.stringify(event) + '\n\n').join(''))
+    })
+    const stores = fakeStores('sk-test', {
+      ...defaultRelayOneSettings(),
+      contextWindowOverrides: { 'gpt-6-astra': 128 },
+    })
+    const catalog = new RelayOneCatalogManager(stores.store, { fetchFn })
+    await catalog.refresh(true)
+    const adapter = new RelayOneAdapter(stores.store, stores.settingsStore, catalog, { fetchFn })
+    const turn = {
+      ...options('gpt-6-astra'),
+      sessionId: 'relay-recompaction-session',
+      messages: [{ role: 'user', content: [{ type: 'text', text: 'old-'.repeat(400) }] }],
+    } as unknown as GenerateOptions
+    const first = await collect(adapter.stream(turn))
+    const firstFinish = first.find(chunk => chunk.type === 'finish')
+    const firstCheckpoint = nativeCheckpointOf(firstFinish)
+    expect(firstCheckpoint).toMatchObject({ id: 'cp-1' })
+    const firstAssistant = {
+      role: 'assistant', content: [{ type: 'text', text: 'ok' }],
+      source: { kind: 'model', replayState: firstFinish?.replayState },
+    }
+    const grownMessages = [...turn.messages, firstAssistant, { role: 'user', content: [{ type: 'text', text: 'new-'.repeat(400) }] }]
+    const second = await collect(adapter.stream({ ...turn, messages: grownMessages } as GenerateOptions))
+    expect(bodies).toHaveLength(4)
+    expect((bodies[2]!.input as unknown[]).at(-1)).toEqual({ type: 'compaction_trigger' })
+    expect(bodies[2]!.input).toContainEqual(firstCheckpoint)
+    expect((bodies[3]!.input as unknown[]).at(-1)).not.toEqual({ type: 'compaction_trigger' })
+    const secondFinish = second.find(chunk => chunk.type === 'finish')
+    const secondCheckpoint = nativeCheckpointOf(secondFinish)
+    expect(secondCheckpoint).toMatchObject({ id: 'cp-2' })
+    expect(bodies[3]!.input).toContainEqual(secondCheckpoint)
+    expect(bodies[3]!.input).not.toContainEqual(firstCheckpoint)
+
+    const secondAssistant = {
+      role: 'assistant', content: [{ type: 'text', text: 'ok' }],
+      source: { kind: 'model', replayState: secondFinish?.replayState },
+    }
+    await collect(adapter.stream({ ...turn, messages: [...grownMessages, secondAssistant] } as GenerateOptions))
+    expect(bodies).toHaveLength(5)
+    expect((bodies[4]!.input as unknown[]).at(-1)).not.toEqual({ type: 'compaction_trigger' })
+    expect(bodies[4]!.input).toContainEqual(secondCheckpoint)
+
+    stores.setSettings({ ...defaultRelayOneSettings(), contextWindowOverrides: { 'gpt-6-astra': 1_000_000 } })
+    await collect(adapter.stream({
+      ...turn,
+      messages: [...grownMessages, secondAssistant, { role: 'user', content: [{ type: 'text', text: 'after' }] }],
+    } as GenerateOptions))
+    expect(bodies).toHaveLength(6)
+    expect(bodies[5]!.input).toContainEqual(secondCheckpoint)
+    expect(bodies[5]!.input).toContainEqual({ role: 'user', content: [{ type: 'input_text', text: 'after' }] })
+    expect(bodies[5]!.input).not.toContainEqual(firstCheckpoint)
+  })
+
   it('falls back once on an explicit Responses refusal and caches by key/model', async () => {
     const generationUrls: string[] = []
     const keys: unknown[] = []

@@ -32,7 +32,7 @@ import {
 import { NO_ANSWER_PHRASE } from '../minimax-code/mapper.ts'
 import { CONTEXT_OVERFLOW_CODE, isContextOverflow } from '../common/context-overflow.ts'
 import { errorText, isAuthenticationError, isRecord, unwrapEnvelope } from './protocol.ts'
-import { PROVIDER_NAME } from './types.ts'
+import { PROVIDER_ID, PROVIDER_NAME } from './types.ts'
 import { ReasoningKeyDialect } from '../common/reasoning-dialect.ts'
 
 const clineReasoningDialect = new ReasoningKeyDialect()
@@ -83,11 +83,30 @@ function flattenText(blocks: readonly CompatContentBlock[] | undefined): string 
   return (blocks ?? []).filter((block) => block.type === 'text').map((block) => block.text).join('')
 }
 
+function reasoningText(message: Message): string {
+  return (message.content ?? []).filter((block) => block.type === 'reasoning').map((block) => block.text).join('')
+}
+
+/**
+ * 本次请求可以回放的思考。示范回合被标成本线路本模型，所以能留下来；
+ * 来自别的线路或别的模型的回合属于外来历史，回放它等于教目标模型一种它自己没写过的思考
+ * 没有给模型的调用方保留旧的序列化方式，手写请求与早于来源记录的历史都靠它
+ */
+function replayableReasoning(message: Message, model: string | undefined): string {
+  if (model === undefined) return reasoningText(message)
+  const source = message.source as { kind?: unknown; provider?: unknown; model?: unknown } | undefined
+  if (source === undefined) return reasoningText(message)
+  if (source.kind !== 'model') return ''
+  if (typeof source.provider === 'string' && typeof source.model === 'string'
+    && (source.provider !== PROVIDER_ID || source.model !== model)) return ''
+  return reasoningText(message)
+}
+
 /** Convert one assistant message, keeping tool calls and reasoning. */
-function serializeAssistant(message: Message): ClinePassWireMessage {
+function serializeAssistant(message: Message, model: string | undefined): ClinePassWireMessage {
   const content = message.content ?? []
   const text = flattenText(content)
-  const reasoning = content.filter((block) => block.type === 'reasoning').map((block) => block.text).join('')
+  const reasoning = replayableReasoning(message, model)
   const toolCalls = content.filter((block) => block.type === 'tool-call').map((block) => ({
     id: block.id,
     type: 'function' as const,
@@ -212,7 +231,7 @@ function collectImageParts(blocks: unknown, images: ResolvedRequestImages, targe
  * `developer` becomes `system`: the newer OpenAI spelling is not accepted by
  * every OpenAI-compatible gateway, while `system` is.
  */
-export function serializeMessages(messages: readonly Message[], images: ResolvedRequestImages): ClinePassWireMessage[] {
+export function serializeMessages(messages: readonly Message[], images: ResolvedRequestImages, model?: string): ClinePassWireMessage[] {
   const wire: ClinePassWireMessage[] = []
   let pendingToolImages: Array<Record<string, unknown>> = []
   /** Call ids of the most recent assistant tool_calls still awaiting an answer. */
@@ -281,7 +300,7 @@ export function serializeMessages(messages: readonly Message[], images: Resolved
       // A turn boundary. Anything still held belongs before the new turn, and an
       // unanswered group from the previous turn can no longer be answered.
       flushDeferred()
-      wire.push(serializeAssistant(message))
+      wire.push(serializeAssistant(message, model))
       awaiting = (message.content ?? []).filter((block) => block.type === 'tool-call').map((block) => block.id)
       continue
     }
@@ -325,7 +344,7 @@ export function buildClinePassBody(
 ): ClinePassWireBody {
   const messages: ClinePassWireMessage[] = []
   if (options.system !== undefined && options.system !== '') messages.push({ role: 'system', content: options.system })
-  messages.push(...serializeMessages(options.messages, images))
+  messages.push(...serializeMessages(options.messages, images, options.model))
   const tools = (options.tools ?? []).map((tool) => ({
     type: 'function' as const,
     function: { name: tool.name, description: tool.description, parameters: tool.parameters },

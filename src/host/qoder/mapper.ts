@@ -539,31 +539,52 @@ function guardQoderWireMessage(message: QoderWireMessage): QoderWireMessage {
 }
 
 /**
- * 会话与请求的稳定 id（缓存亲和）。
+ * 会话 id（缓存亲和）：稳定段来自账号+模型，会话段来自宿主给的 sessionId。
  *
- * 逐字 pi-provider \`stream.ts\` 的设计：\`session_id\` 的稳定段来自账号+模型的哈希，
- * 会话段来自宿主给的 sessionId（没有才现造一个）；\`request_set_id\` 是会话内容的
- * 稳定哈希（重试同一份请求时不变，服务端去重靠它配合 \`request_id\` 的分工：
- * \`request_id\` 每次请求唯一，重复报 code 103）。
+ * \`request_set_id\` 是另一个值，按用户轮次稳定，见 {@link qoderRequestSetId}；
+ * \`request_id\` 才是每次请求唯一（重复报 code 103 的那个）。
  */
 export function qoderSessionId(uid: string, modelKey: string, sessionId: string | undefined): string {
   const stablePart = createHash('sha256').update('qoder-session').update('\0' + uid).update('\0' + modelKey).digest('hex').slice(0, 16)
   return stablePart + '-' + (sessionId === undefined || sessionId.trim() === '' ? randomUUID() : sessionId.trim())
 }
 
-/** 会话内容的稳定哈希（\`request_set_id\` / \`chat_record_id\`）。 */
-export function qoderChatRecordId(modelKey: string, messages: readonly QoderWireMessage[], tools: unknown, maxTokens: number): string {
-  const hash = createHash('sha256')
-  hash.update('qoder-record')
-  hash.update('\0' + modelKey)
-  for (const message of messages) {
-    hash.update('\0' + String(message.role ?? ''))
-    const content = message.content
-    hash.update('\0' + (typeof content === 'string' ? content : JSON.stringify(content)))
+/**
+ * 一个用户轮次的稳定 request_set_id。
+ *
+ * 官方 SDK 在整个 agent 轮次内复用同一个 requestSetId（工具步进不换），只在用户下一条
+ * 消息时换新的；上游的队列位置与业务回合都按这个 id 分组。所以它不能是请求内容的哈希——
+ * 内容每加一条工具结果就变，等于每一步都另起一个队列位置和一个业务回合。
+ *
+ * 生成方式：sessionId + 最后一条用户消息的 id（没有 id 时用它的文本）的确定性 UUID，
+ * 同一轮所有步骤相同，不同轮、不同会话不同。
+ */
+export function qoderRequestSetId(sessionId: string | undefined, messages: readonly Message[]): string {
+  let lastUser: Message | undefined
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index]
+    if (message?.role === 'user'
+      && !isToolResultMessage(message)
+      && !message.content.some((block) => block.type === 'tool-result')) {
+      lastUser = message
+      break
+    }
   }
-  if (tools !== undefined) hash.update('\0' + JSON.stringify(tools))
-  hash.update('\0mt=' + maxTokens)
-  return hash.digest('hex').slice(0, 16)
+  const messageId = typeof lastUser?.id === 'string' ? lastUser.id.trim() : ''
+  const text = lastUser === undefined
+    ? ''
+    : lastUser.content
+        .map((block) => block.type === 'text' && typeof block.text === 'string' ? block.text : '')
+        .join('')
+  const seed = 'qoder-request-set' + String.fromCharCode(0) + (sessionId?.trim() ?? '') + String.fromCharCode(0) + (messageId !== '' ? messageId : text)
+  // 连 sessionId 都没有时只能每次生成一个；正常 DSH 请求一定有 sessionId。
+  if (seed === 'qoder-request-set' + String.fromCharCode(0) + String.fromCharCode(0)) return randomUUID()
+  const bytes = createHash('sha256').update(seed).digest().subarray(0, 16)
+  bytes[6] = (bytes[6]! & 0x0f) | 0x40
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80
+  const hex = bytes.toString('hex')
+  return hex.slice(0, 8) + '-' + hex.slice(8, 12) + '-' + hex.slice(12, 16)
+    + '-' + hex.slice(16, 20) + '-' + hex.slice(20, 32)
 }
 
 /** 装配一份 RemoteChatAsk 的调用方材料。 */
@@ -574,6 +595,12 @@ export interface QoderChatRequestContext {
   entry: QoderModelEntry | undefined
   /** 当前生效的 COSY 版本（\`business.version\` 填它，与官方 CLI 一致）。 */
   cosyVersion: string
+  /**
+   * 本步所属业务回合的 \`business.begin_at\`（见 business-lifecycle.ts）。
+   *
+   * 同一次提问的每一步工具轮次必须发同一个时刻，否则上游按每一步各记一个回合。
+   */
+  businessBeginAt?: number
   /** DSH 会话 id（缓存亲和的稳定段之外的那一段）。 */
   sessionId?: string
   /**
@@ -674,7 +701,9 @@ export function buildQoderChatRequest(
   for (let index = 0; index < messages.length; index++) {
     messages[index] = guardQoderWireMessage(messages[index]!)
   }
-  const recordId = qoderChatRecordId(modelKey, messages, tools.length > 0 ? tools : undefined, maxTokens)
+  // 按用户轮次稳定（工具步进不换）与每次请求唯一，两者分工见各自的注释。
+  const requestSetId = qoderRequestSetId(context.sessionId, options.messages)
+  const requestId = randomUUID()
 
   const thinking = resolveQoderThinking(options.reasoningEffort, request)
   const parameters: Record<string, unknown> = { max_tokens: maxTokens }
@@ -685,18 +714,7 @@ export function buildQoderChatRequest(
     if (thinking.reasoning_effort !== undefined) parameters.reasoning_effort = thinking.reasoning_effort
   }
 
-  let lastUserText = ''
-  for (let i = messages.length - 1; i >= 0; i--) {
-    if (messages[i]!.role === 'user') {
-      const content = messages[i]!.content
-      lastUserText = typeof content === 'string'
-        ? content
-        : Array.isArray(content)
-          ? content.map((part) => (isRecord(part) && typeof part.text === 'string' ? part.text : '')).join('')
-          : ''
-      break
-    }
-  }
+  const businessName = qoderBusinessName(options.messages)
 
   // 字段顺序按 fixture 的 lexical 序（它是签名覆盖的字节的一部分；顺序本身
   // 不影响服务端，但固定顺序让 fixture 对照与排障可读）。
@@ -704,9 +722,10 @@ export function buildQoderChatRequest(
     agent_id: 'agent_common',
     aliyun_user_type: '',
     business: {
-      begin_at: Date.now(),
-      id: randomUUID(),
-      name: lastUserText.substring(0, 30),
+      // begin_at 与 id 都由业务回合决定：换一个值上游就当成了另一次提问。
+      begin_at: context.businessBeginAt ?? Date.now(),
+      id: requestSetId,
+      name: businessName,
       product: 'cli',
       stage: 'start',
       type: 'agent',
@@ -715,7 +734,8 @@ export function buildQoderChatRequest(
     // 官方 fixture 的 chat_context 是 {}（infer-user-no-org.json）；pi-provider 填了
     // extra.modelConfig。按 fixture 发最小形态（计划 §9 风险 10）。
     chat_context: {},
-    chat_record_id: recordId,
+    // 官方 SDK 把 chat_record_id 设为本次 request_id（唯一），不是请求内容哈希。
+    chat_record_id: requestId,
     chat_task: 'FREE_INPUT',
     custom_model: null,
     is_reply: true,
@@ -733,8 +753,8 @@ export function buildQoderChatRequest(
       max_input_tokens: entry?.defaultContextWindow ?? 0,
     },
     parameters,
-    request_id: randomUUID(),
-    request_set_id: recordId,
+    request_id: requestId,
+    request_set_id: requestSetId,
     // 稳定段 = 账号 + 模型（见 {@link qoderSessionId}）。uid 缺失时退回旧兜底。
     session_id: qoderSessionId(context.uid ?? '', modelKey, context.sessionId),
     session_type: 'qodercli',
@@ -749,6 +769,22 @@ export function buildQoderChatRequest(
     tools,
     version: '3',
   }
+}
+
+/** `business.name` 用本轮最后一条用户文本的前 30 字符（与官方客户端同口径）。 */
+export function qoderBusinessName(messages: GenerateOptions['messages']): string {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index]
+    if (message?.role !== 'user') continue
+    const content = message.content
+    const text = typeof content === 'string'
+      ? content
+      : Array.isArray(content)
+        ? content.map((part) => (isRecord(part) && typeof part.text === 'string' ? part.text : '')).join('')
+        : ''
+    return text.substring(0, 30)
+  }
+  return ''
 }
 
 // ---------------------------------------------------------------------------
@@ -1261,6 +1297,18 @@ export const QODER_ERROR_QUOTA_EXCEEDED = '112'
 export const QODER_ERROR_DAILY_QUOTA_EXCEEDED = '110'
 
 /**
+ * 上游「每日额度用尽，确认后可用 Credits 付费续用」的业务码。
+ *
+ * 403 + 146 会带 `subCode: MODEL_PAID_CONFIRM_REQUIRED` 与 `confirmationExpiresAt`；
+ * 后者是确认页的期限，不是额度重置时间。它描述的是额度 / 付费确认而不是凭据失效——归 AUTH
+ * 会把仍有效的登录态误标成需要重新登录，还会让号池走重新授权而不是额度冷却。
+ */
+export const QODER_ERROR_PAID_CONFIRM_REQUIRED = '146'
+
+/** 付费续用确认门的 subCode；专属资源包余额不足的 147 也使用同一枚。 */
+export const QODER_ERROR_SUB_PAID_CONFIRM_REQUIRED = 'MODEL_PAID_CONFIRM_REQUIRED'
+
+/**
  * 一次失败里上游报出来的事实（信封层与 body 层都扫，所以字段在哪一层都不丢）。
  *
  * 这些字段是上游自己的词汇：`queueCount` / `retryAfterSeconds` /
@@ -1609,14 +1657,36 @@ export function qoderQueueExhaustedError(base: LlmError, attempts: number, waite
 /**
  * 上游是不是在说「额度用尽」。
  *
- * 认三种凭据：业务码 112 / 110，以及 403 搭配的额度信号（`isQuotaExceeded` / 购买页）。
- * 额度用尽不是「这个账号坏了」，所以它归 QUOTA 而不是 AUTH——它只能等周期重置或加购。
+ * 认四种凭据：业务码 112 / 110 / 146、付费续用的 `MODEL_PAID_CONFIRM_REQUIRED` subCode，
+ * 以及 403 搭配的额度信号（`isQuotaExceeded` / 购买页）。额度用尽不是「这个账号坏了」，
+ * 所以它归 QUOTA 而不是 AUTH——它只能等周期重置、确认付费续用或加购。
  */
 function isQoderQuotaExhausted(facts: QoderFailureFacts, status: number | undefined): boolean {
   if (facts.codes.includes(QODER_ERROR_QUOTA_EXCEEDED)) return true
   if (facts.codes.includes(QODER_ERROR_DAILY_QUOTA_EXCEEDED)) return true
+  if (isQoderPaidConfirmRequired(facts)) return true
   if (status !== undefined && status !== 403) return false
   return facts.quotaExceeded === true || facts.pricingUrl !== undefined
+}
+
+/** 上游是否要求先确认改用 Credits 付费续用（146 / 147 共用同一种 subCode）。 */
+function isQoderPaidConfirmRequired(facts: QoderFailureFacts): boolean {
+  if (facts.codes.includes(QODER_ERROR_PAID_CONFIRM_REQUIRED)) return true
+  return facts.subCodes.some((code) => code.toUpperCase() === QODER_ERROR_SUB_PAID_CONFIRM_REQUIRED)
+}
+
+/**
+ * 把「这次失败只是在等付费确认」这件事随错误带走。
+ *
+ * 分类结果仍然是一条 QUOTA 错误（用户看到的就是额度不够），但适配器要据此换一个动作：
+ * 带确认头重发一次，而不是把账号标成额度冷却。挂在 WeakSet 上而不是 message 文本上，
+ * 是因为文本是给人看的、随时会改，分类判断不该读它。
+ */
+const QODER_PAID_CONFIRM_FAILURE_MARKER = new WeakSet<LlmError>()
+
+/** 这次失败是否在要求用户确认改用 Credits 付费续用。 */
+export function isQoderPaidConfirmFailure(error: unknown): boolean {
+  return error instanceof LlmError && QODER_PAID_CONFIRM_FAILURE_MARKER.has(error)
 }
 
 /** 上游排队 / 资源不足的文案：说清「不是凭据问题」，并带上上游给的排队事实。 */
@@ -1648,11 +1718,18 @@ function qoderModelUnavailableMessage(facts: QoderFailureFacts, status: number |
 /** 上游额度用尽的文案：额度恢复前这一请求不会成功，并给出上游给的购买/升级页。 */
 function qoderQuotaExhaustedMessage(facts: QoderFailureFacts, status: number | undefined): string {
   const details: string[] = []
-  const codes = facts.codes.filter((code) => code !== '' && code !== String(status))
+  // subCode 也是上游给的码，去重后一起说：只报 403 会让人以为是凭据问题。
+  const codes = [...facts.subCodes, ...facts.codes]
+    .filter((code, index, all) => code !== '' && code !== String(status) && all.indexOf(code) === index)
   if (codes.length > 0) details.push('code ' + codes.join(' / '))
   const url = facts.pricingUrl ?? facts.upgradeUrl
   if (url !== undefined) details.push(url)
   const tail = details.length === 0 ? '' : '：' + details.join('，')
+  if (isQoderPaidConfirmRequired(facts)) {
+    return PROVIDER_NAME + ' 的可用额度已用尽：上游要求先确认是否使用 Credits 按付费单价继续本次请求。'
+      + '本线路会自动确认使用积分并重试；如果仍看到这条消息，说明自动确认没有成功，请检查账号 Credits 或稍后再试。'
+      + '账号仍是登录状态，不需要重新登录。' + tail
+  }
   return PROVIDER_NAME + ' 额度已用尽，当前请求被上游拒绝' + tail
     + '。额度恢复之前这一请求不会成功；可以等周期重置，或在额度页升级套餐。'
 }
@@ -1714,7 +1791,9 @@ function classifyQoderFailureFacts(
     )
   }
   if (isQoderQuotaExhausted(facts, status)) {
-    return new LlmError(qoderQuotaExhaustedMessage(facts, status) + suffix, 'QUOTA', options)
+    const error = new LlmError(qoderQuotaExhaustedMessage(facts, status) + suffix, 'QUOTA', options)
+    if (isQoderPaidConfirmRequired(facts)) QODER_PAID_CONFIRM_FAILURE_MARKER.add(error)
+    return error
   }
   if (isQoderModelUnavailable(facts, status, detail)) {
     const after = facts.retryAfterSeconds

@@ -66,7 +66,9 @@ async function buildAdapter(bodies: Array<Record<string, unknown>>): Promise<Qod
   const dir = mkdtempSync(path.join(os.tmpdir(), 'qoder-effort-'))
   const pool = new QoderAccountPool({ backend: new MemoryBackend() as never })
   await pool.addAccount(credentials())
-  const fetchFn = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+  const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    // 业务回合闭合跟在回答之后，不带 effort；它不属于「这次请求」。
+    if (String(input).includes('/api/v2/service/business/finish')) return new Response('{}')
     bodies.push(decodeQoderBody(typeof init?.body === 'string' ? init.body : ''))
     return sseResponse(ANSWER_SSE)
   }) as unknown as typeof fetch
@@ -80,7 +82,7 @@ async function buildAdapter(bodies: Array<Record<string, unknown>>): Promise<Qod
 
 async function send(adapter: QoderAdapter, overrides: Record<string, unknown>): Promise<void> {
   const options = {
-    provider: 'qoder', model: 'Ultimate',
+    provider: 'qoder', model: 'DeepSeek-V4-Flash',
     messages: [{ role: 'user', content: [{ type: 'text', text: 'hello' }] }], ...overrides,
   } as never
   for await (const _chunk of adapter.stream(options)) { /* drain */ }

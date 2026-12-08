@@ -35,6 +35,7 @@ import {
   fallbackRelayOneProtocol,
   isRelayOneProtocolUnsupported,
   isRelayOneOpenAIModel,
+  relayOneGatewayModelId,
   relayOneModelOptions,
   resolveRelayOneModel,
   type RelayOneModelEntry,
@@ -116,6 +117,12 @@ function protocolUrl(protocol: RelayOneProtocol): string {
     : protocol === 'anthropic' ? RELAYONE_MESSAGES_URL : RELAYONE_CHAT_URL
 }
 
+/** 部分网关的 Claude 路由要显式开思考才收，只有 400 里点名这一句才值得重发一次 */
+function requiresRelayOneAdaptiveThinking(error: ClassifiedError): boolean {
+  return (error.relayOneStatus ?? error.status ?? 0) === 400
+    && /requires\s+adaptive\s+thinking/i.test(error.relayOneDetail ?? '')
+}
+
 export async function classifyRelayOneResponse(response: Response, apiKey?: string): Promise<ClassifiedError> {
   const detail = relayOneSafeDetail(await response.text().catch(() => ''), apiKey)
   const options = { status: response.status }
@@ -136,6 +143,8 @@ export class RelayOneAdapter extends LlmAdapter {
   private readonly fallbacks = new Map<string, RelayOneProtocol>()
   /** Endpoint/model pairs that definitively refused remote compaction. */
   private readonly unsupportedRemoteCompaction = new Set<string>()
+  /** 上游已接受强制思考形状的 key 与模型组合，命中后后续请求直接按该形状发送 */
+  private readonly forcedAdaptiveThinking = new Set<string>()
   /** The pool, when this line runs several keys; null means the single-key path. */
   private readonly pool: RelayOneAccountPool | null
   /**
@@ -237,9 +246,17 @@ export class RelayOneAdapter extends LlmAdapter {
   }
 
   private async *streamWithEntry(rawOptions: GenerateOptions, entry: RelayOneModelEntry): AsyncIterable<StreamChunk> {
+    // DSH 一般会在调用前把 defaultMaxTokens 填好，但本适配器的 stream 也能被直接调用。
+    // 缺这个兜底就会整个省掉该字段，DeepSeek 于是用它自己的 8K/64K/128K 默认值截断
+    const settings = await this.settingsStore.read()
+    const contextWindow = settings.contextWindowOverrides[entry.id] ?? entry.contextWindow
+    const defaultMaxTokens = outputReservation(contextWindow, entry.maxOutputTokens).defaultMaxTokens
+    const options = rawOptions.maxTokens === undefined && defaultMaxTokens !== undefined
+      ? { ...rawOptions, maxTokens: defaultMaxTokens }
+      : rawOptions
     yield* wrapStreamWithWatchdog(
-      (signal, activity) => this.requestStream(rawOptions, entry, signal, activity),
-      rawOptions.signal, STREAM_IDLE_TIMEOUT_MS, STREAM_IDLE_TIMEOUT_CODE, PROVIDER_NAME,
+      (signal, activity) => this.requestStream(options, entry, signal, activity),
+      options.signal, STREAM_IDLE_TIMEOUT_MS, STREAM_IDLE_TIMEOUT_CODE, PROVIDER_NAME,
     )
   }
 
@@ -251,11 +268,12 @@ export class RelayOneAdapter extends LlmAdapter {
     settings: Awaited<ReturnType<RelayOneSettingsStore['read']>>,
     compactionScope: string | undefined,
     sessionKey: string | undefined,
+    forceAdaptive = false,
   ): Record<string, unknown> {
     // New API's reference affinity rules read prompt_cache_key on Responses and metadata.user_id
     // on Messages. Most other Chat-compatible vendors do not declare the OpenAI cache-key field.
     if (protocol === 'anthropic') {
-      const body = buildRelayOneAnthropicRequest(options, images, entry, settings)
+      const body = buildRelayOneAnthropicRequest(options, images, entry, settings, forceAdaptive)
       if (sessionKey !== undefined) body.metadata = { user_id: sessionKey }
       return body
     }
@@ -358,19 +376,25 @@ export class RelayOneAdapter extends LlmAdapter {
     const fallbackKey = scope + ':' + entry.id + ':' + primary
     let protocol = this.fallbacks.get(fallbackKey) ?? primary
     const remotePair = scope + ':' + entry.id
-    let nativeCompaction = protocol === 'openai-responses'
-      ? latestRelayOneCompaction(requestOptions.messages, entry.id, scope)?.checkpoint ?? null
-      : null
+    const adaptivePair = scope + ':' + entry.id
+    let forcedAdaptive = this.forcedAdaptiveThinking.has(adaptivePair)
+    const storedCompaction = protocol === 'openai-responses'
+      ? latestRelayOneCompaction(requestOptions.messages, entry.id, scope) : null
+    let nativeCompaction = storedCompaction?.checkpoint ?? null
+    // 复用的 checkpoint 已经有持久来源，只有这次新压出来的那份才该记进回复
+    let freshCompaction: RelayOneRemoteCompactionCheckpoint | null = null
     if (protocol !== 'openai-responses') {
       this.unsupportedRemoteCompaction.add(remotePair)
       noteRelayOneRemoteCompactionResult(sessionId, entry.id, false)
     }
-    let body = this.buildRequest(protocol, requestOptions, images, entry, settings, scope, sessionKey)
-    if (nativeCompaction === null && protocol === 'openai-responses'
+    let body = this.buildRequest(protocol, requestOptions, images, entry, settings, scope, sessionKey, forcedAdaptive)
+    if (protocol === 'openai-responses'
+      && (storedCompaction === null || storedCompaction.index < requestOptions.messages.length - 1)
       && requestOptions.purpose === undefined && !this.unsupportedRemoteCompaction.has(remotePair)
       && shouldCompactRelayOnePayload(body, settings.contextWindowOverrides[entry.id] ?? entry.contextWindow, sessionId, entry.id)) {
       try {
         nativeCompaction = await this.remoteCompact(body, entry.id, scope, key, signal, activity)
+        freshCompaction = nativeCompaction
         this.unsupportedRemoteCompaction.delete(remotePair)
         noteRelayOneRemoteCompactionResult(sessionId, entry.id, true)
         body = projectFreshRelayOneCompaction(body, nativeCompaction)
@@ -384,9 +408,25 @@ export class RelayOneAdapter extends LlmAdapter {
         // full window; DSH pressure/overflow compaction remains the fallback.
       }
     }
+    // 每次调用最多多发一个请求，且都在吐出任何 chunk 之前；成功的形状按 key 与模型记住
+    const open = async (): Promise<Response> => {
+      try {
+        return await this.openRequest(protocol, body, key, signal)
+      } catch (error) {
+        const classified = error as ClassifiedError
+        if (protocol !== 'anthropic' || forcedAdaptive
+          || !relayOneGatewayModelId(entry.id).startsWith('claude-')
+          || !requiresRelayOneAdaptiveThinking(classified)) throw error
+        forcedAdaptive = true
+        body = this.buildRequest(protocol, requestOptions, images, entry, settings, undefined, sessionKey, true)
+        const retried = await this.openRequest(protocol, body, key, signal)
+        this.forcedAdaptiveThinking.add(adaptivePair)
+        return retried
+      }
+    }
     let response: Response
     try {
-      response = await this.openRequest(protocol, body, key, signal)
+      response = await open()
     } catch (error) {
       const classified = error as ClassifiedError
       // The selected key refused the request. Record what that means for it, so
@@ -398,8 +438,9 @@ export class RelayOneAdapter extends LlmAdapter {
         this.unsupportedRemoteCompaction.add(remotePair)
         noteRelayOneRemoteCompactionResult(sessionId, entry.id, false)
         nativeCompaction = null
-        body = this.buildRequest(protocol, requestOptions, images, entry, settings, undefined, sessionKey)
-        response = await this.openRequest(protocol, body, key, signal)
+        freshCompaction = null
+        body = this.buildRequest(protocol, requestOptions, images, entry, settings, undefined, sessionKey, forcedAdaptive)
+        response = await open()
       } else {
         const fallback = fallbackRelayOneProtocol(entry, protocol)
         if (fallback === null || protocol !== primary
@@ -407,16 +448,17 @@ export class RelayOneAdapter extends LlmAdapter {
         this.fallbacks.set(fallbackKey, fallback)
         protocol = fallback
         nativeCompaction = null
+        freshCompaction = null
         this.unsupportedRemoteCompaction.add(remotePair)
         noteRelayOneRemoteCompactionResult(sessionId, entry.id, false)
-        body = this.buildRequest(protocol, requestOptions, images, entry, settings, undefined, sessionKey)
-        response = await this.openRequest(protocol, body, key, signal)
+        body = this.buildRequest(protocol, requestOptions, images, entry, settings, undefined, sessionKey, forcedAdaptive)
+        response = await open()
       }
     }
     if (accountId !== null && this.pool !== null) await this.pool.recordModel(accountId, entry.id).catch(() => undefined)
     activity?.pulse()
     if (protocol === 'openai-responses') {
-      yield* this.pumpResponses(response, nativeCompaction, signal, activity)
+      yield* this.pumpResponses(response, freshCompaction, signal, activity)
       return
     }
     if (response.body === null) throw new LlmError('RelayOne returned no response stream.', 'PROVIDER_ERROR')
@@ -492,13 +534,13 @@ export class RelayOneAdapter extends LlmAdapter {
 
   private async *pumpResponses(
     response: Response,
-    checkpoint: RelayOneRemoteCompactionCheckpoint | null,
+    freshCompaction: RelayOneRemoteCompactionCheckpoint | null,
     signal: AbortSignal,
     activity?: StreamActivity,
   ): AsyncGenerator<StreamChunk> {
     try {
-      for await (const chunk of parseResponsesStream(response, signal, undefined, activity, checkpoint ?? undefined)) {
-        yield checkpoint === null ? chunk : withRelayOneCompactionMetadata(chunk, checkpoint)
+      for await (const chunk of parseResponsesStream(response, signal, undefined, activity, freshCompaction ?? undefined)) {
+        yield freshCompaction === null ? chunk : withRelayOneCompactionMetadata(chunk, freshCompaction)
       }
     } catch (error) {
       if (error instanceof LlmError && /Codex|ChatGPT/.test(error.message)) {

@@ -218,6 +218,10 @@ export interface QoderSectionView {
     refreshQuota(): Promise<void>
     refreshCatalog(): Promise<void>
     setCheckinEnabled(enabled: boolean): Promise<void>
+    /** 全号池自动领取；只有签到也开启时服务端才会真的运行。 */
+    setCheckinAutoClaim(enabled: boolean): Promise<void>
+    /** SOTA 保护：开启后没有可用 SOTA 积分的账号不再出现在这两个模型上。 */
+    setSotaModelsRequireCredits(enabled: boolean): Promise<void>
     testConnection(): Promise<void>
   }
 }
@@ -588,6 +592,32 @@ export function useQoderSection({ onModelChange }: QoderSectionProps = {}): Qode
     }
   }
 
+  const setCheckinAutoClaim = async (enabled: boolean): Promise<void> => {
+    try {
+      setBusy('checkin')
+      setError(null)
+      setStatus(await post<QoderStatusDto>('/settings', { checkinAutoClaim: enabled }))
+    } catch (cause) {
+      setError(messageOf(cause))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const setSotaModelsRequireCredits = async (enabled: boolean): Promise<void> => {
+    try {
+      setBusy('sota')
+      setError(null)
+      setStatus(await post<QoderStatusDto>('/settings', { sotaModelsRequireCredits: enabled }))
+      // 这两个模型会从选择器里出现或消失，通知宿主重读一次模型列表。
+      onModelChange?.()
+    } catch (cause) {
+      setError(messageOf(cause))
+    } finally {
+      setBusy(null)
+    }
+  }
+
   const testConnection = async (): Promise<void> => {
     try {
       setBusy('connection')
@@ -655,6 +685,8 @@ export function useQoderSection({ onModelChange }: QoderSectionProps = {}): Qode
       refreshQuota,
       refreshCatalog,
       setCheckinEnabled,
+      setCheckinAutoClaim,
+      setSotaModelsRequireCredits,
       testConnection,
     },
   }

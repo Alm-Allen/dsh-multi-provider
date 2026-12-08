@@ -94,8 +94,11 @@ export function isQoderReasoningEffort(value: unknown): value is QoderReasoningE
  * - `org`：`orgResourcePackage`，组织资源包（总额字段是 `cap` 而不是 `total`）。
  *
  * 刻意是封闭联合而不是自由字符串：上游给出一个认不出的桶时**不下发、不发明**。
+ *
+ * `sota` 是 `dedicatedResourcePackages` 里标题为 `sota model series` 的专属积分包：
+ * 它带自己的到期日与可用状态，与普通 Credits 不是同一笔钱（见 sota.ts）。
  */
-export type QoderQuotaBucketKind = 'personal' | 'add-on' | 'org'
+export type QoderQuotaBucketKind = 'personal' | 'add-on' | 'org' | 'sota'
 
 /**
  * 一只额度桶。
@@ -115,6 +118,10 @@ export interface QoderQuotaBucketDto {
   remaining: number | null
   /** 上游自述的单位（如 Credits）；未给出时为 null。 */
   unit: string | null
+  /** 专属积分包的到期时间（Unix 毫秒）；普通桶没有这个字段。 */
+  expiresAt?: number | null
+  /** 上游明确报告该专属包当前可用；缺失时不当作可用。 */
+  available?: boolean
 }
 
 /**
@@ -175,6 +182,12 @@ export interface QoderModelOption {
   regions: readonly QoderRegion[]
   /** 上游描述；目录没有时为 null。 */
   description: string | null
+  /**
+   * 目录 `price_factor`：该模型的消耗倍率。
+   *
+   * `0` 是免费而不是缺失；缺省表示上游没有声明，客户端整格不画（不能默认成 1×）。
+   */
+  priceFactor?: number
 }
 
 /**
@@ -251,6 +264,10 @@ export interface QoderSettingsUpdateDto {
   selectedAccountId?: string | null
   /** 每日签到开关；默认关闭，关闭时一个上游请求都不发。 */
   checkinEnabled?: boolean
+  /** 是否由后台调度器自动领取可用奖励；缺省关闭。 */
+  checkinAutoClaim?: boolean
+  /** SOTA 模型是否只允许使用仍有有效 SOTA 专属积分的账号；缺省关闭。 */
+  sotaModelsRequireCredits?: boolean
 }
 
 /** 显式连通性测试的结果。 */
@@ -367,7 +384,15 @@ export interface QoderCacheStatsDto {
 export interface QoderCheckinCampaignDto {
   id: string
   title: string
+  /** 只有上游明说「这一轮已经领过」才为 true。 */
   claimed: boolean
+  /**
+   * 上游明说这一轮现在还能不能领；上游没说时缺省。
+   *
+   * 与 `claimed` 分开是因为两者不是同一件事：`claimable: false` 既可能是已领取，
+   * 也可能是这一轮还没开始——一律读成「已领取」会让卡片对一轮未开放的活动说谎。
+   */
+  claimable?: boolean
   rewardCredits?: number
 }
 
@@ -445,6 +470,10 @@ export interface QoderStatusDto extends Partial<AccountPoolStatusDto> {
   cacheStats?: QoderCacheStatsDto
   /** 每日签到开关（默认关闭；关闭时一个上游请求都不发）。 */
   checkinEnabled?: boolean
+  /** 自动领取开关；只有签到与本项都开启时后台才会领取。 */
+  checkinAutoClaim?: boolean
+  /** SOTA 模型仅在账号有有效 SOTA 专属积分时启用。 */
+  sotaModelsRequireCredits?: boolean
   /**
    * 最近一次观察到的上游排队位置（本进程内有效，几分钟后自动过期）。
    *

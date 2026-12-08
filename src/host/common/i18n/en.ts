@@ -80,6 +80,7 @@ export const en: Record<HostLocaleKey, string> = {
   'qo.storeUnsupportedPlatform': '{label} credential storage supports Windows, macOS and Linux only.',
   'qo.encryptedWriteVerifyFailed': 'Writing the encrypted {provider} credential failed verification',
   'qo.modelSettingsWriteFailed': 'Writing the {provider} model settings failed: the stored choice differs from what was just written',
+  'qo.sotaUnavailable': '{provider}: SOTA models are only enabled for accounts with unexpired SOTA exclusive credits and a positive balance; no account currently qualifies.',
   'sc.poolAccountFieldInvalid': '{provider} pool account field is invalid: {key}',
   'sc.poolCredentialInvalid': 'The {provider} pool credential is invalid',
   'sc.poolCredentialNoAccess': 'The {provider} pool credential has no access field',

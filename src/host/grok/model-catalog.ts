@@ -16,6 +16,10 @@ export interface GrokModelEntry {
   apiBackend: GrokApiBackend
   name: string
   contextWindow: number
+  /**
+   * 数值型的输出预留。xAI 公布了默认值却没有公布硬性文本输出上限的模型，这里记的是默认值，
+   * 不是硬上限的声明
+   */
   maxOutputTokens: number
   reasoningEfforts: readonly GrokReasoningEffort[]
   supportsImages: boolean
@@ -39,8 +43,11 @@ function entry(input: Input): GrokModelEntry {
   }
 }
 
-/** Source: xai-org/grok-build xai-grok-models/default_models.json (grok-4.6, grok-4.5). */
+/** Source: xai-org/grok-build xai-grok-models/default_models.json (grok-4.7, grok-4.6, grok-4.5). */
 export const GROK_MODEL_CATALOG: readonly GrokModelEntry[] = [
+  // Grok 4.7 公布的是 500K 上下文与 128K 的默认 max_output_tokens，没有 64K 的硬性文本上限；
+  // 这个 DTO 只收数字，所以记默认值，不编一个空值的硬上限
+  entry({ id: 'grok-4.7', name: 'Grok 4.7', contextWindow: 500_000, maxOutputTokens: 128_000, reasoningEfforts: ['low', 'medium', 'high', 'xhigh'], described: true, description: 'Grok 4.7 coding and agentic model.' }),
   entry({ id: 'grok-4.6', name: 'Grok 4.6', contextWindow: 500_000, maxOutputTokens: 64_000, reasoningEfforts: ['low', 'medium', 'high'], described: true, description: "SpaceXAI's frontier coding model." }),
   entry({ id: 'grok-4.5', name: 'Grok 4.5', contextWindow: 500_000, maxOutputTokens: 64_000, reasoningEfforts: ['low', 'medium', 'high'], described: true, description: 'Grok 4.5 coding and agentic model.' }),
 ]

@@ -89,6 +89,7 @@ export const zh = {
   'qo.storeUnsupportedPlatform': '{label} 凭据存储只支持 Windows、macOS 或 Linux。',
   'qo.encryptedWriteVerifyFailed': '{provider} 加密凭据写入校验失败',
   'qo.modelSettingsWriteFailed': '{provider} 模型设置写入失败：落盘的选择与刚写入的不一致',
+  'qo.sotaUnavailable': '{provider}：SOTA 模型仅在账号有未过期且剩余大于 0 的 SOTA 专属积分时启用；当前没有符合条件的账号。',
   // Step Code line: sign-in phases, pool validation, the quota and catalog routes.
   'sc.poolAccountFieldInvalid': '{provider} 号池账号字段无效：{key}',
   'sc.poolCredentialInvalid': '{provider} 号池凭据无效',

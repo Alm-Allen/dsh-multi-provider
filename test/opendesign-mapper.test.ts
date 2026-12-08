@@ -83,6 +83,22 @@ describe('serializeMessages', () => {
     expect(wire[2]).toMatchObject({ role: 'tool', tool_call_id: 'c2' })
   })
 
+  it('replays reasoning only for the same line and model', () => {
+    const sourceFor = (model: string) => ({
+      kind: 'model' as const,
+      provider: 'opendesign',
+      model,
+      replayState: { response: { provider: 'opendesign', model } },
+    })
+    const wire = serializeMessages([
+      { role: 'assistant', source: sourceFor('minimax-m4'), content: [{ type: 'reasoning', text: 'm4 plan' }, { type: 'text', text: 'ok' }] },
+      { role: 'assistant', source: sourceFor('qwen3.8-max'), content: [{ type: 'reasoning', text: 'qwen plan' }, { type: 'text', text: 'also ok' }] },
+    ] as never, NO_RESOLVED_IMAGES, 'reasoning_content', 'minimax-m4')
+    expect(wire[0]?.reasoning_content).toBe('m4 plan')
+    expect(wire[1]).not.toHaveProperty('reasoning_content')
+    expect(wire[1]).not.toHaveProperty('reasoning')
+  })
+
   it('turns a developer message into the system spelling every gateway accepts', () => {
     const wire = serializeMessages([
       { role: 'developer', content: [{ type: 'text', text: 'rules' }] },
@@ -92,6 +108,19 @@ describe('serializeMessages', () => {
 })
 
 describe('translate', () => {
+  it('stamps the streamed answer with its line and model for replay', async () => {
+    const chunks = await collect(translate(framesOf([
+      { choices: [{ delta: { reasoning_content: 'm4 plan' } }] },
+      { choices: [{ delta: { content: 'ok' } }] },
+      { choices: [{ delta: {}, finish_reason: 'stop' }] },
+      '[DONE]',
+    ]), 'minimax-m4'))
+    const finish = chunks.find((chunk) => (chunk as { type?: string }).type === 'finish')
+    expect(finish).toMatchObject({
+      replayState: { response: { provider: 'opendesign', model: 'minimax-m4', form: 'plaintext' } },
+    })
+  })
+
   it('streams text, reasoning and tool calls, then closes blocks at [DONE]', async () => {
     const chunks = await collect(translate(framesOf([
       { choices: [{ delta: { reasoning_content: 'thinking ' } }] },

@@ -822,8 +822,11 @@ export function floorForcedThinkingTokens(modelId: string, requested: number | u
 export function maxOutputTokensFor(modelId: string, contextWindow?: number): number {
   const model = catalogEntry(modelId)
   const declared = model?.maxTokens ?? DEFAULT_MAX_TOKENS
+  // 目录把「天花板」和「推荐请求默认」分开记时，请求取推荐默认：拿天花板当默认，
+  // 每一轮都会预约满一整份输出预算。
+  const preferred = Math.min(model?.defaultMaxTokens ?? declared, declared)
   const window = contextWindow ?? model?.contextWindow ?? DEFAULT_CONTEXT_WINDOW
-  return Math.max(1, Math.min(declared, window - CONTEXT_HEADROOM_TOKENS))
+  return Math.max(1, Math.min(preferred, window - CONTEXT_HEADROOM_TOKENS))
 }
 
 /** Reduce a requested cap so prompt plus output still fit the window. */
@@ -1026,7 +1029,9 @@ export function buildMinimaxRequest(
     || thinking?.type === 'adaptive'
     || modelDef?.thinking === 'always-on'
     || modelDef?.thinking === 'forced-effort'
-  const caching = request.cacheControl !== false
+  // 目录明确说这条线路走服务端自动缓存的模型，就不打显式 breakpoint：
+  // 服务没有承诺读这个字段，多发一个 cache_control 只是多一个它可能拒绝的东西。
+  const caching = request.cacheControl !== false && modelDef?.supportsExplicitCache !== false
 
   const body: Record<string, unknown> = {
     model: options.model,

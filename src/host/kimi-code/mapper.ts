@@ -920,6 +920,27 @@ export interface ReplayedReasoning {
 
 const NO_REASONING: ReplayedReasoning = { fields: [], details: [], joined: '' }
 
+/** 一段思考来自别的模型时，Anthropic 面留下的替代文案。 */
+const FOREIGN_REASONING_PLACEHOLDER = 'Reasoning from another model was omitted after the model switch.'
+
+/**
+ * 这条助手回合的思考是不是当前应答模型自己产出的。
+ *
+ * DSH 在每条模型消息上盖了 provider 与 model。回放别的线路或别的模型的思考，
+ * 等于让新模型接着一段它没产出的思考往下写 —— 从 DeepSeek 切到 Kimi 时继承的
+ * 就是这个。示范回合根本不是模型回合，同样不回放。
+ * 没有出处的消息照旧可回放：更早的历史与手工构造的请求没有「外来作者」的证据。
+ */
+function carriesOwnReasoning(message: Message, provider: string, model: string): boolean {
+  // 手工构造的请求可能不带线路信息；两边身份缺一边就没有可比的东西
+  if (typeof provider !== 'string' || provider === '' || typeof model !== 'string' || model === '') return true
+  const source = message.source as { kind?: unknown; provider?: unknown; model?: unknown } | undefined
+  if (source === undefined) return true
+  if (source.kind !== 'model') return false
+  if (typeof source.provider !== 'string' || typeof source.model !== 'string') return true
+  return source.provider === provider && source.model === model
+}
+
 /** Form tag read back from persisted provenance; undefined for an unknown one. */
 function readReasoningForm(value: unknown): ReasoningForm | undefined {
   return value === 'string' || value === 'text' || value === 'summary' || value === 'encrypted'
@@ -1223,6 +1244,19 @@ function declarationsFor(
   return declarations
 }
 
+/**
+ * 去掉本请求顶层已经声明过的同名工具。
+ *
+ * 同一个名字同时出现在两张清单里时 Kimi 直接回 HTTP 400。顶层那份是当前的，
+ * 历史声明可能带着旧 schema，不能让它盖掉现在的定义。
+ */
+function withoutRequestLevelTools(
+  declarations: readonly DynamicToolDeclaration[],
+  requestToolNames: ReadonlySet<string>,
+): DynamicToolDeclaration[] {
+  return declarations.filter((tool) => !requestToolNames.has(tool.name))
+}
+
 /** One declaration in the wire shape Kimi documents for `messages[].tools`. */
 function openAIDynamicTool(tool: DynamicToolDeclaration): OpenAIMessage {
   return {
@@ -1313,6 +1347,8 @@ function openAIAssistantContent(
   message: Message,
   toolCallIds: ToolCallIdNormalizer,
   reasoningKey: string,
+  provider: string,
+  model: string,
 ): { content: string; toolCalls: OpenAIMessage[]; reasoning: ReplayedReasoning } {
   const textParts: string[] = []
   const toolCalls: OpenAIMessage[] = []
@@ -1333,7 +1369,10 @@ function openAIAssistantContent(
       toolCalls.push(call)
     }
   }
-  return { content: textParts.join(''), toolCalls, reasoning: replayedReasoning(message, reasoningKey) }
+  const reasoning = carriesOwnReasoning(message, provider, model)
+    ? replayedReasoning(message, reasoningKey)
+    : NO_REASONING
+  return { content: textParts.join(''), toolCalls, reasoning }
 }
 
 
@@ -1382,6 +1421,7 @@ interface DeclarationSlot {
 function declarationSlots(
   options: GenerateOptions,
   media: RequestMediaOptions,
+  requestToolNames: ReadonlySet<string>,
 ): DeclarationSlot[] {
   const slots: DeclarationSlot[] = []
   const leadingEnd = leadingSystemEndIndex(options.messages)
@@ -1393,7 +1433,10 @@ function declarationSlots(
       // history where it happened, which is exactly where it must be replayed:
       // Kimi matches prefixes, so a change kept at its original position leaves
       // everything before it cached.
-      const additions = declarationsFor(toolAdditionNames(message), options.tools)
+      const additions = withoutRequestLevelTools(
+        declarationsFor(toolAdditionNames(message), options.tools),
+        requestToolNames,
+      )
       const entries: OpenAIMessage[] = []
       if (additions.length > 0) {
         entries.push(media.messageTools === true
@@ -1414,14 +1457,20 @@ function declarationSlots(
       beforeIndex += 1
       continue
     }
-    const declarations = messageToolsOf(message)
-    if (declarations === undefined) {
+    const messageDeclarations = messageToolsOf(message)
+    if (messageDeclarations === undefined) {
       if (index >= leadingEnd && midConversationSystemToUserMessage(message, sanitizeText) !== undefined) {
         beforeIndex += 1
       }
       continue
     }
+    const declarations = withoutRequestLevelTools(messageDeclarations, requestToolNames)
     const text = extractSystemText(message.content, sanitizeText)
+    // 每一条声明都和顶层撞了名。载体里的文字照样保留，没有文字又不剩声明就没什么可发。
+    if (declarations.length === 0) {
+      if (text !== '') slots.push({ beforeIndex, entries: [{ role: 'system', content: text }] })
+      continue
+    }
     if (text !== '') {
       slots.push({
         beforeIndex,
@@ -1622,7 +1671,10 @@ export function buildOpenAIRequest(
     flushDeferred()
   }
 
-  const slots = declarationSlots(options, media)
+  // 顶层定义优先于历史里的同名声明。
+  const topLevelTools = (options.tools ?? []).filter((tool) => tool.deferLoading !== true)
+  const requestToolNames = new Set(topLevelTools.map((tool) => tool.name))
+  const slots = declarationSlots(options, media, requestToolNames)
   let slotIndex = 0
   let nonSystemIndex = 0
   const flushSlots = (upTo: number): void => {
@@ -1689,7 +1741,9 @@ export function buildOpenAIRequest(
       // reading it per message could change it mid-build if another turn closes
       // a stream concurrently, which would send one request under two spellings.
       const reasoningKey = reasoningDialect.outboundKey()
-      const { content, toolCalls, reasoning } = openAIAssistantContent(message, toolCallIds, reasoningKey)
+      const { content, toolCalls, reasoning } = openAIAssistantContent(
+        message, toolCallIds, reasoningKey, options.provider, options.model,
+      )
       // An assistant turn with neither text, nor calls, nor reasoning carries nothing on this wire.
       if (content === '' && toolCalls.length === 0 && reasoning.fields.length === 0 && reasoning.details.length === 0) continue
       settleOpenToolCalls()
@@ -1734,7 +1788,6 @@ export function buildOpenAIRequest(
   // A deferred definition travels through a message-level addition instead.
   // Leaving it in the top-level list would put it back inside the very prefix
   // this route is holding still, which is the entire cost being avoided.
-  const topLevelTools = (options.tools ?? []).filter((tool) => tool.deferLoading !== true)
   const maxTokens = options.maxTokens ?? maxOutputTokensFor(options.model)
   const body: Record<string, unknown> = {
     model: options.model,
@@ -2060,8 +2113,15 @@ function anthropicUserContent(
   return blocks
 }
 
-function anthropicAssistantContent(message: Message, toolCallIds: ToolCallIdNormalizer): AnthropicBlock[] {
+function anthropicAssistantContent(
+  message: Message,
+  toolCallIds: ToolCallIdNormalizer,
+  provider: string,
+  model: string,
+): AnthropicBlock[] {
   const blocks: AnthropicBlock[] = []
+  const ownReasoning = carriesOwnReasoning(message, provider, model)
+  let foreignReasoningMarked = false
   for (const block of message.content) {
     if (!isRecord(block)) continue
     if (block.type === 'text' && typeof block.text === 'string') {
@@ -2080,6 +2140,16 @@ function anthropicAssistantContent(message: Message, toolCallIds: ToolCallIdNorm
       //
       // A signature that DID arrive is carried through unchanged, because the
       // signed block is the one Anthropic's own models require.
+      //
+      // 外来的思考只留一句标记：回合照样合法，但不会把别的模型的思考教给这个模型。
+      // 签名只跟着它自己的那段思考走。
+      if (!ownReasoning) {
+        if (!foreignReasoningMarked) {
+          blocks.push({ type: 'thinking', thinking: FOREIGN_REASONING_PLACEHOLDER })
+          foreignReasoningMarked = true
+        }
+        continue
+      }
       const thinkingText = typeof block.text === 'string' ? sanitizeText(block.text) : ''
       const sig = typeof block.signature === 'string' && block.signature.trim() !== '' ? block.signature : undefined
       if (thinkingText !== '' || sig !== undefined) {
@@ -2161,7 +2231,7 @@ export function buildAnthropicRequest(
     entries.push({
       role: message.role === 'assistant' ? 'assistant' : 'user',
       content: message.role === 'assistant'
-        ? anthropicAssistantContent(message, toolCallIds)
+        ? anthropicAssistantContent(message, toolCallIds, options.provider, options.model)
         : anthropicUserContent(message, images, toolCallIds, media),
     })
   }

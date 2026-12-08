@@ -111,14 +111,29 @@ interface AdaptiveThinkingPolicy {
   allowsTemperatureWhenOff: boolean
 }
 
-/**
- * Public Messages capabilities, not the Claude Code subscription's OAuth/betas.
- * https://platform.claude.com/docs/en/build-with-claude/thinking#when-thinking-turns-on
- * https://platform.claude.com/docs/en/build-with-claude/effort#effort-levels
- */
-export function relayOneClaudeAdaptiveThinking(id: string): AdaptiveThinkingPolicy | undefined {
-  // Match known models (including dated ids), not arbitrary gateway suffixes like -fast.
-  const model = id.toLowerCase().replace(/-\d{8}$/, '')
+const GATEWAY_PRICE_SUFFIX = /\s*\(\s*\d+(?:\.\d+)?\s*x\s*\)$/i
+const GATEWAY_LONG_CONTEXT_SUFFIX = /\S\[1m\]$/
+const GATEWAY_LONG_CONTEXT_WINDOW = 1_000_000
+
+interface GatewayModelIdentity {
+  model: string
+  longContext: boolean
+}
+
+/** 只剥掉语义已知的网关装饰后缀，其余后缀仍算模型身份的一部分 */
+function gatewayModelIdentity(id: string): GatewayModelIdentity {
+  const normalized = id.trim().toLowerCase().replace(GATEWAY_PRICE_SUFFIX, '')
+  const longContext = GATEWAY_LONG_CONTEXT_SUFFIX.test(normalized)
+  const base = longContext ? normalized.slice(0, -4) : normalized
+  return { model: base.slice(base.lastIndexOf('/') + 1), longContext }
+}
+
+/** 能力判定用的模型名。请求仍要发原始 id，网关按装饰后的 id 计费与路由 */
+export function relayOneGatewayModelId(id: string): string {
+  return gatewayModelIdentity(id).model
+}
+
+function knownClaudeAdaptiveThinking(model: string): AdaptiveThinkingPolicy | undefined {
   if (/^claude-(?:opus|sonnet)-4-6$/.test(model)) {
     return { efforts: [...DEFAULT_REASONING, 'max'], enabledByDefault: false, allowsTemperatureWhenOff: true }
   }
@@ -138,6 +153,22 @@ export function relayOneClaudeAdaptiveThinking(id: string): AdaptiveThinkingPoli
 }
 
 /**
+ * Public Messages capabilities, not the Claude Code subscription's OAuth/betas.
+ * https://platform.claude.com/docs/en/build-with-claude/thinking#when-thinking-turns-on
+ * https://platform.claude.com/docs/en/build-with-claude/effort#effort-levels
+ */
+export function relayOneClaudeAdaptiveThinking(id: string, forceAdaptive = false): AdaptiveThinkingPolicy | undefined {
+  // Match known models (including dated ids), not arbitrary gateway suffixes like -fast.
+  const model = relayOneGatewayModelId(id).replace(/-\d{8}$/, '')
+  const known = knownClaudeAdaptiveThinking(model)
+  if (forceAdaptive && model.startsWith('claude-')) {
+    // 上游用 400 点名缺思考，这时只推翻保守的默认开关与 temperature 策略，档位仍沿用已知模型
+    return { efforts: known?.efforts ?? DEFAULT_REASONING, enabledByDefault: true, allowsTemperatureWhenOff: false }
+  }
+  return known
+}
+
+/**
  * RelayOne passes requests through to the vendor, so model facts follow the
  * vendor's public contract rather than a subscription line's lower plan cap.
  * Sources include the Claude/Gemini model tables, Alibaba's Qwen4-Max guide,
@@ -146,9 +177,7 @@ export function relayOneClaudeAdaptiveThinking(id: string): AdaptiveThinkingPoli
  * SWE-2 has no published standalone API window/output limit; keep the local
  * conservative budget while exposing Cognition's documented effort ladder.
  */
-function modelFacts(id: string, protocol: RelayOneProtocol | null): Pick<RelayOneModelEntry, 'contextWindow' | 'maxOutputTokens' | 'supportsImages' | 'reasoningEfforts'> {
-  const normalized = id.toLowerCase()
-  const model = normalized.slice(normalized.lastIndexOf('/') + 1)
+function modelFactsForBase(model: string, protocol: RelayOneProtocol | null): Pick<RelayOneModelEntry, 'contextWindow' | 'maxOutputTokens' | 'supportsImages' | 'reasoningEfforts'> {
   if (/^(gpt-|o[134](?:-|$)|codex)/.test(model)) {
     return { contextWindow: 272_000, maxOutputTokens: 128_000, supportsImages: true, reasoningEfforts: RELAYONE_REASONING_EFFORTS }
   }
@@ -184,6 +213,10 @@ function modelFacts(id: string, protocol: RelayOneProtocol | null): Pick<RelayOn
   if (model === 'deepseek-v4.1-flash' || model === 'deepseek-v4.1-flash-1017') {
     return { contextWindow: 1_000_000, maxOutputTokens: 393_216, supportsImages: true, reasoningEfforts: DEEPSEEK_REASONING }
   }
+  // DeepSeek 现在的 id 与几个旧名都是同一份 V4.1 Flash 契约，不能落到下面 256K/32K 的通用行
+  if (model === 'deepseek-flash' || model === 'deepseek-v4-flash' || model === 'deepseek-v4-flash-vision-exp') {
+    return { contextWindow: 1_000_000, maxOutputTokens: 393_216, supportsImages: true, reasoningEfforts: DEEPSEEK_REASONING }
+  }
   if (model === 'deepseek-v4-pro') {
     return { contextWindow: 1_000_000, maxOutputTokens: 393_216, supportsImages: false, reasoningEfforts: DEEPSEEK_REASONING }
   }
@@ -211,6 +244,15 @@ function modelFacts(id: string, protocol: RelayOneProtocol | null): Pick<RelayOn
   return { contextWindow: 128_000, maxOutputTokens: 8_192, supportsImages: false, reasoningEfforts: [] }
 }
 
+function modelFacts(id: string, protocol: RelayOneProtocol | null): Pick<RelayOneModelEntry, 'contextWindow' | 'maxOutputTokens' | 'supportsImages' | 'reasoningEfforts'> {
+  const identity = gatewayModelIdentity(id)
+  const facts = modelFactsForBase(identity.model, protocol)
+  // 长上下文别名只加窗口，输出上限与思考档位仍按基础模型的契约
+  return identity.longContext
+    ? { ...facts, contextWindow: Math.max(facts.contextWindow, GATEWAY_LONG_CONTEXT_WINDOW) }
+    : facts
+}
+
 function mediaKind(id: string, groups: readonly string[], endpoints: readonly string[], tags: string): RelayOneModelKind {
   const normalizedTags = tags.toLowerCase()
   const groupText = groups.join('\n')
@@ -221,7 +263,7 @@ function mediaKind(id: string, groups: readonly string[], endpoints: readonly st
 }
 
 export function isRelayOneOpenAIModel(id: string, vendor: string | null): boolean {
-  return vendor?.toLowerCase() === 'openai' || /^(?:gpt-|o[134](?:-|$)|codex)/i.test(id)
+  return vendor?.toLowerCase() === 'openai' || /^(?:gpt-|o[134](?:-|$)|codex)/i.test(relayOneGatewayModelId(id))
 }
 
 /** Host-side protocol policy; clients render the result instead of inferring from a name. */

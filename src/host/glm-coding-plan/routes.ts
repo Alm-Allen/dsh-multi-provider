@@ -48,6 +48,8 @@ import {
 } from './types.ts'
 import {
   GLM_MODEL_CATALOG,
+  canonicalGlmModelIds,
+  canonicalGlmModelOverrideKeys,
   catalogModelOptions,
   catalogSize,
   modelsForRegion,
@@ -289,7 +291,9 @@ export async function getGlmCodingPlanStatus(sources: GlmStatusSources): Promise
       enabledModelIds: settingsValue.enabledModelIds,
       contextWindowOverrides: settingsValue.contextWindowOverrides,
     }),
-    contextWindowOverrides: settingsValue.contextWindowOverrides,
+    // 下发给卡片的覆盖表按目录拼写归一：卡片用目录里的 id 去查这一行，
+    // 键若是用户存下的另一种拼写，窗口就会显示成目录默认值。
+    contextWindowOverrides: canonicalGlmModelOverrideKeys(settingsValue.contextWindowOverrides),
     defaultReasoningEffort: settingsValue.defaultReasoningEffort,
     login: loginStatusOf(sources.latestLogin),
     serving: served,
@@ -302,7 +306,9 @@ function patchFromBody(body: Record<string, unknown>): GlmCodingPlanSettingsPatc
   const patch: GlmCodingPlanSettingsPatch = {}
   if (typeof body.enabled === 'boolean') patch.enabled = body.enabled
   if (Array.isArray(body.enabledModelIds)) {
-    patch.enabledModelIds = body.enabledModelIds.filter((id): id is string => typeof id === 'string')
+    patch.enabledModelIds = canonicalGlmModelIds(
+      body.enabledModelIds.filter((id): id is string => typeof id === 'string'),
+    )
   }
   if (typeof body.contextWindowOverrides === 'object' && body.contextWindowOverrides !== null) {
     const overrides: ContextWindowOverridePatch = {}
@@ -312,7 +318,7 @@ function patchFromBody(body: Record<string, unknown>): GlmCodingPlanSettingsPatc
       if (raw === null) overrides[key] = null
       else if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) overrides[key] = Math.floor(raw)
     }
-    patch.contextWindowOverrides = overrides
+    patch.contextWindowOverrides = canonicalGlmModelOverrideKeys(overrides)
   }
   if (body.defaultReasoningEffort !== undefined) {
     const effort = body.defaultReasoningEffort

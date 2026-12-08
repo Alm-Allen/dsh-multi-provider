@@ -278,7 +278,10 @@ describe('GLM 适配器：重试策略', () => {
 })
 
 describe('GLM 适配器：模型目录复用只读区域快照', () => {
-  async function adapterWithCountingPool(enabledModelIds: string[] = ['GLM-5.3']) {
+  async function adapterWithCountingPool(
+    enabledModelIds: string[] = ['GLM-5.3'],
+    contextWindowOverrides: Record<string, number> = {},
+  ) {
     const storage = memoryPoolBackend<PoolData<GlmCodingPlanPoolAccount>>()
     let loads = 0
     let saves = 0
@@ -303,7 +306,7 @@ describe('GLM 适配器：模型目录复用只读区域快照', () => {
     const settings: GlmCodingPlanModelSettings = {
       enabled: true,
       enabledModelIds,
-      contextWindowOverrides: {},
+      contextWindowOverrides,
       defaultReasoningEffort: null,
       selectedAccountId: null,
     }
@@ -341,6 +344,16 @@ describe('GLM 适配器：模型目录复用只读区域快照', () => {
     expect(loads()).toBe(1)
     expect(saves()).toBe(0)
     expect((await pool.read()).accounts[0]?.lastUsedAt).toBeUndefined()
+  })
+
+  it('设置里的旧大小写变体照样能启用与读取覆盖窗口', async () => {
+    const { adapter } = await adapterWithCountingPool(['glm-5.4'], { 'glm-5.4': 321_000 })
+    await expect(adapter.listModels()).resolves.toEqual([
+      expect.objectContaining({ id: 'GLM-5.4' }),
+    ])
+    const resolved = await adapter.resolveModel('glm-coding-plan', 'GLM-5.4')
+    // 两个方向都要成立：用户勾的是小写、请求用的是目录拼写，覆盖表也只有小写那份。
+    expect(resolved.context?.contextWindow).toBe(321_000)
   })
 
   it('号池 revision 或指定账号变化后重新读取区域', async () => {

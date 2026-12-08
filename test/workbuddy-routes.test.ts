@@ -642,13 +642,13 @@ describe('WorkBuddy catalog credit invariants', () => {
   })
 
   it('ships a rate for every model the gateway rated, per the measured table', () => {
-    // The counts below are the transcription's own audit: 48 of the 49 shipped
+    // The counts below are the transcription's own audit: 49 of the 50 shipped
     // rows carry a rate (`default-model` publishes an empty string), and exactly
     // six are rated by BOTH regions (`hy3` lost its cn rate when cn dropped it
     // on the 2026-11-16 read).
     const rated = FALLBACK_MODELS.filter((model) => model.credits !== undefined)
     const bothRegions = rated.filter((model) => Object.keys(model.credits!).length === 2)
-    expect(rated).toHaveLength(48)
+    expect(rated).toHaveLength(49)
     expect(bothRegions.map((model) => model.id)).toEqual([
       'deepseek-v4.1-flash',
       'glm-5.3-flash',

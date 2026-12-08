@@ -5,33 +5,45 @@
  * 用户既不知道它存在，也无法决定要不要让插件用他的账号去领积分。签到会真的以用户账号
  * 调上游并领取奖励，属于「没被要求就不该做」的动作，所以默认关闭；关着时**一个上游请求
  * 都不发**，只渲染开关本身。
+ *
+ * 自动领取是签到开启后的**二级**动作，同样默认关闭：它要以号池里每个账号的身份提交领取。
+ * 「现在不能领取」与「已领取」分开渲染——上游的 claimable=false 也可能只是这一轮还没开始。
  */
 import { useCallback, useEffect, useState } from 'react'
-import { get, post } from './api.ts'
+import { get, messageOf, post } from './api.ts'
+import { QoderSwitchRow } from './QoderSwitchRow.tsx'
 import type { QoderCheckinCampaignDto, QoderCheckinListDto } from '../../shared/qoder-contracts.ts'
 import type { zh } from './locales.ts'
 
 type Props = {
   enabled: boolean
   onToggle: (enabled: boolean) => void
+  autoClaim: boolean
+  onAutoClaimToggle: (enabled: boolean) => void
   t: typeof zh
 }
 
-export function QoderCheckin({ enabled, onToggle, t }: Props): React.JSX.Element {
+/** 结果行：一句话结论 + 上游/主机给的原因（没有就只显示结论）。 */
+type Outcome = { text: string; detail: string | null }
+
+export function QoderCheckin({ enabled, onToggle, autoClaim, onAutoClaimToggle, t }: Props): React.JSX.Element {
   const [campaigns, setCampaigns] = useState<QoderCheckinCampaignDto[]>([])
-  const [result, setResult] = useState<string | null>(null)
+  const [result, setResult] = useState<Outcome | null>(null)
   const [busy, setBusy] = useState(false)
 
-  const load = useCallback(async (): Promise<void> => {
+  const load = useCallback(async (): Promise<boolean> => {
     setBusy(true)
     setResult(null)
     try {
       const answer = await get<QoderCheckinListDto>('/checkin')
       const list = answer.campaigns ?? []
       setCampaigns(list)
-      setResult(list.length === 0 ? t.campaignsEmpty : null)
-    } catch {
-      setResult(t.checkinFailed)
+      setResult(list.length === 0 ? { text: t.campaignsEmpty, detail: null } : null)
+      return true
+    } catch (cause) {
+      // 结论与原因分开给：只说「失败了」的话，用户分不清是上游没有活动还是端点本身坏了。
+      setResult({ text: t.checkinFailed, detail: messageOf(cause) })
+      return false
     } finally {
       setBusy(false)
     }
@@ -52,10 +64,11 @@ export function QoderCheckin({ enabled, onToggle, t }: Props): React.JSX.Element
     setResult(null)
     try {
       await post('/checkin', { campaignId })
-      setResult(t.claimSucceeded)
-      await load()
-    } catch {
-      setResult(t.checkinFailed)
+      // 领完要重读列表（那一行会变成「已领取」或「不能领取」），而重读会把结果行清掉——
+      // 只有重读也成功时才盖上「已提交领取」，否则用户看不到任何确认。
+      if (await load()) setResult({ text: t.claimSucceeded, detail: null })
+    } catch (cause) {
+      setResult({ text: t.checkinFailed, detail: messageOf(cause) })
     } finally {
       setBusy(false)
     }
@@ -66,37 +79,48 @@ export function QoderCheckin({ enabled, onToggle, t }: Props): React.JSX.Element
       <div className="dsha-grouphead">
         <h3>{t.checkinTitle}</h3>
       </div>
-      <p className="dsha-muted">{t.checkinHint}</p>
-      <div className="dsha-pref-row">
-        <label>
-          <input
-            type="checkbox"
-            checked={enabled}
-            onChange={(event) => { onToggle(event.target.checked) }}
-          />
-          {' '}
-          {t.checkinToggle}
-        </label>
-      </div>
+      <QoderSwitchRow title={t.checkinToggle} hint={t.checkinHint} checked={enabled} onChange={onToggle} />
+      {autoClaimVisible(enabled) && (
+        <QoderSwitchRow
+          title={t.checkinAutoToggle}
+          hint={t.checkinAutoHint}
+          checked={autoClaim}
+          onChange={onAutoClaimToggle}
+        />
+      )}
       {enabled && (
         <div className="dshqo-checkin-list">
           {campaigns.map((campaign) => (
             <div className="dsha-row" key={campaign.id}>
               <span className="dsha-value">{campaign.title}</span>
+              {campaign.rewardCredits !== undefined && (
+                <span className="dsha-muted">
+                  {t.campaignReward.replace('{count}', String(campaign.rewardCredits))}
+                </span>
+              )}
               {campaign.claimed
                 ? <span className="dsha-muted">{t.campaignClaimed}</span>
-                : (
-                  <button
-                    className="dsha-btn"
-                    disabled={busy}
-                    onClick={() => { void claim(campaign.id) }}
-                  >
-                    {busy ? t.claiming : t.claim}
-                  </button>
-                )}
+                : campaign.claimable === false
+                  ? <span className="dsha-muted">{t.campaignNotClaimable}</span>
+                  : (
+                    <button
+                      className="dsha-btn"
+                      disabled={busy}
+                      onClick={() => { void claim(campaign.id) }}
+                    >
+                      {busy ? t.claiming : t.claim}
+                    </button>
+                  )}
             </div>
           ))}
-          {result !== null && <p className="dsha-muted">{result}</p>}
+          {result !== null && (
+            <>
+              <p className="dsha-muted">{result.text}</p>
+              {result.detail !== null && result.detail !== '' && (
+                <p className="dsha-muted">{result.detail}</p>
+              )}
+            </>
+          )}
         </div>
       )}
     </section>
@@ -109,5 +133,10 @@ export function QoderCheckin({ enabled, onToggle, t }: Props): React.JSX.Element
  * 它是默认关闭的可见保证：关闭时列表、空态文案、领取按钮一律不出现。
  */
 export function checkinBodyVisible(enabled: boolean): boolean {
+  return enabled
+}
+
+/** 自动领取是签到开启后的二级动作；签到关闭时既不显示也不运行。 */
+export function autoClaimVisible(enabled: boolean): boolean {
   return enabled
 }

@@ -172,7 +172,7 @@ describe('HubOverview', () => {
     await render()
     expect(cards()).toHaveLength(HUB_PROVIDERS.length)
     expect(cards().map((card) => card.querySelector('.dsh-hub-card-name')?.textContent))
-      .toEqual(['ChatGPT', 'Command Code', 'Kimi Code', 'MiniMax Code', 'GLM（ZCode 账号）', 'Claude', 'Claude API', 'Ollama', 'Step Code（Step Plan 订阅）', 'Cline Pass', 'Qoder（订阅）', 'OpenDesign', 'WorkBuddy', 'Qwen Token Plan（千问）', 'RelayOne', 'OpenCode Go（订阅）', 'LongCat', '千帆 Token Plan（百度）', 'Xiaomi MiMo Token Plan（小米）', '腾讯 TokenHub（Token Plan）', '阿里云百炼（Token Plan）', '火山方舟（Ark 套餐）', 'OpenCode Zen', 'GitHub Copilot（订阅）', 'Sub2API', 'ChatGPT API', 'Grok'])
+      .toEqual(['ChatGPT', 'Command Code', 'Kimi Code', 'MiniMax Code', 'GLM（ZCode 账号）', 'Claude', 'Claude API', 'Ollama', 'Step Code（Step Plan 订阅）', 'Cline Pass', 'Qoder（订阅）', 'OpenDesign', 'WorkBuddy', 'Qwen Token Plan（千问）', 'RelayOne', 'OpenCode Go（订阅）', 'LongCat', '千帆 Token Plan（百度）', 'Xiaomi MiMo Token Plan（小米）', '腾讯 TokenHub（Token Plan）', '阿里云百炼（Token Plan）', '火山方舟（Ark 套餐）', 'OpenCode Zen', 'GitHub Copilot（订阅）', 'Sub2API', 'ChatGPT API', 'Grok', '华为云 CodeArts（码道）'])
     expect(cards()[0]!.textContent).toContain('2 个账号')
     expect(cards()[0]!.textContent).toContain('2/11 个模型可用')
     // A disabled line's card is marked and leads with the state.
@@ -278,7 +278,7 @@ describe('HubOverview', () => {
       'command-code', 'kimi-code', 'chatgpt', 'minimax-code', 'glm-coding-plan', 'claude', 'claude-api', 'ollama',
       'step-code', 'cline-pass', 'qoder', 'opendesign', 'workbuddy', 'qianwen-token-plan', 'relayone', 'opencode-go',
       'longcat', 'qianfan-token-plan', 'xiaomi-mimo', 'tencent-tokenhub', 'alibaba-token-plan', 'volcengine-ark',
-      'opencode-zen', 'copilot', 'sub2api', 'chatgpt-api', 'grok',
+      'opencode-zen', 'copilot', 'sub2api', 'chatgpt-api', 'grok', 'codearts',
     ])
     expect(dataTransfer.setData).toHaveBeenCalledWith('text/plain', 'chatgpt')
     expect(onOpen).not.toHaveBeenCalled()

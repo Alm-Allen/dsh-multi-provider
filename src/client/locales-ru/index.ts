@@ -40,6 +40,7 @@ import { NS_COPILOT } from '../copilot/locales.ts'
 import { NS_SUB2API } from '../sub2api/locales.ts'
 import { NS_CHATGPT_API } from '../chatgpt-api/locales.ts'
 import { NS_GROK } from '../grok/locales.ts'
+import { NS_CODEARTS } from '../codearts/locales.ts'
 import { NS } from '../locales.ts'
 import { dictionary as modelChecklist } from './model-checklist.ts'
 import { dictionary as claude } from './claude.ts'
@@ -69,6 +70,7 @@ import { dictionary as copilot } from './copilot.ts'
 import { dictionary as sub2Api } from './sub2api.ts'
 import { dictionary as chatGptApi } from './chatgpt-api.ts'
 import { dictionary as grok } from './grok.ts'
+import { dictionary as codearts } from './codearts.ts'
 
 /** Language id of this pack: the value stored as `locale.preference`. */
 export const RU_LOCALE = 'ru'
@@ -136,6 +138,7 @@ export function installRussianLocale(ctx: ClientContext): void {
     [NS_SUB2API, sub2Api],
     [NS_CHATGPT_API, chatGptApi],
     [NS_GROK, grok],
+    [NS_CODEARTS, codearts],
   ]
 
   for (const [ns, dictionary] of dictionaries) {

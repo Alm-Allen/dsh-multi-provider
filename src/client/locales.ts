@@ -163,6 +163,14 @@ export const zh = {
   // The hub overview: the settings page's opening screen.
   hubBack: '订阅服务',
   hubOverviewHint: '拖动手柄可排序；右侧选择线路代理模式，开关控制该供应商是否出现在模型列表中。',
+  seedTitle: '精简思考示范（实验）',
+  seedHint:
+    '开启后，可承载示范的模型（DeepSeek V4.1 Flash、MiniMax M4、GLM-5.4，以及 WorkBuddy 的多数具体模型）'
+    + '在带工具的对话请求最前面会插入一段固定的笔记式思考示范，让模型沿用这种简短写法。'
+    + '示范只在本次请求里存在，不写入会话记录；正文逐字节恒定，前缀缓存照常命中。'
+    + '它改变的是模型的思考写法，默认关闭；开启后需要新开一轮对话才生效。',
+  seedFailed: '保存未生效，请重试。',
+  seedUnavailable: '这个页面暂时读不到本插件的配置，开关改不了。请确认插件已在当前环境启用，然后重新打开这一页。',
   hubAccountCount: '{count} 个账号',
   hubNoAccounts: '暂无账号，点击进入添加',
   hubStateEnabled: '已启用',
@@ -232,6 +240,7 @@ export const zh = {
   'cardName.tencent-tokenhub': '腾讯 TokenHub（Token Plan）',
   'cardName.alibaba-token-plan': '阿里云百炼（Token Plan）',
   'cardName.volcengine-ark': '火山方舟（Ark 套餐）',
+  'cardName.codearts': '华为云 CodeArts（码道）',
   modelChecklistCount: '已启用 {count}/{total}',
   codeRunTitle: '代码',
   codeRunOutput: '输出',
@@ -403,6 +412,16 @@ export const en: Record<keyof typeof zh, string> = {
   // The hub overview: the settings page's opening screen.
   hubBack: 'Subscriptions',
   hubOverviewHint: 'Drag the handles to reorder lines. Choose a proxy mode on the right; the switch controls whether the provider appears in the model picker.',
+  seedTitle: 'Condensed reasoning seed (experimental)',
+  seedHint:
+    'When on, models that can carry the examples (DeepSeek V4.1 Flash, MiniMax M4, GLM-5.4, and most concrete '
+    + 'WorkBuddy models) get a fixed set of note-style reasoning examples '
+    + 'prepended to tool-carrying requests, so the model continues in that short form. The examples exist only inside '
+    + 'that one request and never enter the session log; the text is byte-identical every step, so the prefix cache '
+    + 'keeps hitting. This '
+    + 'changes how the model reasons, so it is off by default; a turn already under way is unaffected.',
+  seedFailed: 'The change was not saved. Please try again.',
+  seedUnavailable: 'This page cannot read the plugin\'s configuration right now, so the switch is disabled. Confirm the plugin is enabled in this environment, then reopen this page.',
   hubAccountCount: '{count} accounts',
   hubNoAccounts: 'No accounts yet — open to add one',
   hubStateEnabled: 'Enabled',
@@ -470,6 +489,7 @@ export const en: Record<keyof typeof zh, string> = {
   'cardName.tencent-tokenhub': 'Tencent TokenHub (Token Plan)',
   'cardName.alibaba-token-plan': 'Alibaba Cloud Bailian (Token Plan)',
   'cardName.volcengine-ark': 'Volcengine Ark (Ark Plan)',
+  'cardName.codearts': 'Huawei Cloud CodeArts',
   modelChecklistCount: '{count}/{total} enabled',
   codeRunTitle: 'Code',
   codeRunOutput: 'Output',
