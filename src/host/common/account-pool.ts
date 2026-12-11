@@ -830,10 +830,20 @@ export class AccountPoolCore<
     return true
   }
 
+  /**
+   * 可服务计量请求的候选账号。
+   *
+   * 与 isEligible 分开是因为线路会按模型再筛一层（某模型只挂在部分账号上），
+   * 但取工具/额度卡凭据的只读路径不该走这层筛选——那条路径要的是"这个账号能不能读"，
+   * 不是"这个账号能不能跑这个模型"。
+   */
+  protected modelCandidates(accounts: TAccount[], now: number, triedAccountIds?: ReadonlySet<string>): TAccount[] {
+    return accounts.filter((account) => this.isEligible(account, now, triedAccountIds))
+  }
+
   async hasAnotherAvailableAccount(triedAccountIds: ReadonlySet<string>): Promise<boolean> {
     const data = await this.read()
-    const now = Date.now()
-    return data.accounts.some((account) => this.isEligible(account, now, triedAccountIds))
+    return this.modelCandidates(data.accounts, Date.now(), triedAccountIds).length > 0
   }
 
   /**
@@ -1242,14 +1252,17 @@ export class AccountPoolCore<
     forceRefresh = false,
     options?: AccountPoolRefreshOptions,
     selection?: AccountSelectionHint,
+    /** 调用方刚读过号池时可直接传入，省掉一次存储往返。 */
+    preloaded?: PoolData<TAccount>,
   ): Promise<{ account: TAccount; credentials: TCredentials }> {
-    const data = await this.read()
+    const data = preloaded ?? await this.read()
     if (data.accounts.length === 0) {
       throw new Error(this.hooks.emptyMessage ?? t('pool.notSignedIn', { provider: this.hooks.displayName }))
     }
 
     const now = Date.now()
-    const eligible = data.accounts.filter((account) => this.isEligible(account, now, excludeIds))
+    // 走 modelCandidates 而不是直接 isEligible：线路覆盖该方法后会按模型再筛一层。
+    const eligible = this.modelCandidates(data.accounts, now, excludeIds)
     if (eligible.length === 0) throw this.allUnavailableError(data, now)
 
     const selected = this.selectAccount(eligible, data, selection)

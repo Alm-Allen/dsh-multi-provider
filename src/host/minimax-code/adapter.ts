@@ -97,6 +97,8 @@ import { wrapStreamWithWatchdog, type StreamActivity } from '../common/idle-watc
 import { orderReasoningEfforts } from '../common/reasoning-efforts.ts'
 import { requestImageTargetOrOriginal } from '../common/request-images.ts'
 import { retryAfterMs } from '../wire-auth.ts'
+import { asRecord } from '../common/json-utils.ts'
+import { readStreamLines } from '../common/sse-reader.ts'
 
 /**
  * Transient-failure retry policy for the minimax-code route.
@@ -270,12 +272,6 @@ function isUsageLimitStatusCode(code: number | undefined): boolean {
 }
 
 /** A JSON object, or undefined for anything else (including a failed parse). */
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : undefined
-}
-
 /** The whole number one field holds, or undefined when it holds anything else. */
 function integerOrUndefined(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isSafeInteger(value) ? value : undefined
@@ -1399,8 +1395,6 @@ export class MinimaxCodeAdapter extends LlmAdapter {
       throw new LlmError(PROVIDER_NAME + ' returned an empty response body', 'PROVIDER_ERROR')
     }
 
-    const reader = response.body.getReader()
-    const decoder = new TextDecoder()
     const state = createStreamState({
       model: options.model,
       authOwner,
@@ -1410,7 +1404,6 @@ export class MinimaxCodeAdapter extends LlmAdapter {
       // repairing can be repaired against the shape it was promised.
       tools: requestOptions.tools,
     })
-    let buffer = ''
     /**
      * Set the moment ANY chunk reaches the caller, and never cleared.
      *
@@ -1457,110 +1450,81 @@ export class MinimaxCodeAdapter extends LlmAdapter {
     }
 
     try {
-      try {
-        while (true) {
-          const { done, value } = await reader.read()
-          if (done) break
-          // Bytes on the wire are the liveness signal: a heartbeat or status frame
-          // that produces no displayable chunk still proves the connection is alive,
-          // so the timer is reset at the transport layer, not at the parser.
-          if (value !== undefined && value.byteLength > 0) activity?.pulse()
-          buffer += decoder.decode(value, { stream: true })
-          const lines = buffer.split('\n')
-          buffer = lines.pop() ?? ''
-          for (const line of lines) {
-            // One pulse per complete frame; `lines` holds only frames already closed
-            // by a newline, and a pure comment frame (": ping", ": keep-alive") is
-            // exactly the case the display-layer timer used to misread as silence.
-            activity?.pulse()
-            const chunks = processMinimaxStreamLine(line, state)
-            // Checked BEFORE any chunk is yielded, and that ordering is the whole
-            // guarantee: `message_start` is the first event of the stream, so on the
-            // round where it arrives this loop has produced no content chunk yet, and
-            // the throw below therefore lands before the first `block-start` — which
-            // in turn precedes every text, reasoning and tool-call delta. Nothing
-            // reaches the caller, so nothing has to be taken back and no retry can
-            // duplicate output.
-            verifyAnsweredModel()
-            for (const chunk of chunks) {
-              outputStarted = true
-              yield chunk
-            }
-            if (state.finished) return
-          }
-        }
-
-        buffer += decoder.decode()
-        if (buffer.trim() !== '') {
-          for (const line of buffer.split('\n')) {
-            const tailChunks = processMinimaxStreamLine(line, state)
-            // The same check as the loop above, for the same reason: the tail holds a
-            // frame the connection closed without a trailing newline, and that frame
-            // is not assumed to be harmless just because it arrived last.
-            verifyAnsweredModel()
-            for (const chunk of tailChunks) {
-              outputStarted = true
-              yield chunk
-            }
-          }
-        }
-        if (state.finished) return
-
-        // A connection that ends without a terminal event is a truncated stream, not
-        // a completed answer.
-        assertStreamComplete(state)
-        for (const chunk of closeMinimaxStream(state)) {
+      // The reader paces itself: it pulses on every byte and on every closed
+      // frame (a pure comment frame is exactly what the display-layer timer used
+      // to misread as silence), decodes UTF-8 incrementally so a multi-byte
+      // character split across two chunks does not become a replacement
+      // character, and releases the body when the caller returns early.
+      for await (const line of readStreamLines(response.body, { activity, cancelOnEarlyReturn: true })) {
+        const chunks = processMinimaxStreamLine(line, state)
+        // Checked BEFORE any chunk is yielded, and that ordering is the whole
+        // guarantee: `message_start` is the first event of the stream, so on the
+        // round where it arrives this loop has produced no content chunk yet, and
+        // the throw below therefore lands before the first `block-start` — which
+        // in turn precedes every text, reasoning and tool-call delta. Nothing
+        // reaches the caller, so nothing has to be taken back and no retry can
+        // duplicate output.
+        verifyAnsweredModel()
+        for (const chunk of chunks) {
           outputStarted = true
           yield chunk
         }
-      } catch (error) {
-        // A verdict the mapper already typed (a truncated stream, an in-band error
-        // event) is passed through - except an in-band error event that arrived
-        // before anything reached the caller, which is classified through this
-        // line's OWN failure classifier so every rule the HTTP path owns still
-        // owns it. After the first chunk the mapper's verdict stands: a retry
-        // would repeat output the user has already seen.
-        // PROVIDER_ERROR alone is eligible: a CONTEXT OVERFLOW the mapper typed
-        // here is the harness's compaction signal, and rewriting it into a
-        // retryable SERVER would discard that recovery while the request keeps
-        // failing identically. The code the mapper chose decides this, not the
-        // type the wire happened to carry.
-        if (error instanceof LlmError && !outputStarted && error.code === 'PROVIDER_ERROR' && state.streamError !== undefined) {
-          const reclassified = reclassifyInBandError(error, state.streamError, classifyMinimaxFailure)
-          // Reclassification and the pool reaction are separate because they answer
-          // different questions about the same classification: the code decides
-          // whether the harness retries, accountScoped decides whether a retry is
-          // worth taking anywhere else. The mapper can supply only the first, which
-          // is why the wire object is recorded there and read here.
-          //
-          // The body is the one a non-2xx response would have carried, so a limit
-          // cannot mean one thing as a status and another as an event. The request
-          // itself is NOT re-issued — its body is open and part-read — so cooling
-          // the account is the whole of what can be done here, and it is what makes
-          // the harness retry land on an account that can answer.
-          if (pool !== undefined && accountId !== undefined) {
-            const inBandBody = JSON.stringify({ error: state.streamError })
-            const status = inBandAnthropicStatus(state.streamError)
-            // A type this vocabulary does not name classifies to nothing, so there
-            // is no verdict to weigh against the pool and nothing is cooled.
-            if (status === 429) {
-              const failure = classifyMinimaxFailure(status, inBandBody)
-              await pool.markCooldown(
-                accountId,
-                // No Retry-After exists here: there is no 429 response left to read
-                // one from, and a delay stated on the 200 belongs to a different
-                // message. Same rule the HTTP branch reads, same fields.
-                failure.accountScoped ? quotaCooldownMs(inBandBody) : POOL_COOLDOWN_MS,
-                PROVIDER_NAME + ' in-stream 429',
-              ).catch(() => undefined)
-            }
-          }
-          throw reclassified
-        }
-        throw error
+        if (state.finished) return
       }
-    } finally {
-      void reader.cancel().catch(() => undefined)
+      if (state.finished) return
+
+      // A connection that ends without a terminal event is a truncated stream, not
+      // a completed answer.
+      assertStreamComplete(state)
+      for (const chunk of closeMinimaxStream(state)) {
+        outputStarted = true
+        yield chunk
+      }
+    } catch (error) {
+      // A verdict the mapper already typed (a truncated stream, an in-band error
+      // event) is passed through - except an in-band error event that arrived
+      // before anything reached the caller, which is classified through this
+      // line's OWN failure classifier so every rule the HTTP path owns still
+      // owns it. After the first chunk the mapper's verdict stands: a retry
+      // would repeat output the user has already seen.
+      // PROVIDER_ERROR alone is eligible: a CONTEXT OVERFLOW the mapper typed
+      // here is the harness's compaction signal, and rewriting it into a
+      // retryable SERVER would discard that recovery while the request keeps
+      // failing identically. The code the mapper chose decides this, not the
+      // type the wire happened to carry.
+      if (error instanceof LlmError && !outputStarted && error.code === 'PROVIDER_ERROR' && state.streamError !== undefined) {
+        const reclassified = reclassifyInBandError(error, state.streamError, classifyMinimaxFailure)
+        // Reclassification and the pool reaction are separate because they answer
+        // different questions about the same classification: the code decides
+        // whether the harness retries, accountScoped decides whether a retry is
+        // worth taking anywhere else. The mapper can supply only the first, which
+        // is why the wire object is recorded there and read here.
+        //
+        // The body is the one a non-2xx response would have carried, so a limit
+        // cannot mean one thing as a status and another as an event. The request
+        // itself is NOT re-issued — its body is open and part-read — so cooling
+        // the account is the whole of what can be done here, and it is what makes
+        // the harness retry land on an account that can answer.
+        if (pool !== undefined && accountId !== undefined) {
+          const inBandBody = JSON.stringify({ error: state.streamError })
+          const status = inBandAnthropicStatus(state.streamError)
+          // A type this vocabulary does not name classifies to nothing, so there
+          // is no verdict to weigh against the pool and nothing is cooled.
+          if (status === 429) {
+            const failure = classifyMinimaxFailure(status, inBandBody)
+            await pool.markCooldown(
+              accountId,
+              // No Retry-After exists here: there is no 429 response left to read
+              // one from, and a delay stated on the 200 belongs to a different
+              // message. Same rule the HTTP branch reads, same fields.
+              failure.accountScoped ? quotaCooldownMs(inBandBody) : POOL_COOLDOWN_MS,
+              PROVIDER_NAME + ' in-stream 429',
+            ).catch(() => undefined)
+          }
+        }
+        throw reclassified
+      }
+      throw error
     }
   }
 }

@@ -1,7 +1,6 @@
 /**
- * Helpers shared by the three wire shapes this line carries. The chat shape keeps its own
- * mapper; this module only holds what Responses and Messages need from it, so the two new
- * mappers never restate a fact the chat mapper already owns.
+ * 本线路三种线形状共用的助手。chat 形状有自己的 mapper；这里只放 Responses 与 Messages 需要、
+ * 而 chat mapper 已经拥有的那点事实，避免两个新 mapper 重复声明同一件事。
  */
 import type { ContentBlock, Message, StreamChunk } from '../common/llm-compat.ts'
 import { LlmError } from '../common/llm-compat.ts'
@@ -19,7 +18,7 @@ import {
 
 export { isRecord, numberValue, stringValue }
 
-/** A measured usage envelope, in the vocabulary the cache counters already take. */
+/** 一份实测用量信封，用的是缓存计数器已经在用的词汇。 */
 export interface OpenCodeZenUsageMetadata {
   inputTokens: number
   outputTokens: number
@@ -39,9 +38,8 @@ function nestedReasoning(usage: Record<string, unknown>): number | undefined {
 }
 
 /**
- * Reads one usage envelope of any of the three shapes. `inputTokens` is the *missed* input,
- * subtracting the cached share, exactly as the chat mapper counts it, so a hit rate built
- * from these numbers cannot double count.
+ * 读三种形状中的任意一份用量信封。`inputTokens` 是**未命中**的输入（已扣除命中份额），
+ * 与 chat mapper 的口径一致，否则由这些数字算出的命中率会重复计数。
  */
 export function readOpenCodeZenUsageMetadata(raw: unknown): OpenCodeZenUsageMetadata | null {
   if (!isRecord(raw)) return null
@@ -68,14 +66,29 @@ export function openCodeZenImageParts(content: readonly ContentBlock[], images: 
 }
 
 /**
- * Only blocks this line wrote may be replayed: the provider tag is what makes a replay
- * state ours rather than another line's, and a foreign one is rebuilt from the transcript.
+ * 只有本线路自己写下的块才允许回放：provider 标记才让一份 replay state 属于我们而不是别的线路，
+ * 别人的一律从对话记录重建。
  */
-export function openCodeZenReplayBlocks(message: Message): (Record<string, unknown> | null)[] | null {
+export function openCodeZenReplayBlocks(
+  message: Message,
+  expectedProtocol?: string,
+  expectedModel?: string,
+): (Record<string, unknown> | null)[] | null {
   if (message.source?.kind !== 'model' || !isRecord(message.source.replayState)) return null
+  const sourceProvider = stringValue((message.source as { provider?: unknown }).provider)
+  if (sourceProvider !== undefined && sourceProvider !== 'opencode-zen') return null
   const replay = message.source.replayState as Record<string, unknown>
   const response = isRecord(replay.response) ? replay.response : undefined
   if (response?.provider !== 'opencode-zen' || !Array.isArray(replay.blocks)) return null
+  if (expectedProtocol !== undefined) {
+    const originProtocol = stringValue(response.protocol)
+    if (originProtocol !== undefined && originProtocol !== expectedProtocol) return null
+  }
+  if (expectedModel !== undefined && expectedModel.trim() !== '') {
+    const originModel = stringValue(response.model)
+      ?? stringValue((message.source as { model?: unknown }).model)
+    if (originModel !== undefined && originModel.trim().toLowerCase() !== expectedModel.trim().toLowerCase()) return null
+  }
   return replay.blocks.map(block => isRecord(block) ? structuredClone(block) : null)
 }
 
@@ -88,10 +101,10 @@ export function openCodeZenFinishMetadata(chunks: StreamChunk[], protocol: strin
   })
 }
 
-/** Reused helpers name their own line in their errors; this renames them to this one. */
+/** 复用的助手用自己的线路名报错；这里统一改回本线路。 */
 export function openCodeZenProtocolError(error: unknown): unknown {
   if (!(error instanceof Error)) return error
-  const message = error.message.replace(/RelayOne|Codex|ChatGPT/g, 'OpenCode Zen')
+  const message = error.message.replace(/RelayOne|MOSBRIDGE|Codex|ChatGPT/g, 'OpenCode Zen')
   if (error instanceof LlmError) return new LlmError(message, error.code, { cause: error })
   return new Error(message)
 }

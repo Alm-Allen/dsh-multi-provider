@@ -29,7 +29,7 @@ import {
   toQoderModelId,
   undeclaredQoderModelEntry,
 } from '../src/host/qoder/model-catalog.ts'
-import { convergeQoderEffort, QODER_MAX_OUTPUT_TOKENS } from '../src/host/qoder/types.ts'
+import { convergeQoderEffort, QODER_DEFAULT_MAX_OUTPUT_TOKENS } from '../src/host/qoder/types.ts'
 
 /**
  * 一份只答「模型目录」的假 fetch。
@@ -74,7 +74,7 @@ describe('parseQoderModelListing', () => {
       reasoning: false,
       // 目录里的 1M 被收紧到可用的工作预算（见 model-catalog 的 capQoderContextWindow）。
       defaultContextWindow: 500_000,
-      defaultMaxTokens: QODER_MAX_OUTPUT_TOKENS,
+      defaultMaxTokens: QODER_DEFAULT_MAX_OUTPUT_TOKENS,
     })
   })
 

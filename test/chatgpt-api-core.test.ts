@@ -173,4 +173,49 @@ describe('ChatGPT API request mapper', () => {
     expect(JSON.stringify(input)).not.toContain('old question')
     expect(JSON.stringify(input)).toContain('new question')
   })
+
+  it('drops a replay minted by another line or another model', () => {
+    // 回放项里放一个只有回放才会出现在 wire 上的标记：命中回放时上游收到它，
+    // 未命中而退回普通投影时不会。
+    const replaySource = (provider: string, model?: string): Message => ({
+      role: 'assistant',
+      content: [{ type: 'text', text: 'earlier answer' }],
+      source: {
+        kind: 'model',
+        replayState: {
+          response: {
+            provider,
+            ...(model === undefined ? {} : { model }),
+            outputItems: [
+              { type: 'reasoning', id: 'rs_1', encrypted_content: 'OPAQUE-CIPHER' },
+              { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'earlier answer' }] },
+            ],
+          },
+        },
+      },
+    })
+    const build = (assistant: Message): string => JSON.stringify(
+      buildChatGptApiRequest(options({ messages: [assistant] }), NO_RESOLVED_IMAGES, { entry, settings }).input,
+    )
+    // 同一段对话换线路继续时，别的线路留下的响应项不能原样发出去。
+    expect(build(replaySource('codex-chatgpt'))).not.toContain('OPAQUE-CIPHER')
+    // 同一条线路，但模型变了：服务端的加密推理绑在铸造它的模型上。
+    expect(build(replaySource('chatgpt-api', 'gpt-5.4'))).not.toContain('OPAQUE-CIPHER')
+    // 线路与模型都对上才回放；文本本身仍然送达，只是换成了普通投影。
+    expect(build(replaySource('chatgpt-api', 'gpt-6.2-sol'))).toContain('OPAQUE-CIPHER')
+  })
+
+  it('does not put hidden assistant reasoning into visible output_text', () => {
+    const assistant: Message = {
+      role: 'assistant',
+      content: [
+        { type: 'reasoning', text: 'hidden chain of thought' },
+        { type: 'text', text: 'the answer' },
+      ],
+    }
+    const body = buildChatGptApiRequest(options({ messages: [assistant] }), NO_RESOLVED_IMAGES, { entry, settings })
+    const wire = JSON.stringify(body.input)
+    expect(wire).toContain('the answer')
+    expect(wire).not.toContain('hidden chain of thought')
+  })
 })

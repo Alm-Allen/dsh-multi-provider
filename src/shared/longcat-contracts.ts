@@ -1,113 +1,75 @@
 /**
- * Public host/client contract for the LongCat line (美团 LongCat 开放平台).
+ * LongCat（美团开放平台）线路的宿主与客户端公共契约。
  *
- * Nothing secret crosses this boundary: the API key never leaves the host, and every
- * upstream constant used here is sourced in docs/longcat-line-plan.md.
+ * 穿过这条边界的只有非机密事实：API key 永远留在宿主。单 Key 线路共用的 DTO 与
+ * 值守卫在 ./single-key-contracts.ts，这里只补 LongCat 自己的两个模型事实。
  */
+import {
+  isSingleKeyImageDetail,
+  isSwitchReasoningEffort,
+  SINGLE_KEY_IMAGE_DETAILS,
+  SWITCH_REASONING_EFFORTS,
+  type SingleKeyCacheStatsDto,
+  type SingleKeyConnectionDto,
+  type SingleKeyImageDetail,
+  type SingleKeyModelOptionBase,
+  type SingleKeySettingsUpdateBase,
+  type SingleKeyStatusBase,
+  type SwitchReasoningEffort,
+} from './single-key-contracts.ts'
 
 export const LONGCAT_PROVIDER_ID = 'longcat'
 export const LONGCAT_PROVIDER_NAME = 'LongCat'
 export const LONGCAT_ROUTE_PREFIX = '/longcat/api'
 
 /**
- * LongCat's OpenAI-compatible endpoint takes a thinking *switch* (`thinking.type`).
- * The field name is not documented for this vendor (see the plan doc's
- * left-unverified list), so it is only sent when the user picks a state explicitly;
- * the default sends nothing and lets the upstream decide.
+ * LongCat 的 OpenAI 兼容端点收的是思考「开关」（thinking.type），不是分档梯子。
+ *
+ * 该字段名没有对这个厂商公开过（见线路计划文档里未核实的清单），所以只在用户显式
+ * 选定状态时才发；默认一个字段都不发，交给上游默认值。
  */
-export type LongcatReasoningEffort = 'none' | 'high'
-export const LONGCAT_REASONING_EFFORTS: readonly LongcatReasoningEffort[] = ['none', 'high']
-export function isLongcatReasoningEffort(value: unknown): value is LongcatReasoningEffort {
-  return value === 'none' || value === 'high'
-}
+export type LongcatReasoningEffort = SwitchReasoningEffort
+export const LONGCAT_REASONING_EFFORTS: readonly LongcatReasoningEffort[] = SWITCH_REASONING_EFFORTS
+export const isLongcatReasoningEffort = isSwitchReasoningEffort
 
-export type LongcatImageDetail = 'low' | 'auto' | 'high'
-export const LONGCAT_IMAGE_DETAILS: readonly LongcatImageDetail[] = ['low', 'auto', 'high']
-export function isLongcatImageDetail(value: unknown): value is LongcatImageDetail {
-  return value === 'low' || value === 'auto' || value === 'high'
-}
+export type LongcatImageDetail = SingleKeyImageDetail
+export const LONGCAT_IMAGE_DETAILS: readonly LongcatImageDetail[] = SINGLE_KEY_IMAGE_DETAILS
+export const isLongcatImageDetail = isSingleKeyImageDetail
 
-/** Where a model row's capabilities came from: the live listing or the bundled table. */
+/** 一个模型行的能力是从哪来的：实时清单，还是随包兜底表。 */
 export type LongcatCatalogSource = 'live' | 'bundled'
 
-export interface LongcatModelOption {
-  id: string
-  name: string
-  hint: string
-  enabled: boolean
-  defaultContextWindow: number
-  contextWindow: number
-  defaultMaxTokens: number
-  maxOutputTokens: number
-  reasoningEfforts: readonly LongcatReasoningEffort[]
-  supportsImages: boolean
+export interface LongcatModelOption extends SingleKeyModelOptionBase<LongcatReasoningEffort> {
   supportsTools: boolean
-  /** False for a model the bundled table does not describe. */
+  /** 随包表没有描述这个模型时为 false。 */
   described: boolean
-  description: string | null
 }
 
-export interface LongcatSettingsUpdateDto {
-  enabled?: boolean
-  /** A stored empty array is an explicit all-off selection. */
-  enabledModelIds?: string[]
-  /** Null removes one override and restores the catalog default. */
-  contextWindowOverrides?: Record<string, number | null>
-  /** Null sends no thinking field and leaves the choice to the upstream default. */
-  defaultReasoningEffort?: LongcatReasoningEffort | null
-  imageDetail?: LongcatImageDetail
-}
-
-export interface LongcatCacheStatsDto {
-  requests: number
-  missedInputTokens: number
-  cacheReadTokens: number
-  cacheWriteTokens: number
-  outputTokens: number
-  reasoningTokens: number
-}
+export interface LongcatSettingsUpdateDto extends SingleKeySettingsUpdateBase<LongcatReasoningEffort> {}
+export interface LongcatCacheStatsDto extends SingleKeyCacheStatsDto {}
 
 export interface LongcatCatalogDto {
   source: LongcatCatalogSource
-  /** Epoch milliseconds of the last live listing; null before the first one. */
+  /** 最近一次实时清单的毫秒时间戳；第一次之前是 null。 */
   fetchedAt: number | null
   count: number
 }
 
-export interface LongcatStatusDto {
-  providerId: typeof LONGCAT_PROVIDER_ID
-  enabled: boolean
-  /** An API key is stored. */
-  authenticated: boolean
-  hasCredentials: boolean
-  storagePath: string
-  models: LongcatModelOption[]
-  contextWindowOverrides: Record<string, number>
-  defaultReasoningEffort: LongcatReasoningEffort | null
-  imageDetail: LongcatImageDetail
+export interface LongcatStatusDto extends SingleKeyStatusBase<
+  typeof LONGCAT_PROVIDER_ID,
+  LongcatModelOption,
+  LongcatReasoningEffort,
+  LongcatCacheStatsDto
+> {
   catalog: LongcatCatalogDto
-  /**
-   * LongCat publishes no usage endpoint for its plan; the card says so instead of
-   * drawing a bar it cannot fill (a fabricated zero is worse than an empty cell).
-   */
+  /** LongCat 的套餐没有可读的用量接口：照实说「不支持」，不画一根编出来的 0%。 */
   quotaSupported: false
-  cacheStats?: LongcatCacheStatsDto
-  cacheHint?: { idleMs: number; totalTokens: number }
-  serving: boolean
-  conflict: string | null
 }
 
-export interface LongcatConnectionDto {
-  connected: boolean
-  latencyMs: number
-  model: string | null
-  checkedAt: number
-  error?: string
-}
+export interface LongcatConnectionDto extends SingleKeyConnectionDto {}
 
 export interface LongcatCatalogRefreshDto {
   catalog: LongcatCatalogDto
-  /** True when the live listing changed the model ids the picker sees. */
+  /** 实时清单是否改变了选择器看到的模型 id。 */
   changed: boolean
 }
-

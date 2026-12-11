@@ -1,5 +1,6 @@
 import type { StreamChunk, TokenUsage, ToolCallId } from '@deepseek-ai/dsh-llm'
 import { LlmError } from '../common/llm-compat.ts'
+import { CONTEXT_OVERFLOW_CODE, isHttpContextOverflow } from '../common/context-overflow.ts'
 import type { CopilotReasoningEffort } from '../../shared/copilot-contracts.ts'
 import { PROVIDER_NAME, type CopilotQuotaSnapshotWire } from './types.ts'
 import { t } from '../common/i18n/index.ts'
@@ -43,6 +44,8 @@ export interface CopilotRequestInput {
   supportedEfforts?: readonly CopilotReasoningEffort[]
   reasoningEffort?: CopilotReasoningEffort | null
   maxOutputTokens?: number
+  temperature?: number
+  stop?: readonly string[]
   stream?: boolean
 }
 
@@ -105,6 +108,9 @@ export function buildCopilotChatRequest(input: CopilotRequestInput): CopilotBuil
     body.tool_choice = 'auto'
   }
   if (input.maxOutputTokens !== undefined && input.maxOutputTokens > 0) body.max_tokens = input.maxOutputTokens
+  // 采样温度与停止串只在调用方明确给出时透传：模型目录不保证每个模型都接受它们。
+  if (input.temperature !== undefined && Number.isFinite(input.temperature)) body.temperature = input.temperature
+  if (input.stop !== undefined && input.stop.length > 0) body.stop = [...input.stop]
   return { body, sentReasoningEffort: sent }
 }
 
@@ -145,10 +151,13 @@ export function projectDshMessages(messages: readonly unknown[]): CopilotChatMes
     if (role !== 'system' && role !== 'user' && role !== 'assistant' && role !== 'tool') continue
     const content = record.content
     let projected: CopilotChatMessage['content'] = ''
+    const blockToolCalls: CopilotToolCall[] = []
+    let handledToolResults = false
     if (typeof content === 'string') {
       projected = content
     } else if (Array.isArray(content)) {
       const parts: CopilotContentPart[] = []
+      const toolResults: Array<{ toolCallId: string; text: string }> = []
       for (const part of content) {
         if (typeof part === 'string') { parts.push({ type: 'text', text: part }); continue }
         if (typeof part !== 'object' || part === null) continue
@@ -156,6 +165,31 @@ export function projectDshMessages(messages: readonly unknown[]): CopilotChatMes
         const text = typeof partRecord.text === 'string' ? partRecord.text : ''
         const type = typeof partRecord.type === 'string' ? partRecord.type : ''
         if (type === 'text' && text !== '') parts.push({ type: 'text', text })
+        // 块形状的 tool-call 与独立的 toolCalls 字段说的是同一件事，这里先收着，
+        // 下面按"显式字段优先"决定用哪一个。
+        if (type === 'tool-call') {
+          const id = typeof partRecord.id === 'string' ? partRecord.id : ''
+          const name = typeof partRecord.name === 'string' ? partRecord.name : ''
+          if (id !== '' && name !== '') {
+            const args = typeof partRecord.arguments === 'string' ? partRecord.arguments : JSON.stringify(partRecord.arguments ?? {})
+            blockToolCalls.push({ id, name, arguments: args })
+          }
+          continue
+        }
+        // 工具结果是独立的一行 role:'tool'，不是助手消息正文的一部分。旧写法把
+        // 它折进正文，等于让模型以为自己说过那句工具输出。
+        if (type === 'tool-result') {
+          const callId = typeof partRecord.toolCallId === 'string' ? partRecord.toolCallId : ''
+          const inner = Array.isArray(partRecord.content)
+            ? partRecord.content.map(item => (
+              typeof item === 'object' && item !== null && typeof (item as { text?: unknown }).text === 'string'
+                ? (item as { text: string }).text
+                : ''
+            )).filter(Boolean).join('\n')
+            : typeof partRecord.content === 'string' ? partRecord.content : text
+          if (callId !== '') toolResults.push({ toolCallId: callId, text: inner })
+          continue
+        }
         if (type === 'image' || type === 'image_url') {
           const url = typeof partRecord.url === 'string' ? partRecord.url
             : typeof partRecord.dataUrl === 'string' ? partRecord.dataUrl
@@ -164,9 +198,16 @@ export function projectDshMessages(messages: readonly unknown[]): CopilotChatMes
           if (url !== '') parts.push({ type: 'image_url', image_url: { url } })
         }
       }
+      if (toolResults.length > 0 && parts.length === 0) {
+        handledToolResults = true
+        for (const result of toolResults) {
+          out.push({ role: 'tool', toolCallId: result.toolCallId, content: result.text || '(empty tool result)' })
+        }
+      }
       projected = parts
     }
-    const toolCalls = Array.isArray(record.toolCalls)
+    if (handledToolResults) continue
+    const explicitToolCalls = Array.isArray(record.toolCalls)
       ? record.toolCalls.flatMap((call): CopilotToolCall[] => {
         if (typeof call !== 'object' || call === null) return []
         const callRecord = call as Record<string, unknown>
@@ -177,6 +218,7 @@ export function projectDshMessages(messages: readonly unknown[]): CopilotChatMes
         return [{ id, name, arguments: args }]
       })
       : []
+    const toolCalls = explicitToolCalls.length > 0 ? explicitToolCalls : blockToolCalls
     out.push({
       role,
       content: projected,
@@ -339,6 +381,8 @@ export function assertCopilotStreamComplete(state: CopilotStreamState): void {
  */
 export function classifyCopilotFailure(status: number, body: string): LlmError {
   const detail = body.trim() === '' ? 'HTTP ' + status : 'HTTP ' + status + ': ' + body.trim().slice(0, 300)
+  // 上下文溢出要单独成码：宿主对它是压缩重试，对 400 是放弃。
+  if (isHttpContextOverflow(status, body)) return new LlmError(PROVIDER_NAME + ' context limit exceeded (' + detail + ').', CONTEXT_OVERFLOW_CODE)
   if (status === 401 || status === 403) return new LlmError(PROVIDER_NAME + ' rejected the credential (' + detail + ').', 'AUTH')
   if (status === 429) return new LlmError(PROVIDER_NAME + ' is rate limiting this account (' + detail + ').', 'RATE_LIMIT')
   if (status === 400) return new LlmError(PROVIDER_NAME + ' rejected the request (' + detail + ').', 'PROVIDER_ERROR')

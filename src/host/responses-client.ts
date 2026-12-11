@@ -271,7 +271,14 @@ export class ResponsesClient {
         // The parser sees transport activity the watchdog cannot see on its own:
         // status frames and truncated reasoning deltas keep the connection alive
         // without producing a visible chunk, and used to look like a silent one.
-        (watchdogSignal, activity) => parseResponsesStream(response!, watchdogSignal, undefined, activity, nativeCompaction),
+        (watchdogSignal, activity) => parseResponsesStream(
+          response!,
+          watchdogSignal,
+          undefined,
+          activity,
+          nativeCompaction,
+          { provider: 'codex-chatgpt', model: options.model },
+        ),
         options.signal,
         this.codexStreamIdleTimeoutMs,
         'LLM_STREAM_IDLE_TIMEOUT',
@@ -673,6 +680,13 @@ export async function* parseResponsesStream(
   activity?: StreamActivity,
   /** A remote-v2 checkpoint minted immediately before this ordinary answer. */
   nativeCompaction?: CodexRemoteCompactionCheckpoint,
+  /**
+   * 这条流属于哪条线路、哪个模型，写在 replayState.response 上。
+   *
+   * 回放是按线路与模型隔离的：同一段对话换线路或换模型继续时，旧响应留下的
+   * output 项不能原样再发出去，否则就是把一个模型的服务端形状喂给另一个。
+   */
+  replayIdentity?: { readonly provider?: string; readonly model?: string },
 ): AsyncIterable<StreamChunk> {
   if (response.body === null) throw new LlmError('Codex returned no response stream.', 'PROVIDER_ERROR')
   const reader = response.body.getReader()
@@ -964,6 +978,8 @@ export async function* parseResponsesStream(
     reason: validToolCount > 0 ? { kind: 'tool-calls' } : finalReason,
     replayState: {
       response: {
+        ...(replayIdentity?.provider === undefined ? {} : { provider: replayIdentity.provider }),
+        ...(replayIdentity?.model === undefined ? {} : { model: replayIdentity.model }),
         outputItems: replayOutput,
         ...(nativeCompaction === undefined
           ? {}

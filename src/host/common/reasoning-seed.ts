@@ -1,17 +1,21 @@
 /**
  * 实验性推理风格示范（默认关闭）。
  *
- * DeepSeek V4.1 Flash 在带工具的请求里保留全部历史思考，并会延续历史思考的写法。
- * 本模块在对话请求的最前面插入固定的示范对话，让模型把精简的笔记式思考当作自己的
- * 先例。示范只改本次请求、不写入会话；正文逐字节恒定，前缀缓存每步都能命中。
+ * 带工具的请求会保留历史思考，模型也会延续历史思考的写法。本模块在对话请求的最前面
+ * 插入固定的示范对话，让模型把精简的笔记式思考当作自己的先例。示范只改本次请求、
+ * 不写入会话；正文逐字节恒定，前缀缓存每步都能命中。
+ *
+ * **对所有模型与所有线路生效**：插入不按线路或模型筛选，唯一还要问的是"这条线路的
+ * 适配器会不会把示范的思考块发出去"。示范的思考装在一个 `reasoning` 块里，各线路的
+ * mapper 各自决定回放不回放它：能回放的线路把示范送达模型；不能回放的线路会静默丢掉
+ * 这个块，示范在那里等于不生效——这是承载能力的事实，不是本模块的开关。
  *
  * 从上游 `host/deepseek-v41-flash/reasoning-seed.ts` 取来。上游挂在运行时干预层，
- * 本包只保留这一个模块本身：它改的是"发出去的数据形状"，而示范正文、插入位置与承载
- * 方式的判据都属于协议侧。
+ * 本包只保留这一个模块本身：它改的是"发出去的数据形状"，而示范正文、插入位置与
+ * 承载方式的判据都属于协议侧。
  *
  * @module dsh-multi-provider/common/reasoning-seed
  */
-import { bareModelId, isDeepSeekV41Flash } from './deepseek-v41-flash.ts'
 import { REASONING_SEED_SOURCE_KIND } from './reasoning-seed-replay.ts'
 
 export { REASONING_SEED_SOURCE_KIND }
@@ -114,96 +118,43 @@ export const REASONING_SEED_EXCHANGES: readonly ReasoningSeedExchange[] = Object
 ])
 
 /**
- * 线路如何把示范思考带给模型：
- * - `native`：适配器把任何历史 reasoning 原样作为思考发送；
+ * 示范的 assistant 回合要不要带"回放信封"——这是承载方式**唯一**的职责。
+ *
+ * 示范本身对所有线路、所有模型都插入，这里不再回答"这条线路收不收示范"。
+ * 差别只在这一小块元数据的形状上：
+ * - `native`：适配器把任何历史 reasoning 原样作为思考发送，不需要信封；
  * - `envelope`：适配器只回放本线路本模型的思考，需附上同线路同模型的回放信封；
  * - `marker`：Chat 映射器只认示范标记并补发 `reasoning_content`；标记不带线路与
- *   blocks，避免被这些线路的签名回放读取器当成原生回放；
- * - `chat-reasoning`：Chat 面把示范作为 assistant 的思考字段发送（WorkBuddy 的大多数
- *   具体模型）；
- * - `visible`：把示范放进可见历史内容（WorkBuddy 的 DeepSeek 行——它两个思考字段都
- *   不认，只有正文真的进上下文）。
+ *   blocks，避免被这些线路的签名回放读取器当成原生回放。
  *
- * 其余线路不插入：需要上游签名或密文思考的模型无法由本地示范伪造，非插件线路也可能
- * 把无签名思考改写成正文。
+ * 不在三张集合里的线路一律按 `native` 处理：它们的 mapper 要么原样回放，要么自己
+ * 静默丢弃这个块，两种结果都不需要额外元数据。
  */
-export type ReasoningSeedCarriage = 'native' | 'envelope' | 'marker' | 'chat-reasoning' | 'visible'
+export type ReasoningSeedCarriage = 'native' | 'envelope' | 'marker'
 
-const NATIVE_PROVIDERS: ReadonlySet<string> = new Set(['cline-pass', 'opendesign'])
 const ENVELOPE_PROVIDERS: ReadonlySet<string> = new Set([
   'volcengine-ark', 'tencent-tokenhub', 'qianfan-token-plan', 'alibaba-token-plan', 'qianwen-token-plan',
   'qoder',
 ])
 const MARKER_PROVIDERS: ReadonlySet<string> = new Set(['opencode-zen', 'opencode-go', 'relayone', 'command-code', 'codearts'])
-const WORKBUDDY_PROVIDER = 'workbuddy-subscription'
-
-/** WorkBuddy 的动态路由档背后是谁不确定，承载方式也就无从判断。 */
-const WORKBUDDY_DYNAMIC_ROUTES: ReadonlySet<string> = new Set([
-  'auto', 'default', 'default-model', 'fast-model', 'balanced-model', 'primary-model',
+/** 已知会原样回放历史思考的线路；只是查表的可读性分组，行为与兜底一致。 */
+const NATIVE_PROVIDERS: ReadonlySet<string> = new Set([
+  'cline-pass', 'opendesign', 'deepseek-official', 'deepseek-account',
 ])
 
 /**
- * WorkBuddy 上关掉示范的两条 DeepSeek V4.1 Flash：可见内容承载用过，实测没有改善；
- * 别的 DeepSeek 行仍走可见承载。
- */
-const WORKBUDDY_SEED_DISABLED_MODELS: ReadonlySet<string> = new Set([
-  'deepseek-v4.1-flash',
-  'deepseek-v4.1-flash-sg',
-])
-
-/**
- * WorkBuddy 一条具体模型怎么承载示范。
- *
- * 排除顺序有讲究：动态路由、图像/视频模型、签名族（Kimi / GPT / Claude / Gemini 等）、
- * 以及已实测无效的两条 DeepSeek V4.1 Flash 都不承载；其余 DeepSeek 走可见内容，
- * 剩下的具体 Chat 模型走思考字段。
- * @param model - 模型 id。
- * @returns 承载方式；该模型不承载时返回 undefined。
- */
-function workBuddyReasoningSeedMode(model: unknown): 'reasoning' | 'visible' | undefined {
-  if (typeof model !== 'string') return undefined
-  const id = model.trim().toLowerCase()
-  if (id === '' || WORKBUDDY_DYNAMIC_ROUTES.has(id)) return undefined
-  const leaf = id.includes('/') ? id.slice(id.lastIndexOf('/') + 1) : id
-  if (leaf.includes('image') || leaf.includes('video')) return undefined
-  if (/^(?:kimi|k[23](?:$|[-.])|step|qwen|qwq)/.test(leaf)) return undefined
-  if (/^(?:openai|gpt|claude|anthropic|gemini|google|codex|grok|xai)/.test(leaf) || /^o[134](?:$|[-.])/.test(leaf)) return undefined
-  if (WORKBUDDY_SEED_DISABLED_MODELS.has(leaf)) return undefined
-  if (leaf.startsWith('deepseek')) return 'visible'
-  return 'reasoning'
-}
-
-/**
- * 读取一条线路（以及具体模型）的示范承载方式。
+ * 读取一条线路的示范承载方式。只是信封形状的查表，与"这条线路收不收示范"无关。
  * @param provider - 线路 id。
- * @param model - 模型 id；只有 WorkBuddy 需要它来分流。
- * @returns 承载方式；线路或模型无法承载时返回 undefined。
+ * @returns 信封形状；线路未知时按 `native` 处理。
  */
-export function reasoningSeedCarriage(provider: unknown, model?: unknown): ReasoningSeedCarriage | undefined {
-  if (typeof provider !== 'string') return undefined
-  const id = provider.trim().toLowerCase()
-  if (NATIVE_PROVIDERS.has(id)) return 'native'
+export function reasoningSeedCarriage(provider: unknown): ReasoningSeedCarriage {
+  const id = typeof provider === 'string' ? provider.trim().toLowerCase() : ''
   if (ENVELOPE_PROVIDERS.has(id)) return 'envelope'
   if (MARKER_PROVIDERS.has(id)) return 'marker'
-  if (id === WORKBUDDY_PROVIDER) {
-    const mode = workBuddyReasoningSeedMode(model)
-    return mode === 'reasoning' ? 'chat-reasoning' : mode === 'visible' ? 'visible' : undefined
-  }
-  return undefined
-}
-
-/**
- * 这条线路是否至少有一个能承载示范的具体模型。
- * 与 {@link reasoningSeedCarriage} 的区别：不传模型时前者问"这条线能不能承载"，
- * 这个函数回答"这条线值不值得在设置页列出来"。
- * @param provider - 线路 id。
- * @returns 线路属于任一承载集合时返回 true。
- */
-export function reasoningSeedProviderSupported(provider: unknown): boolean {
-  if (typeof provider !== 'string') return false
-  const id = provider.trim().toLowerCase()
-  return NATIVE_PROVIDERS.has(id) || ENVELOPE_PROVIDERS.has(id) || MARKER_PROVIDERS.has(id)
-    || id === WORKBUDDY_PROVIDER
+  if (NATIVE_PROVIDERS.has(id)) return 'native'
+  // 不在任何集合里的线路（含宿主自己的内置线路）也按 native 处理：它们的 mapper
+  // 要么原样回放历史思考，要么自己丢弃，都不需要示范补任何元数据。
+  return 'native'
 }
 
 /** 示范消息的结构化形状（与宿主 `Message` 兼容的最小子集）。 */
@@ -218,11 +169,10 @@ export interface SeedMessage {
  * 为指定线路与模型构造示范消息。
  * @param provider - 线路 id。
  * @param model - 本次请求的模型 id；信封线路据此判断是否回放。
- * @returns 交替排列的用户与助手示范消息；线路无法承载时为空数组。
+ * @returns 交替排列的用户与助手示范消息。
  */
 export function buildReasoningSeedMessages(provider: string, model: string): SeedMessage[] {
-  const carriage = reasoningSeedCarriage(provider, model)
-  if (carriage === undefined) return []
+  const carriage = reasoningSeedCarriage(provider)
   return REASONING_SEED_EXCHANGES.flatMap((exchange, index): SeedMessage[] => [
     {
       id: `${REASONING_SEED_ID_PREFIX}user-${index + 1}`,
@@ -239,10 +189,10 @@ export function buildReasoningSeedMessages(provider: string, model: string): See
         kind: 'model',
         provider,
         model,
-        // 官方线路不带信封：它校验自有回放格式，未知信封只会触发降级诊断。
+        // native 线路不带信封：原样回放或自己丢弃，两种都不需要额外元数据。
         ...carriage === 'envelope'
           ? { replayState: { response: { kind: REASONING_SEED_SOURCE_KIND, provider, model, form: 'full' }, blocks: [{ type: 'reasoning' }] } }
-          : carriage === 'marker' || carriage === 'chat-reasoning' || carriage === 'visible'
+          : carriage === 'marker'
             ? { replayState: { response: { kind: REASONING_SEED_SOURCE_KIND } } }
             : {},
       },
@@ -373,12 +323,12 @@ export function insertReasoningSeed<M extends SeedMessage>(
 
 /** 插件配置中实验开关的 volatile 字段形状。 */
 export interface ReasoningSeedConfigFields {
-  readonly deepseekV41FlashReasoningSeed?: boolean | { get(): boolean | undefined } | undefined
+  readonly reasoningSeed?: boolean | { get(): boolean | undefined } | undefined
 }
 
 /** 读取实验开关（兼容 volatile 活引用与普通布尔值）；默认关闭。 */
-export function resolveDeepSeekV41FlashReasoningSeedEnabled(config?: ReasoningSeedConfigFields): boolean {
-  const field = config?.deepseekV41FlashReasoningSeed
+export function resolveReasoningSeedEnabled(config?: ReasoningSeedConfigFields): boolean {
+  const field = config?.reasoningSeed
   if (field !== null && typeof field === 'object') {
     try {
       return field.get() === true
@@ -432,78 +382,13 @@ export interface ReasoningSeedOptions {
 
 const THINKING_OFF: ReadonlySet<string> = new Set(['off', 'none', 'disabled'])
 
-/** 已登记过的示范模型家族；未登记的模型只要线路能承载也允许，只是不参与旧开关迁移。 */
-export type ReasoningSeedFamily = 'deepseek-v41-flash' | 'minimax-m4' | 'glm-5.4'
-
-/** MiniMax M4 的模型 id（`MiniMax-M4`，可能带命名空间前缀）。 */
-const MINIMAX_M4_PATTERN = /^minimax[-_.]?m4(?:$|[-_.])/i
-
-/** GLM-5.4 的模型 id（`GLM-5.4`，可能带命名空间前缀）。 */
-const GLM_54_PATTERN = /^glm[-_.]?5[-_.]?4(?:$|[-_.])/i
-
-/** 该模型是不是 MiniMax M4。 */
-export function isMinimaxM4SeedModel(model: unknown): boolean {
-  return typeof model === 'string' && MINIMAX_M4_PATTERN.test(bareModelId(model))
-}
-
-/** 该模型是不是 GLM-5.4。 */
-export function isGlm54SeedModel(model: unknown): boolean {
-  return typeof model === 'string' && GLM_54_PATTERN.test(bareModelId(model))
-}
-
-/**
- * 一次请求跑在哪个已登记的示范家族上。
- * @param model - 模型 id。
- * @param provider - 线路 id；只有 V4.1 Flash 的别名判定需要它。
- */
-export function reasoningSeedFamilyOf(model: unknown, provider?: unknown): ReasoningSeedFamily | undefined {
-  if (isDeepSeekV41Flash(model, provider)) return 'deepseek-v41-flash'
-  if (isMinimaxM4SeedModel(model)) return 'minimax-m4'
-  if (isGlm54SeedModel(model)) return 'glm-5.4'
-  return undefined
-}
-
-/**
- * 已实测不可用、或思考块必须由上游签名/密文生成因而无法由本地示范伪造的模型。
- * 这些模型即使所在线路能承载，也不注入：宁可少示范，也不发一个上游会改写或拒收的块。
- */
-function isBlockedSeedModel(model: unknown): boolean {
-  if (typeof model !== 'string') return false
-  const id = model.trim().toLowerCase().replace(/[\s_]+/g, '-')
-  if (id === '') return false
-  const leaf = id.includes('/') ? id.slice(id.lastIndexOf('/') + 1) : id
-  if (leaf === 'qwen4-max' || leaf === 'deepseek-v4-pro' || leaf.startsWith('deepseek-v4-pro-')) return true
-  if (/^step-5(?:$|[-.])/.test(leaf)) return true
-  if (/^kimi-k3[.-]1(?:$|[-.])/.test(leaf) || /^k3[.-]1(?:$|[-.])/.test(leaf)) return true
-  return leaf.includes('claude') || leaf.includes('gpt') || leaf.includes('gemini') || leaf.includes('codex')
-    || /^o[134](?:$|[-.])/.test(leaf)
-}
-
-/** 一次请求落在示范范围内的证据。 */
-export interface ReasoningSeedSupport {
-  /** 已登记的家族；未登记时为 undefined。 */
-  readonly family?: ReasoningSeedFamily
-}
-
-/**
- * 一次请求是否落在可示范的范围里：线路/模型有承载方式，且模型不在阻断名单上。
- * @param provider - 线路 id。
- * @param model - 模型 id。
- * @returns 可示范时返回证据对象；否则 undefined。
- */
-export function reasoningSeedSupport(provider: unknown, model: unknown): ReasoningSeedSupport | undefined {
-  const carriage = reasoningSeedCarriage(provider, model)
-  if (carriage === undefined) return undefined
-  const isWorkBuddy = typeof provider === 'string' && provider.trim().toLowerCase() === WORKBUDDY_PROVIDER
-  // WorkBuddy 用产品自己的排除清单；其余线路沿用实测过的全局阻断名单。
-  if (!isWorkBuddy && isBlockedSeedModel(model)) return undefined
-  const family = reasoningSeedFamilyOf(model, provider)
-  return family === undefined ? {} : { family }
-}
-
 /**
  * 判断一次请求是否应插入示范。
+ *
+ * 这里**不按线路或模型筛选**：所有线路、所有模型一视同仁。剩下的四条都是"示范发出去
+ * 有没有意义"，而不是"这个模型配不配收"。
  * @param options - `llm/stream` 请求。
+ * @param allowProvider - 线路运行时的附加门控（例如 Command Code 只有 ZDR 路由才转发历史思考）。
  * @returns 应插入时返回 true。
  */
 export function shouldSeedRequest(
@@ -514,9 +399,6 @@ export function shouldSeedRequest(
   if (options.purpose !== undefined) return false
   if (typeof options.provider !== 'string' || options.provider.trim() === '') return false
   const provider = options.provider.trim().toLowerCase()
-  // 线路承载与模型证据都要过：目录里出现的模型也必须再过一次能力门，防止旧配置
-  // 继续把示范发给一个不该收的模型。
-  if (reasoningSeedSupport(provider, options.model) === undefined) return false
   if (allowProvider !== undefined && !allowProvider(provider)) return false
   // 不带工具时模型只保留最后一轮思考，示范不会被看见。
   if (options.tools === undefined || options.tools.length === 0) return false
@@ -531,7 +413,7 @@ export function shouldSeedRequest(
  * @param options - 开关。
  * @returns 释放函数。
  */
-export function installDeepSeekV41FlashReasoningSeed(
+export function installReasoningSeed(
   ctx: unknown,
   options: ReasoningSeedOptions = {},
 ): () => void {

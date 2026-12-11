@@ -152,8 +152,11 @@ export class OpenCodeGoAccountPool extends AccountPoolCore<OpenCodeGoCredentials
   }
   async getEffectiveCredential(excludeIds?: ReadonlySet<string>, fetchFn: typeof fetch = fetch, selection?: OpenCodeGoSelectionHint): Promise<{ account: OpenCodeGoPoolAccount; credentials: OpenCodeGoCredentials }> {
     let nextSelection: AccountSelectionHint | undefined = selection
+    // 按额度压力排序要先读一遍号池：把这份快照传下去，选账号时就不必再读第二次。
+    let preloaded: PoolData<OpenCodeGoPoolAccount> | undefined
     if (selection?.model !== undefined) {
       const data = await this.read()
+      preloaded = data
       const scored = data.accounts.map((account, index) => ({ id: account.id, index, pressure: openCodeGoProjectedPressure(account, selection.model!) }))
       if (scored.some(entry => entry.pressure !== null)) {
         const rank = (pressure: number | null): number => pressure === null ? 1 : pressure >= 100 ? 2 : 0
@@ -162,7 +165,7 @@ export class OpenCodeGoAccountPool extends AccountPoolCore<OpenCodeGoCredentials
         nextSelection = { preferAccountIds: [...new Set([...preferred, ...scored.map(entry => entry.id)])] }
       }
     }
-    return this.getEffectiveAccount(excludeIds, fetchFn, false, undefined, nextSelection)
+    return this.getEffectiveAccount(excludeIds, fetchFn, false, undefined, nextSelection, preloaded)
   }
   async replaceApiKey(accountId: string, apiKey: string): Promise<void> {
     await this.updatePool(data => {

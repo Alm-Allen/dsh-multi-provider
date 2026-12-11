@@ -1,4 +1,3 @@
-/** Host-only constants for the Xiaomi MiMo Token Plan line. */
 import {
   XIAOMI_MIMO_PROVIDER_ID,
   XIAOMI_MIMO_PROVIDER_NAME,
@@ -9,10 +8,8 @@ export const PROVIDER_ID = XIAOMI_MIMO_PROVIDER_ID
 export const PROVIDER_NAME = XIAOMI_MIMO_PROVIDER_NAME
 
 /**
- * A Token Plan key is served only by its own region's host, so the host is a
- * stored setting (see the plan document for the source of each host).
- * Pay-as-you-go (api.xiaomimimo.com) is deliberately not a deployment of this
- * line: it is a different product with different billing.
+ * 一把 Token Plan key 只由它自己区域的主机服务，所以区域是一个存下来的设置。
+ * 按量计费（api.xiaomimimo.com）是另一个产品、另一套计费，刻意不作为这条线路的一个部署。
  */
 const REGION_HOSTS: Readonly<Record<XiaomiMimoRegion, string>> = {
   cn: 'https://token-plan-cn.xiaomimimo.com',
@@ -23,14 +20,13 @@ const REGION_HOSTS: Readonly<Record<XiaomiMimoRegion, string>> = {
 export const XIAOMI_MIMO_DEFAULT_REGION: XiaomiMimoRegion = 'cn'
 
 export interface XiaomiMimoEndpoints {
-  /** Host root, without a protocol path. */
+  /** 主机根，不带协议路径。 */
   origin: string
-  /** OpenAI-compatible root; chat, responses and models hang off it. */
+  /** OpenAI 兼容根；chat、responses 与 models 都挂在它下面。 */
   baseUrl: string
   chatUrl: string
   responsesUrl: string
   modelsUrl: string
-  /** Anthropic Messages root, kept for the connection probe and future use. */
   anthropicUrl: string
 }
 
@@ -54,9 +50,8 @@ export function regionLabel(region: XiaomiMimoRegion): string {
 export const XIAOMI_MIMO_USER_AGENT = 'dsh-multi-provider (+https://github.com/alm-allen/dsh-multi-provider)'
 
 /**
- * Image budget bounds are this line's own conservative local policy, not an
- * upstream-published limit: no Xiaomi document states one (see the plan
- * document's left-unverified list). They only bound what we inline per request.
+ * 图像预算的上下界是这条线路自己的保守本地策略，不是上游公布的限额：
+ * 小米没有任何文档写过这个数字（见线路计划文档里未核实的清单）。它们只约束单次请求内联多少。
  */
 export const XIAOMI_MIMO_MIN_PIXELS = 65_536
 export const XIAOMI_MIMO_MAX_PIXELS = 16_777_216

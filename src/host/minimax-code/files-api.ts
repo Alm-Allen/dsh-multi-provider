@@ -33,6 +33,7 @@
 
 import { createHash } from 'node:crypto'
 import { dshHomeDir } from '../common/home.ts'
+import { isRecord } from '../common/json-utils.ts'
 import {
   HostedMediaUploadCoordinator,
   type HostedMediaCache,
@@ -242,10 +243,6 @@ function uploadCoordinator(options: FilesApiUploadOptions): HostedMediaUploadCoo
     UPLOAD_COORDINATORS.set(key, coordinator)
   }
   return coordinator
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function uploadCachePath(): string {

@@ -71,6 +71,7 @@ import {
   UID_PATTERN,
 } from './types.ts'
 import { stepCodeCredentialFromLogin, type StepCodeStoredCredential } from './oauth.ts'
+import { isRecord, optionalString as nonEmptyString } from '../common/json-utils.ts'
 
 // ---------------------------------------------------------------------------
 // 路径（逐字 step/environment.ts 与 step/auth.ts）
@@ -149,16 +150,6 @@ export function stepCodeAdoptPaths(env: NodeJS.ProcessEnv = process.env): readon
     path.join(retiredRoot, 'agent', STEPCODE_AUTH_FILE),
     path.join(retiredRoot, STEPCODE_AUTH_FILE),
   ]
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function nonEmptyString(value: unknown): string | undefined {
-  if (typeof value !== 'string') return undefined
-  const trimmed = value.trim()
-  return trimmed === '' ? undefined : trimmed
 }
 
 /**

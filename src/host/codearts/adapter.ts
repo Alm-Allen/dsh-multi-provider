@@ -1,3 +1,4 @@
+import { readStreamLines } from '../common/sse-reader.ts'
 import {
   LlmAdapter, ReasoningEffortId, resolveRetryPolicy, type GenerateOptions, type LlmModelInfo, type LlmProviderInfo,
   type LlmResolvedModelInfo, type PreparedAdapterCall, type ResolvedRetryPolicy, type StreamChunk,
@@ -7,9 +8,10 @@ import { localizedProviderName, t } from '../common/i18n/index.ts'
 import { STREAM_IDLE_TIMEOUT_CODE, STREAM_IDLE_TIMEOUT_MS, wrapStreamWithWatchdog, type StreamActivity } from '../common/idle-watchdog.ts'
 import { LlmError, normalizeGenerateOptions } from '../common/llm-compat.ts'
 import { outputReservation } from '../common/output-reservation.ts'
-import { requestImageTargetOrOriginal, type AttachmentImageReader } from '../common/request-images.ts'
+import { offloadOldestRequestImages, requestImageTargetOrOriginal, type AttachmentImageReader } from '../common/request-images.ts'
+import { retryAfterMs } from '../wire-auth.ts'
 import { withStaticPrefixOrdering } from '../common/prefix-stability.ts'
-import type { PromptCacheOverride } from '../common/prompt-cache-policy.ts'
+import { promptCachePolicyOf, type PromptCacheOverride } from '../common/prompt-cache-policy.ts'
 import { catalogModelOptions, resolveCodeartsModelFrom, CodeartsCatalogManager } from './catalog.ts'
 import { classifyCodeartsFailure, buildCodeartsChatRequest, closeCodeartsStream, createCodeartsStreamState, processCodeartsStreamLine, resolveRequestImages, assertCodeartsStreamComplete, type CodeartsStreamState } from './mapper.ts'
 import { CodeartsSettingsStore } from './token-store.ts'
@@ -33,13 +35,18 @@ export interface CodeartsAdapterOptions {
   fetchFn?: typeof fetch
   attachments?: AttachmentImageReader
   promptCache?: PromptCacheOverride
+  cacheAffinity?: () => boolean
 }
+
+const MAX_FAILOVER_ATTEMPTS = 8
+const MAX_SESSION_AFFINITY = 512
 
 export class CodeartsAdapter extends LlmAdapter {
   private readonly pool: CodeartsAccountPool
   private readonly settingsStore: CodeartsSettingsStore
   private readonly catalog: CodeartsCatalogManager
   private readonly options: CodeartsAdapterOptions
+  private readonly sessionAffinity = new Map<string, string>()
   constructor(
     pool: CodeartsAccountPool = new CodeartsAccountPool(),
     settingsStore: CodeartsSettingsStore = new CodeartsSettingsStore(),
@@ -60,7 +67,6 @@ export class CodeartsAdapter extends LlmAdapter {
   async listModels(provider?: string): Promise<readonly LlmModelInfo[]> {
     const [settings, data] = await Promise.all([this.settingsStore.read(), this.pool.read().catch(() => null)])
     if (!settings.enabled || data === null || data.accounts.length === 0) return []
-    // 冷启动先读落盘快照；等网络会让选择器在首次打开时空白
     void this.catalog.warm()
     return catalogModelOptions(this.catalog.current(), settings, this.catalog.isLive())
       .filter(model => model.enabled)
@@ -100,19 +106,28 @@ export class CodeartsAdapter extends LlmAdapter {
   private async *requestStream(options: GenerateOptions, signal: AbortSignal, activity?: StreamActivity): AsyncGenerator<StreamChunk> {
     const settings = await this.settingsStore.read()
     if (!settings.enabled) throw new LlmError(PROVIDER_NAME + ' 已在设置中停用。', 'PROVIDER_ERROR')
+    // 冷启动先读落盘快照；等网络会让选择器在首次打开时空白。
     await this.catalog.warm()
     const normalized = withStaticPrefixOrdering(PROVIDER_ID, normalizeGenerateOptions(options), this.options.promptCache)
     const images = await resolveRequestImages(normalized, this.options.attachments, signal)
+    const requestOptions = offloadOldestRequestImages(normalized, undefined, images)
     const entry = resolveCodeartsModelFrom(this.catalog.current(), options.model)
-    const built = buildCodeartsChatRequest(normalized, entry, images)
+    const built = buildCodeartsChatRequest(requestOptions, entry, images)
     const fetchFn = this.options.fetchFn ?? fetch
+    const cachePolicy = promptCachePolicyOf(PROVIDER_ID, this.options.promptCache)
+    const useAffinity = cachePolicy.affinity && (this.options.cacheAffinity?.() ?? true)
+    const sessionId = typeof options.sessionId === 'string' && options.sessionId !== '' ? options.sessionId : undefined
+    // 上一个请求用过的账号优先：同一条会话落在同一个账号上，前缀缓存才是热的。
+    const preferred = useAffinity && sessionId !== undefined ? this.sessionAffinity.get(sessionId) : undefined
     const tried = new Set<string>()
     let response: Response | null = null
     let accountId = ''
-    // 最多换一次号：401/403 是凭据死了，429 是这个号限流，两者换号都可能成功；
-    // 其余失败原样抛出，不要用另一个账号把同一个坏请求再打一遍
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      const effective = await this.pool.getEffectiveCredential(tried, fetchFn)
+    for (let attempt = 0; attempt < MAX_FAILOVER_ATTEMPTS; attempt += 1) {
+      const effective = await this.pool.getEffectiveCredential(
+        tried,
+        fetchFn,
+        preferred === undefined ? undefined : { preferAccountIds: [preferred] },
+      )
       accountId = effective.account.id
       tried.add(accountId)
       const body = Buffer.from(JSON.stringify(built.body))
@@ -131,11 +146,11 @@ export class CodeartsAdapter extends LlmAdapter {
         accessKeyId: effective.credentials.accessKeyId, secretAccessKey: effective.credentials.secretAccessKey,
         securityToken: effective.credentials.securityToken,
       })
-      // 这两个头必须在签名之后补：上游网关拒绝签过名的它们
+      // 这两个头必须在签名之后补：上游网关拒绝签过名的它们。
       request.headers.set('Chat-Id', built.chatId)
       request.headers.set('Session-Id', built.sessionId)
       try {
-        // 与 fetchSignedCodearts 同一个包装器兼容点：带签好的头，但给 URL/init 两段式
+        // 与 fetchSignedCodearts 同一个包装器兼容点：带签好的头，但给 URL/init 两段式。
         response = await fetchFn(url, {
           method: 'POST',
           headers: Object.fromEntries(request.headers.entries()),
@@ -144,48 +159,52 @@ export class CodeartsAdapter extends LlmAdapter {
         })
       } catch (error) {
         if (signal.aborted) throw new LlmError(t('sc.requestAborted', { provider: PROVIDER_NAME }), 'ABORTED', { cause: error })
-        throw new LlmError(t('sc.requestFailed', { provider: PROVIDER_NAME, detail: error instanceof Error ? error.message : String(error) }), 'TRANSPORT', { cause: error })
+        const transport = new LlmError(t('sc.requestFailed', { provider: PROVIDER_NAME, detail: error instanceof Error ? error.message : String(error) }), 'TRANSPORT', { cause: error })
+        if (await this.pool.hasAnotherAvailableAccount(tried).catch(() => false)) continue
+        throw transport
       }
       activity?.pulse()
-      if (response.ok) break
+      if (response.ok) {
+        if (useAffinity && sessionId !== undefined) {
+          this.sessionAffinity.delete(sessionId)
+          this.sessionAffinity.set(sessionId, accountId)
+          if (this.sessionAffinity.size > MAX_SESSION_AFFINITY) {
+            const oldest = this.sessionAffinity.keys().next()
+            if (!oldest.done) this.sessionAffinity.delete(oldest.value)
+          }
+        }
+        break
+      }
       const detail = (await response.text().catch(() => '')).slice(0, 600)
+      const hasAlt = await this.pool.hasAnotherAvailableAccount(tried).catch(() => false)
       if (response.status === 401 || response.status === 403) {
         await this.pool.markAuthFailed(accountId, 'CodeArts rejected the stored credential').catch(() => undefined)
-        if (attempt === 0) continue
-      } else if (response.status === 429) {
-        await this.pool.markCooldown(accountId, 60_000, 'CodeArts rate limit').catch(() => undefined)
-        if (attempt === 0) continue
+        if (hasAlt) continue
+      } else if (response.status === 429 || response.status === 408 || response.status >= 500) {
+        const waitMs = response.status === 429 ? (retryAfterMs(response.headers) ?? 60_000) : 30_000
+        if (hasAlt) {
+          await this.pool.markCooldown(accountId, waitMs, 'CodeArts temporary limit').catch(() => undefined)
+          continue
+        }
+        const err = classifyCodeartsFailure(response.status, detail)
+        const retryHeader = response.status === 429 ? retryAfterMs(response.headers) : undefined
+        if (retryHeader !== undefined) {
+          (err as { providerRetryAfterMs?: number }).providerRetryAfterMs = retryHeader
+        }
+        throw err
       }
       throw classifyCodeartsFailure(response.status, detail)
     }
     if (response === null || !response.ok) throw new LlmError(PROVIDER_NAME + ': no usable account', 'RATE_LIMIT')
     if (response.body === null) throw new LlmError(t('sc.emptyBody', { provider: PROVIDER_NAME }), 'PROVIDER_ERROR')
-    const reader = response.body.getReader()
-    const decoder = new TextDecoder()
     const state: CodeartsStreamState = createCodeartsStreamState(options.model)
-    let buffer = ''
-    try {
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) break
-        if (value !== undefined && value.byteLength > 0) activity?.pulse()
-        buffer += decoder.decode(value, { stream: true })
-        const lines = buffer.split('\n')
-        buffer = lines.pop() ?? ''
-        for (const line of lines) {
-          activity?.pulse()
-          for (const chunk of processCodeartsStreamLine(line, state)) yield chunk
-          if (state.finished) return
-        }
-      }
-      buffer += decoder.decode()
-      if (buffer.trim() !== '') for (const line of buffer.split('\n')) for (const chunk of processCodeartsStreamLine(line, state)) yield chunk
-      if (!state.finished) {
-        assertCodeartsStreamComplete(state)
-        for (const chunk of closeCodeartsStream(state)) yield chunk
-      }
-    } finally {
-      void reader.cancel().catch(() => undefined)
+    for await (const line of readStreamLines(response.body, { activity, cancelOnEarlyReturn: true })) {
+      for (const chunk of processCodeartsStreamLine(line, state)) yield chunk
+      if (state.finished) return
+    }
+    if (!state.finished) {
+      assertCodeartsStreamComplete(state)
+      for (const chunk of closeCodeartsStream(state)) yield chunk
     }
   }
 }

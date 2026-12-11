@@ -29,7 +29,7 @@ describe('guardrail settings', () => {
   it('treats anything unusable as off', () => {
     expect(normalizeGuardrails(undefined)).toEqual(DEFAULT_GUARDRAILS)
     expect(normalizeGuardrails({ dailyTokens: -5, reserveCredits: 'x', modelDailyTokens: 1.9 }))
-      .toEqual({ reserveCredits: 0, dailyTokens: 0, modelDailyTokens: 1 })
+      .toEqual({ reserveCredits: 0, dailyTokens: 0, modelDailyTokens: 1, dailyCredits: 0, quotaSkipPercent: 0 })
     expect(guardrailsArmed(DEFAULT_GUARDRAILS)).toBe(false)
     expect(guardrailsArmed({ ...DEFAULT_GUARDRAILS, dailyTokens: 1 })).toBe(true)
   })
@@ -82,7 +82,7 @@ describe('usage ledger', () => {
 })
 
 describe('guardrail verdicts', () => {
-  const armed = { reserveCredits: 5, dailyTokens: 1_000, modelDailyTokens: 500 }
+  const armed = { ...DEFAULT_GUARDRAILS, reserveCredits: 5, dailyTokens: 1_000, modelDailyTokens: 500 }
 
   it('allows a request nothing has reached', () => {
     expect(evaluateGuardrails({

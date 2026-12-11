@@ -10,10 +10,16 @@ import type { OpenCodeGoModelEntry } from './model-catalog.ts'
 import type { OpenCodeGoSettings } from './token-store.ts'
 import { isOpenCodeGoRecord, openCodeGoFinishMetadata, openCodeGoImageParts, openCodeGoNumber, openCodeGoReplayBlocks, openCodeGoString, readOpenCodeGoUsageMetadata, type OpenCodeGoUsageMetadata } from './native-shared.ts'
 
-/** Google accepts this placeholder when a historical function call has no captured signature. */
+/** 历史 function call 没抓到签名时，Google 收这个占位值。 */
 const GEMINI_SKIP_THOUGHT_SIGNATURE = 'skip_thought_signature_validator'
 
-export function buildOpenCodeGoGeminiRequest(options: GenerateOptions, images: ResolvedRequestImages, entry: OpenCodeGoModelEntry, _settings: OpenCodeGoSettings): Record<string, unknown> {
+export function buildOpenCodeGoGeminiRequest(
+  options: GenerateOptions,
+  images: ResolvedRequestImages,
+  entry: OpenCodeGoModelEntry,
+  _settings: OpenCodeGoSettings,
+  replayProvider = 'opencode-go',
+): Record<string, unknown> {
   const contents: Record<string, unknown>[] = []
   const knownCalls = new Map<string, string>()
   for (let index = relayOneLeadingInstructionEndIndex(options.messages); index < options.messages.length; index += 1) {
@@ -41,7 +47,9 @@ export function buildOpenCodeGoGeminiRequest(options: GenerateOptions, images: R
       else parts.push({ inline_data: { mime_type: image.mediaType, data: image.data } })
     }
     if (message.role === 'assistant') {
-      const replayBlocks = openCodeGoReplayBlocks(message)
+      // sub2api 把同一条 Gemini 记录写成自己的协议名；其余调用方都是本线路的 generate-content。
+      const replayProtocol = replayProvider === 'sub2api' ? 'gemini' : 'generate-content'
+      const replayBlocks = openCodeGoReplayBlocks(message, replayProvider, replayProtocol, options.model)
       for (const [blockIndex, block] of message.content.entries()) {
         if (block.type !== 'tool-call') continue
         const id = String(block.id)

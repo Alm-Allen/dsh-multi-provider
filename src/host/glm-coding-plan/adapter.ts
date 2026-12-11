@@ -52,6 +52,7 @@ import {
   type AttachmentImageReader,
   type ResolvedRequestImages,
 } from '../common/request-images.ts'
+import { DEFAULT_REGIONAL_POOL_COOLDOWN_MS } from '../common/regional-adapter.ts'
 import {
   PROVIDER_ID,
   PROVIDER_NAME,
@@ -128,7 +129,7 @@ const RETRY_POLICY = resolveRetryPolicy(
 )
 
 /** 上游没有给 `Retry-After`、正文也没有重置时刻时，一次冷却按多久算。 */
-export const GLM_POOL_COOLDOWN_MS = 5 * 60 * 1000
+export const GLM_POOL_COOLDOWN_MS = DEFAULT_REGIONAL_POOL_COOLDOWN_MS
 
 /**
  * 从一份 429 正文里取窗口重置时刻（Unix 毫秒）。

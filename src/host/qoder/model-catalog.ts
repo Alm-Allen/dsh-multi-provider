@@ -24,7 +24,7 @@ import type {
 } from '../../shared/qoder-contracts.ts'
 import {
   QODER_DEFAULT_CONTEXT_WINDOW,
-  QODER_MAX_OUTPUT_TOKENS,
+  QODER_DEFAULT_MAX_OUTPUT_TOKENS,
 } from './types.ts'
 
 // ---------------------------------------------------------------------------
@@ -60,7 +60,9 @@ export interface QoderModelEntry {
   supportsImages: boolean
   /** 上下文窗口：`context_config` 里最大的 `token_count`，没有时走区域兜底。 */
   defaultContextWindow: number
-  /** 调用方不指定输出上限时的输出上限（目录不报，取文档化上限 131072）。 */
+  /** 目录明确声明的单次输出上限；缺失时由 QCS 逐模型预算或默认值决定。 */
+  catalogMaxTokens?: number
+  /** 调用方不指定输出上限时的随包默认预算（QCS 覆盖由适配器叠加）。 */
   defaultMaxTokens: number
   /** 上游描述；没有逐字来源时为 null（不编文案）。 */
   description: string | null
@@ -114,6 +116,8 @@ export interface QoderUpstreamModelRecord {
   enable?: unknown
   display_name?: unknown
   max_input_tokens?: unknown
+  /** 官方客户端从这里读单次输出上限；缺失时由 QCS 预算决定。 */
+  max_output_tokens?: unknown
   context_config?: unknown
   is_vl?: unknown
   is_reasoning?: unknown
@@ -132,6 +136,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function nonEmptyString(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined
+}
+
+/** 目录条目的顶层 `max_output_tokens`：官方客户端读的就是这个字段。 */
+function declaredMaxTokensFromRecord(record: QoderUpstreamModelRecord): number | undefined {
+  const raw = record.max_output_tokens
+  const parsed = typeof raw === 'number' ? raw : typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : Number.NaN
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : undefined
 }
 
 function nonNegativeNumber(value: unknown): number | undefined {
@@ -353,7 +364,7 @@ export function parsePersistedQoderModelEntries(
  * - `enable === false` 的条目跳过：它明说自己不可用。
  * - 上下文窗口：`context_config` 最大 `token_count` → 区域兜底。
  * - 思考：`thinking_config` / `is_reasoning`；输入模态：`is_vl`。
- * - 输出上限：目录不报，取 {@link QODER_MAX_OUTPUT_TOKENS}。
+ * - 输出上限：目录不报，取 {@link QODER_DEFAULT_MAX_OUTPUT_TOKENS}。
  */
 export function entryFromQoderRecord(
   record: QoderUpstreamModelRecord,
@@ -364,6 +375,7 @@ export function entryFromQoderRecord(
   if (key === undefined || displayName === undefined) return null
   if (record.enable === false) return null
   const thinking = readQoderThinkingConfig(record)
+  const catalogMaxTokens = declaredMaxTokensFromRecord(record)
   const facts: QoderModelFacts = {
     id: toQoderModelId(displayName),
     name: displayName,
@@ -375,7 +387,8 @@ export function entryFromQoderRecord(
     thinkingDisableable: thinking.thinkingDisableable,
     supportsImages: record.is_vl === true,
     defaultContextWindow: contextWindowFromRecord(record, region),
-    defaultMaxTokens: QODER_MAX_OUTPUT_TOKENS,
+    ...(catalogMaxTokens === undefined ? {} : { catalogMaxTokens }),
+    defaultMaxTokens: QODER_DEFAULT_MAX_OUTPUT_TOKENS,
     description: nonEmptyString(record.description) ?? null,
     ...(nonNegativeNumber(record.price_factor) === undefined ? {} : { priceFactor: nonNegativeNumber(record.price_factor) }),
     ...(nonNegativeNumber(record.original_price_factor) === undefined
@@ -506,7 +519,7 @@ function seedToEntry(seed: StaticSeed, region: QoderRegion): QoderModelEntry {
     thinkingDisableable: true,
     supportsImages: seed.supportsImages,
     defaultContextWindow: seed.contextWindow ?? QODER_DEFAULT_CONTEXT_WINDOW[region],
-    defaultMaxTokens: QODER_MAX_OUTPUT_TOKENS,
+    defaultMaxTokens: QODER_DEFAULT_MAX_OUTPUT_TOKENS,
     description: null,
   }
   return withHint(facts)
@@ -561,7 +574,7 @@ export function undeclaredQoderModelEntry(
     thinkingDisableable: true,
     supportsImages: false,
     defaultContextWindow: QODER_DEFAULT_CONTEXT_WINDOW[region],
-    defaultMaxTokens: QODER_MAX_OUTPUT_TOKENS,
+    defaultMaxTokens: QODER_DEFAULT_MAX_OUTPUT_TOKENS,
     description: null,
   }
   const entry: QoderModelEntry = { ...facts, hint: '' }
@@ -593,9 +606,10 @@ export function qoderReasoningEfforts(
   return resolveQoderModel(id, catalog).reasoningEfforts
 }
 
-/** 该模型的输出上限；不在目录里时取 {@link QODER_MAX_OUTPUT_TOKENS}。 */
+/** 目录声明的输出上限；目录没报时取随包默认预算，QCS 覆盖由适配器叠加。 */
 export function maxOutputTokensFor(id: string, catalog: readonly QoderModelEntry[]): number {
-  return resolveQoderModel(id, catalog).defaultMaxTokens
+  const entry = resolveQoderModel(id, catalog)
+  return entry.catalogMaxTokens ?? entry.defaultMaxTokens
 }
 
 /** 该模型的上下文窗口；不在目录里时取区域兜底。 */
@@ -697,6 +711,8 @@ export interface QoderCatalogOptionOverrides {
   enabledModelIds?: readonly string[] | null
   /** 逐模型上下文窗口覆盖；null / 非正数表示用目录默认值。 */
   contextWindowOverrides?: Readonly<Record<string, number | null | undefined>>
+  /** 该模型的输出预算；缺省时按「目录声明 → 随包默认值」决定。 */
+  outputTokens?: (entry: QoderModelEntry) => number
 }
 
 function positiveInt(value: unknown): number | undefined {
@@ -728,7 +744,9 @@ export function catalogModelOptions(
       enabled: picked === null || picked.has(entry.id),
       defaultContextWindow: entry.defaultContextWindow,
       contextWindow,
-      defaultMaxTokens: entry.defaultMaxTokens,
+      // 卡片显示的是当前实际生效的预算：目录声明优先，缺了就报随包默认值；
+      // 宿主拿到 QCS 的逐模型预算时通过 overrides.outputTokens 覆盖。
+      defaultMaxTokens: overrides.outputTokens?.(entry) ?? entry.catalogMaxTokens ?? entry.defaultMaxTokens,
       reasoningEfforts: entry.reasoningEfforts,
       thinkingDisableable: entry.thinkingDisableable,
       supportsImages: entry.supportsImages,

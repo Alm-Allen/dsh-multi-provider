@@ -32,6 +32,7 @@
 
 import { randomBytes } from 'node:crypto'
 import { quotaResetMs } from '../common/account-quota.ts'
+import { asRecord, isRecord } from '../common/json-utils.ts'
 import { stepCampaignRequestHeaders } from './campaign.ts'
 import {
   catalogSnapshotName,
@@ -84,14 +85,6 @@ export interface StepCodeRequestOptions {
 
 function timeoutSignal(signal: AbortSignal | undefined, ms: number): AbortSignal {
   return signal ? AbortSignal.any([signal, AbortSignal.timeout(ms)]) : AbortSignal.timeout(ms)
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return isRecord(value) ? value : undefined
 }
 
 /** 去空白后非空的字符串，或 undefined。 */

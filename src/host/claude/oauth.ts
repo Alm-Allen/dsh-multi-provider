@@ -144,6 +144,7 @@ import {
  * subscription credential".
  */
 import type { ClaudeAccountInfo, ClaudeCredentials } from './token-store.ts'
+import { asRecord } from '../common/json-utils.ts'
 
 export type { ClaudeCredentials }
 
@@ -243,12 +244,6 @@ function redactSecrets(message: string, secrets: readonly (string | undefined)[]
 }
 
 /** A JSON object, or undefined for anything else. */
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : undefined
-}
-
 /** A non-empty string, or undefined. */
 function nonEmptyString(value: unknown): string | undefined {
   return typeof value === 'string' && value !== '' ? value : undefined

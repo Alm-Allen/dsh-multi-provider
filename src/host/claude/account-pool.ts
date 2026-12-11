@@ -101,6 +101,7 @@
  * would leave the stored marker in place.
  */
 
+import { isRecord } from '../common/json-utils.ts'
 import path from 'node:path'
 import { dshHomeDir } from '../common/home.ts'
 import {
@@ -279,10 +280,6 @@ export function claudePoolPath(): string {
 // ---------------------------------------------------------------------------
 // Credential parsing
 // ---------------------------------------------------------------------------
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 /** A trimmed, non-empty string, or nothing. */
 function nonEmptyString(value: unknown): string | undefined {

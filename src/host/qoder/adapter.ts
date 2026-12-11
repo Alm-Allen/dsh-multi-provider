@@ -73,10 +73,10 @@ import {
   catalogSize,
   convergeQoderEnabledModelIds,
   defaultContextWindowFor,
-  maxOutputTokensFor,
   resolveQoderModel,
   type QoderModelEntry,
 } from './model-catalog.ts'
+import { loadQoderOutputBudget, resolveQoderOutputTokens } from './output-budget.ts'
 import {
   assertQoderStreamComplete,
   buildQoderChatRequest,
@@ -85,6 +85,7 @@ import {
   createQoderReplayDiagnostics,
   createQoderStreamState,
   type QoderReplayDiagnostics,
+  type QoderStreamState,
   isQoderPaidConfirmFailure,
   isQoderQueueFailure,
   qoderQueueExhaustedError,
@@ -98,6 +99,15 @@ import {
   qoderSessionId,
   resolveRequestImages,
 } from './mapper.ts'
+import {
+  addQoderUsage,
+  canContinueQoderOutput,
+  createQoderUsageTotals,
+  offsetQoderStreamChunk,
+  qoderContinuationOptions,
+  qoderFinishWithReplay,
+  qoderUsageChunk,
+} from './continuation.ts'
 import { clearQoderQueuePosition, recordQoderQueuePosition, recordQoderQueueWait } from './queue-state.ts'
 import { parseQoderQueueComment, QoderQueueLease, type QoderQueueStatus } from './queue-lifecycle.ts'
 import {
@@ -289,27 +299,27 @@ export interface QoderPickedCredential {
  * 建议时间就打完了，用户因此看到一条「终态失败」——真机上同一账号用官方 CLI 立刻能跑通。
  * 所以等待必须由本线路自己做过，且必须有界。
  *
- * 与空闲看门狗的关系：看门狗（STREAM_IDLE_TIMEOUT_MS，120 秒）量的是**上游沉默**，
- * 本回合自己最多等 45 秒仍落在它之内，因此不需要放宽它；等待期间会 pulse 一次 activity
+ * 与空闲看门狗的关系：看门狗（STREAM_IDLE_TIMEOUT_MS，120 秒）量的是**上游沉默**；
+ * 单次等待上限 90 秒仍落在它之内，因此不需要放宽它。等待期间会 pulse 一次 activity
  * （排队等待是上游仍在应答的真实活动，不是静默），但等待本身仍受预算与取消约束。
  */
-export const QODER_QUEUE_WAIT_CAP_MS = 45_000
+export const QODER_QUEUE_WAIT_CAP_MS = 90_000
 /**
  * 一个回合内因排队累计等待的上限。
  *
  * 90 秒的由来：上游真机给的是 \`retryAfterSeconds: 30\`，而 \`QODER_QUEUE_WAITS_MAX\` 是 3 次——
- * 三次各自按 30 秒等正好用满 90 秒，超过这个数就不再等（一次拥塞窗口通常就是这个量级；
- * 更长的等待应当由用户自己决定要不要重试，而不是让一个回合挂在那里）。
+ * 180 秒对应上游高峰期实测的建议值连等三次；建议值是 30 秒时仍然被
+ * 次数上限压在 90 秒内。超过预算后由用户决定要不要重试，而不是让一个回合无限挂在那里。
  */
-export const QODER_QUEUE_WAIT_TOTAL_CAP_MS = 90_000
+export const QODER_QUEUE_WAIT_TOTAL_CAP_MS = 180_000
 /**
  * \`serviceAvailable=false\` + \`queueCount=0\` 的服务级排队总预算。
  *
  * 这组字段说明当前模型没有分到容量，换模型只会制造更多排队条目；参考实现
- * （qoder2api / Liki4）都是同账号继续等。这里取 90 秒：足够跨过一次瞬时拥塞，
- * 又不会让用户在没有反馈的情况下被挂几分钟。
+ * （qoder2api / Liki4）都是同账号继续等。预算与普通排队对齐，两者都能用环境变量
+ * 调到 30 秒–10 分钟。
  */
-export const QODER_OUTAGE_WAIT_TOTAL_CAP_MS = 90_000
+export const QODER_OUTAGE_WAIT_TOTAL_CAP_MS = 180_000
 /**
  * SOTA 保护在请求路径上等额度确认的上限。
  *
@@ -317,28 +327,22 @@ export const QODER_OUTAGE_WAIT_TOTAL_CAP_MS = 90_000
  * 悄悄替 SOTA 模型付账。
  */
 const QODER_SOTA_QUOTA_TIMEOUT_MS = 5_000
-/** 服务级排队最多等待次数（90 秒 / 30 秒）。 */
-export const QODER_OUTAGE_WAITS_MAX = 3
+/** 服务级排队在默认预算下最多等待次数（180 秒 / 30 秒）。 */
+export const QODER_OUTAGE_WAITS_MAX = 6
 
 /** 环境开关：fast = 不等待，立即把排队错误交给宿主；wait = 按预算等待。 */
 function qoderQueueMode(): 'fast' | 'wait' {
   return process.env.DSH_QODER_QUEUE_MODE === 'fast' ? 'fast' : 'wait'
 }
 
-/** 服务级排队预算（默认 90 秒；环境可调到 10 分钟，PTC/宿主的上限之外不无限延长）。 */
+/** 排队累计等待预算（默认 180 秒；环境变量可调至 30 秒–10 分钟，同时覆盖普通与服务级排队）。 */
 function qoderQueueBudgetMs(): number {
   const raw = Number(process.env.DSH_QODER_QUEUE_BUDGET_MS)
   if (!Number.isFinite(raw) || raw <= 0) return QODER_QUEUE_WAIT_TOTAL_CAP_MS
   return Math.min(600_000, Math.max(30_000, Math.floor(raw)))
 }
 
-/**
- * 一个回合内最多等几次。
- *
- * 保持 3：单次上限 45 秒，累计上限 90 秒会先把第三次折成 0 —— 累计记账与次数上限
- * 没有对齐时，放宽次数只会被累计上限直接吃掉。真要放宽次数，先把累计记账改成
- * 「每次按剩余额度分配」。
- */
+/** 默认预算下普通排队单回合最多等待次数；每次等待同时受剩余累计预算钳制。 */
 export const QODER_QUEUE_WAITS_MAX = 3
 
 /**
@@ -352,12 +356,15 @@ export function qoderQueueWaitMs(
   waitedSoFar: number,
 ): number {
   // serviceAvailable=false 且队列为空：当前模型没有分到容量，但换模型只会把账号
-  // 推进更长的队列。按上游建议持续等同一模型，预算由 QODER_OUTAGE_WAIT_TOTAL_CAP_MS 封顶。
+  // 推进更长的队列。按上游建议持续等同一模型，预算同样由环境变量决定。
   const serviceUnavailable = hint?.serviceAvailable === false && (hint.queueCount ?? 0) === 0
-  const totalCap = serviceUnavailable ? qoderQueueBudgetMs() : QODER_QUEUE_WAIT_TOTAL_CAP_MS
+  const totalCap = qoderQueueBudgetMs()
+  // 通过环境变量放宽总预算时同步放宽次数上限，否则 30 秒的建议值会在 90 秒处提前停等。
   const maxWaits = serviceUnavailable
     ? Math.max(1, Math.ceil(totalCap / 30_000))
-    : QODER_QUEUE_WAITS_MAX
+    : totalCap > QODER_QUEUE_WAIT_TOTAL_CAP_MS
+      ? Math.max(QODER_QUEUE_WAITS_MAX, Math.ceil(totalCap / 30_000))
+      : QODER_QUEUE_WAITS_MAX
   if (waitsSoFar >= maxWaits) return 0
   const seconds = hint?.retryAfterSeconds
   if (seconds === undefined || !(seconds > 0)) return 0
@@ -502,12 +509,10 @@ export class QoderAdapter extends LlmAdapter {
       // 模型只在一个区域存在时，先把该区域账号排在前面；两区都有或目录没这个 id
       // 时保持原来的亲和/轮转顺序，绝不按猜测硬过滤。
       const modelRegions = model === undefined ? [] : this.modelRegions(model)
-      const regionIds = modelRegions.length === 1
-        ? await this.accountPool.accountIdsInRegions(modelRegions)
-        : []
-      const preferred = [...new Set([...regionIds, ...(affinity?.preferAccountIds ?? [])])]
-      const selection = preferred.length === 0 ? undefined : { preferAccountIds: preferred }
-      const effective = await this.accountPool.getEffectiveCredential(excludeIds, fetchFn, selection)
+      // 单区域模型把区域偏好与选号放进同一次池读取；两区模型或未知 id 走普通亲和。
+      const effective = modelRegions.length === 1
+        ? await this.accountPool.getEffectiveCredentialForRegions(modelRegions, excludeIds, fetchFn, affinity)
+        : await this.accountPool.getEffectiveCredential(excludeIds, fetchFn, affinity)
       rememberQoderAffinity(sessionId, effective.account.id)
       return {
         accountId: effective.account.id,
@@ -699,6 +704,13 @@ export class QoderAdapter extends LlmAdapter {
     }
     const catalog = this.catalog(region)
     const entry = resolveQoderModel(model, catalog, region)
+    // 输出预算按账号缓存；配置服务不可用时 loadQoderOutputBudget 自己回默认预算。
+    const outputBudget = credentials === null
+      ? undefined
+      : await loadQoderOutputBudget(credentials, {
+        ...(this.options.fetchFn === undefined ? {} : { fetchFn: this.options.fetchFn }),
+        ...(signal === undefined ? {} : { signal }),
+      })
     const override = settings.contextWindowOverrides[model]
     const contextWindow = typeof override === 'number' && Number.isFinite(override) && override > 0
       ? override
@@ -717,7 +729,7 @@ export class QoderAdapter extends LlmAdapter {
       context: { contextWindow: contextWindow > 0 ? contextWindow : entry.defaultContextWindow },
       ...outputReservation(
         contextWindow > 0 ? contextWindow : entry.defaultContextWindow,
-        maxOutputTokensFor(model, catalog),
+        resolveQoderOutputTokens(entry.upstreamKey, entry.catalogMaxTokens, outputBudget),
       ),
       // 空梯子 = 该模型不接受 reasoning_effort，这时**不**声明 reasoning 段。
       ...(efforts.length === 0
@@ -819,6 +831,18 @@ export class QoderAdapter extends LlmAdapter {
     // 先解析再量，量的就是**真正上线的字节**，缩放后的图不再被误丢。
     const images = await resolveRequestImages(normalized, this.options.attachments, signal)
     const requestOptions = offloadOldestQoderRequestImages(normalized, images)
+    // 触顶续写会把「本段已产出的文本 + 一条内部续写指令」追加进来，所以这份选项必须可重赋值。
+    let activeRequestOptions = requestOptions
+    // 续写属于同一个用户 turn：request_set_id 与 business 名称、起始时刻都取首段，
+    // 后续片段只追加消息，不重新开一个 business，也不重新算一个 id。
+    const turnRequestSetId = qoderRequestSetId(options.sessionId, requestOptions.messages)
+    const turnBusinessName = qoderBusinessName(requestOptions.messages)
+    let turnBusinessBeginAt: number | undefined
+    // 续写账本：段数、前几段的状态（回放标记要覆盖全部段落）、汇总用量与块索引偏移。
+    let outputContinuations = 0
+    const continuationStates: QoderStreamState[] = []
+    const usageTotals = createQoderUsageTotals()
+    let blockIndexOffset = 0
 
     const triedAccounts = new Set<string>()
     const triedModels = new Set<string>([options.model])
@@ -925,21 +949,25 @@ export class QoderAdapter extends LlmAdapter {
           && (hint.queueCount ?? 0) === 0
         if (qoderQueueMode() === 'fast') throw failure
         if (!serviceOutage) {
-          const nextModel = await this.nextQueuedFallbackModel(
-            currentModel,
-            triedModels,
-            picked.credentials.region,
-            settings,
-          )
-          if (nextModel !== undefined) {
-            triedModels.add(nextModel)
-            currentModel = nextModel
-            return true
-          }
-          if (picked.accountId !== null && this.accountPool !== null) {
-            if (await this.accountPool.hasAnotherAvailableAccount(triedAccounts)) {
-              picked = await this.credentialFor(triedAccounts, options.sessionId, currentModel, settings)
+          // 已经续写过就不能换模型或账号：前一段文本与 business 都属于当前路由，
+          // 跨路由拼接会破坏连续性。
+          if (outputContinuations === 0) {
+            const nextModel = await this.nextQueuedFallbackModel(
+              currentModel,
+              triedModels,
+              picked.credentials.region,
+              settings,
+            )
+            if (nextModel !== undefined) {
+              triedModels.add(nextModel)
+              currentModel = nextModel
               return true
+            }
+            if (picked.accountId !== null && this.accountPool !== null) {
+              if (await this.accountPool.hasAnotherAvailableAccount(triedAccounts)) {
+                picked = await this.credentialFor(triedAccounts, options.sessionId, currentModel, settings)
+                return true
+              }
             }
           }
         }
@@ -973,6 +1001,8 @@ export class QoderAdapter extends LlmAdapter {
         }
       }
 
+      // 续写已经拼了两段以上的输出，跨账号或跨模型拼接不是这一段回答的续写。
+      if (outputContinuations > 0) return false
       if (picked.accountId !== null && this.accountPool !== null) {
         if (failure.code === 'RATE_LIMIT' || failure.code === 'QUOTA') {
           const after = responseHeaders === undefined ? undefined : retryAfterMs(responseHeaders)
@@ -1003,26 +1033,30 @@ export class QoderAdapter extends LlmAdapter {
       const region = picked.credentials.region
       const catalog = this.catalog(region)
       const entry = resolveQoderModel(currentModel, catalog, region)
+      // 输出预算按账号缓存；配置服务不可用时 loadQoderOutputBudget 自己回默认预算。
+      const outputBudget = await loadQoderOutputBudget(picked.credentials, {
+        ...(this.options.fetchFn === undefined ? {} : { fetchFn: this.options.fetchFn }),
+        signal,
+      })
       const wireOptions = qoderRequestOptionsFor(entry, {
-        defaultMaxTokens: maxOutputTokensFor(currentModel, catalog),
+        defaultMaxTokens: resolveQoderOutputTokens(entry.upstreamKey, entry.catalogMaxTokens, outputBudget),
       })
       // 请求体拼一次、串行化一次；编码与签名都吃这同一份字节。
       const replay = createQoderReplayDiagnostics()
-      // request_set_id 按用户轮次稳定（工具步进不换），business.begin_at 同理：
+      // request_set_id 按用户轮次稳定（工具步进与续写都不换），business.begin_at 同理：
       // 两者一起决定上游把这一轮认成几次提问。
-      const requestSetId = qoderRequestSetId(options.sessionId, requestOptions.messages)
-      const businessBeginAt = this.business.begin({
-        id: requestSetId,
+      const businessBeginAt = turnBusinessBeginAt ??= this.business.begin({
+        id: turnRequestSetId,
         sessionId: qoderSessionId(picked.credentials.uid ?? '', entry.upstreamKey, options.sessionId),
         modelKey: entry.upstreamKey,
-        name: qoderBusinessName(requestOptions.messages),
+        name: turnBusinessName,
         product: 'cli',
         version: getQoderCosyVersion(),
         // 标题、压缩这类辅助请求不是用户提问，不建业务回合。
         auxiliary: options.purpose !== undefined,
       }).beginAt
       const chatRequest = buildQoderChatRequest(
-        requestOptions,
+        activeRequestOptions,
         images,
         wireOptions,
         {
@@ -1030,6 +1064,8 @@ export class QoderAdapter extends LlmAdapter {
           entry,
           cosyVersion: getQoderCosyVersion(),
           businessBeginAt,
+          requestSetId: turnRequestSetId,
+          businessName: turnBusinessName,
           sessionId: options.sessionId,
           // 当前账号：会话稳定段按「账号 + 模型」算，换账号就得换一段。
           uid: picked.credentials.uid,
@@ -1109,6 +1145,8 @@ export class QoderAdapter extends LlmAdapter {
       const state = createQoderStreamState(entry.upstreamKey)
       let buffer = ''
       let yielded = false
+      // 中间片段的 usage 与 finish 先留在本线路：续写成功时宿主只该看到一次汇总与最终终止。
+      const terminalChunks: StreamChunk[] = []
 
       try {
         while (true) {
@@ -1125,32 +1163,57 @@ export class QoderAdapter extends LlmAdapter {
             activity?.pulse()
             observeQueueComment(line)
             for (const chunk of processQoderStreamLine(line, state)) {
-              observeTerminal(chunk)
               yielded = true
-              yield chunk
+              if (chunk.type === 'usage' || chunk.type === 'finish') { terminalChunks.push(chunk); continue }
+              observeTerminal(chunk)
+              yield offsetQoderStreamChunk(chunk, blockIndexOffset)
             }
-            if (state.finished) return
+            if (state.finished) break
+          }
+          if (state.finished) break
+        }
+        if (!state.finished) {
+          buffer += decoder.decode()
+          if (buffer.trim() !== '') {
+            for (const line of buffer.split('\n')) {
+              observeQueueComment(line)
+              for (const chunk of processQoderStreamLine(line, state)) {
+                yielded = true
+                if (chunk.type === 'usage' || chunk.type === 'finish') { terminalChunks.push(chunk); continue }
+                observeTerminal(chunk)
+                yield offsetQoderStreamChunk(chunk, blockIndexOffset)
+              }
+            }
+          }
+          if (!state.finished) {
+            // 没有终止事件的流是被截断的回复，不是一份完整答案。
+            assertQoderStreamComplete(state)
+            for (const chunk of closeQoderStream(state)) {
+              yielded = true
+              if (chunk.type === 'usage' || chunk.type === 'finish') { terminalChunks.push(chunk); continue }
+              observeTerminal(chunk)
+              yield offsetQoderStreamChunk(chunk, blockIndexOffset)
+            }
           }
         }
-        buffer += decoder.decode()
-        if (buffer.trim() !== '') {
-          for (const line of buffer.split('\n')) {
-            observeQueueComment(line)
-            for (const chunk of processQoderStreamLine(line, state)) {
-              observeTerminal(chunk)
-              yielded = true
-              yield chunk
-            }
-          }
+        const finish = terminalChunks.find((chunk) => chunk.type === 'finish')
+        for (const chunk of terminalChunks) {
+          if (chunk.type === 'usage') addQoderUsage(usageTotals, chunk.usage)
         }
-        if (state.finished) return
-        // 没有终止事件的流是被截断的回复，不是一份完整答案。
-        assertQoderStreamComplete(state)
-        for (const chunk of closeQoderStream(state)) {
-          observeTerminal(chunk)
-          yielded = true
-          yield chunk
+        if (finish === undefined) throw new LlmError(PROVIDER_NAME + ' stream ended before its terminal event', 'PROVIDER_ERROR')
+        // 只有纯文本/推理触顶才续写：工具调用必须完整交给宿主执行。
+        if (!signal.aborted && canContinueQoderOutput(state, outputContinuations)) {
+          continuationStates.push(state)
+          activeRequestOptions = qoderContinuationOptions(activeRequestOptions, state)
+          outputContinuations += 1
+          blockIndexOffset += state.blocks.length
+          continue
         }
+        const usage = qoderUsageChunk(usageTotals)
+        if (usage !== undefined) yield usage
+        const finalFinish = qoderFinishWithReplay(finish, [...continuationStates, state], entry.upstreamKey)
+        observeTerminal(finalFinish)
+        yield finalFinish
         return
       } catch (error) {
         if (!yielded && error instanceof LlmError) {

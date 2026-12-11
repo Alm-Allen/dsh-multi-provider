@@ -39,6 +39,7 @@ import {
 } from './token-store.ts'
 import { accountFromCredentials, ensureAccessToken, MinimaxCodeUnauthorizedError } from './oauth.ts'
 import { MINIMAX_CODE_MODELS, minimaxCodeModelIds } from './model-catalog.ts'
+import { asRecord } from '../common/json-utils.ts'
 import type {
   MinimaxCodeAccount,
   MinimaxCodeQuota,
@@ -110,12 +111,6 @@ export interface MinimaxUsage {
   outputTokens: number
   cacheReadTokens: number
   cacheWriteTokens: number
-}
-
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : undefined
 }
 
 function numberOr(value: unknown, fallback: number): number {

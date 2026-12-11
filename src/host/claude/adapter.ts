@@ -121,6 +121,7 @@
  *   for this function and the two should be one.
  */
 
+import { readStreamLines } from '../common/sse-reader.ts'
 import { fetchWithContextBudgetRecovery } from '../common/context-budget-fetch.ts'
 import { localizedProviderName } from '../common/i18n/index.ts'
 import { CONTEXT_OVERFLOW_CODE, isHttpContextOverflow } from '../common/context-overflow.ts'
@@ -819,7 +820,11 @@ export class ClaudeAdapter extends LlmAdapter {
         ? undefined
         : sharedPrefixGroupKey('claude', requestOptions, 'subscription', credentials.account?.uuid ?? 'legacy')
       return await fetchWithPrefixCoordination(
-        fetchWithContextBudgetRecovery(fetchFn),
+        // The body is signed, so a recovery retry that lowers max_tokens must be
+        // re-signed: resent with the original signature it is refused as tampered.
+        fetchWithContextBudgetRecovery(fetchFn, {
+          serializeBody: nextBody => signClaudeCodeRequest(nextBody, version.seed),
+        }),
         claudePrefixRequests,
         groupKey,
         cachePolicy.coldStart === 'warm' ? cachePolicy.ttlMs : undefined,
@@ -1122,43 +1127,18 @@ export class ClaudeAdapter extends LlmAdapter {
     }
     if (response.body === null) throw new LlmError('Claude returned an empty response body', 'PROVIDER_ERROR')
 
-    const reader = response.body.getReader()
-    const decoder = new TextDecoder()
-    // The SAME tool-name table the body was built with.
-    const state = createStreamState(toolNames)
-    let buffer = ''
+    // The SAME tool-name table the body was built with, plus the model id so the
+    // replay envelope can refuse a signature issued for a different model.
+    const state = createStreamState(toolNames, options.model)
 
     try {
       try {
-        while (true) {
-          const { done, value } = await reader.read()
-          if (done) break
-          // Transport received bytes, whether or not a parser turns them into a
-          // visible chunk: a heartbeat frame is proof the connection is alive.
-          if (value !== undefined && value.byteLength > 0) activity?.pulse()
-          buffer += decoder.decode(value, { stream: true })
-          const lines = buffer.split('\n')
-          buffer = lines.pop() ?? ''
-          for (const line of lines) {
-            // One complete frame arrived. A ': ping' comment yields no chunk at
-            // all and must still re-time the watchdog.
-            if (line.trim() !== '') activity?.pulse()
-            for (const chunk of processStreamLine(line, state)) {
-              outputStarted = true
-              yield chunk
-            }
-            if (state.finished) return
+        for await (const line of readStreamLines(response.body, { activity, cancelOnEarlyReturn: true })) {
+          for (const chunk of processStreamLine(line, state)) {
+            outputStarted = true
+            yield chunk
           }
-        }
-
-        buffer += decoder.decode()
-        if (buffer.trim() !== '') {
-          for (const line of buffer.split('\n')) {
-            for (const chunk of processStreamLine(line, state)) {
-              outputStarted = true
-              yield chunk
-            }
-          }
+          if (state.finished) return
         }
         if (state.finished) return
 
@@ -1225,7 +1205,6 @@ export class ClaudeAdapter extends LlmAdapter {
           waitTtlMs,
         )
       }
-      void reader.cancel().catch(() => undefined)
     }
   }
 }

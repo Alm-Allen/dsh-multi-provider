@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto'
 import type { IncomingMessage } from 'node:http'
 
 /**
@@ -42,13 +43,45 @@ export function isSameOriginMutation(request: IncomingMessage): boolean {
 }
 
 /**
+ * Whether one RFC 6454 serialized origin names an explicit loopback authority.
+ *
+ * Token 认证的 OAuth 回调路由用它做第二道判据：桌面壳转发的请求可能没有 origin，
+ * 但"没有 origin 且指向 loopback"与"有 origin 但说的是别家"必须分开处理。
+ */
+export function isLoopbackOrigin(origin: string): boolean {
+  try {
+    const parsed = new URL(origin)
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false
+    if (parsed.username !== '' || parsed.password !== '') return false
+    return isLoopbackAuthority(parsed.host)
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Constant-time check for an exact `Bearer <token>` Authorization header.
+ *
+ * 时间恒定不是形式主义：回调路由的 token 是短随机串，逐字符比较会把
+ * 匹配长度泄露给能反复请求的一方。
+ */
+export function bearerTokenMatches(authorization: unknown, expectedToken: string): boolean {
+  if (expectedToken.length === 0 || typeof authorization !== 'string' || !authorization.startsWith('Bearer ')) {
+    return false
+  }
+  const actual = Buffer.from(authorization.slice(7), 'utf8')
+  const expected = Buffer.from(expectedToken, 'utf8')
+  return actual.length === expected.length && timingSafeEqual(actual, expected)
+}
+
+/**
  * Whether one `Host` header names the loopback interface.
  *
  * The desktop shell forwards to whatever URL the Host was started with, which
  * is a loopback authority in every supported posture (`127.0.0.1`, `localhost`,
  * or the IPv6 literal).
  */
-function isLoopbackAuthority(host: string): boolean {
+export function isLoopbackAuthority(host: string): boolean {
   let hostname: string
   try {
     hostname = new URL(`http://${host}`).hostname.toLowerCase()

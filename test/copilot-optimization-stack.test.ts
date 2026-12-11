@@ -240,3 +240,50 @@ describe('Copilot output reservation', () => {
     expect(resolved.context?.contextWindow).toBe(NARROW_MODEL.contextWindow)
   })
 })
+
+describe('Copilot request shaping from the harness options', () => {
+  it('sends the settings default effort when the request names none, and passes temperature and stop through', async () => {
+    const bodies: Array<Record<string, unknown>> = []
+    const fetchFn = (async (_input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+      bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>)
+      return sseResponse()
+    }) as typeof fetch
+    const adapter = new CopilotAdapter(
+      { getEffectiveAccount: async () => ({ account: { id: 'acc_1' }, credentials: credentials() }), markAuthFailed: async () => undefined } as never,
+      {
+        read: async () => ({
+          enabled: true, enabledModelIds: null, contextWindowOverrides: {},
+          defaultReasoningEffort: 'high', selectedAccountId: null,
+        }),
+      } as never,
+      {
+        fetchFn,
+        catalog: () => [TEST_MODEL],
+        catalogSource: () => 'live',
+        sessions: { bearerFor: async () => ({ token: 'session-token', traded: true }) } as never,
+      },
+    )
+    // 请求没点名档位：设置里的默认档生效。
+    await drain(adapter.stream(options({ temperature: 0.3, stop: ['END'], maxTokens: 1024 })))
+    expect(bodies[0]?.reasoning_effort).toBe('high')
+    expect(bodies[0]?.temperature).toBe(0.3)
+    expect(bodies[0]?.stop).toEqual(['END'])
+    expect(bodies[0]?.max_tokens).toBe(1024)
+
+    // 请求点名了就按请求走。
+    await drain(adapter.stream(options({ reasoningEffort: 'low' })))
+    expect(bodies[1]?.reasoning_effort).toBe('low')
+  })
+
+  it('puts the harness system prompt on the wire as the leading system row', async () => {
+    const bodies: Array<Record<string, unknown>> = []
+    const fetchFn = (async (_input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+      bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>)
+      return sseResponse()
+    }) as typeof fetch
+    const harness = adapterHarness(fetchFn)
+    await drain(harness.adapter.stream(options({ system: 'You are DSH.' })))
+    const messages = harness.bodies[0]?.messages as Array<Record<string, unknown>>
+    expect(messages[0]).toEqual({ role: 'system', content: 'You are DSH.' })
+  })
+})

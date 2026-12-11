@@ -14,6 +14,7 @@
  * breakpoints, signed-thinking replay).
  */
 
+import { asString, isRecord, safeJsonParse as safeJson } from '../common/json-utils.ts'
 import {
   extractSystemText,
   leadingSystemEndIndex,
@@ -24,6 +25,7 @@ import {
 } from '../common/llm-compat.ts'
 import { stripMetaSchema } from '../common/tool-schema.ts'
 import {
+  CLAUDE_CODE_BETA_EXTENDED_CACHE_TTL,
   buildClaudeCodeSystemBlocks,
   claudeCodeFirstPartyBetas,
   claudeCodeFirstUserText,
@@ -69,15 +71,6 @@ export interface ClaudeApiRequestContext {
 type Block = Record<string, unknown>
 interface WireEntry { role: 'user' | 'assistant' | 'system'; content: Block[]; clear_at?: string }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-function asString(value: unknown): string | undefined {
-  return typeof value === 'string' ? value : undefined
-}
-function safeJson(text: string): unknown {
-  try { return JSON.parse(text) as unknown } catch { return undefined }
-}
 /** Strip what the wire cannot carry: NUL and unpaired surrogates (same rule as claude/mapper.ts sanitizeText). */
 function sanitizeText(text: string): string {
   return text.replace(/\0|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '')
@@ -94,16 +87,55 @@ function wireRoleOf(message: Message): 'user' | 'assistant' | 'system' {
   return message.role === 'assistant' ? 'assistant' : 'user'
 }
 
-/** The claude-api replay envelope of one assistant message, or null when it has none. */
-function replayBlocksOf(message: Message): (Block | null)[] | null {
+/**
+ * Whether the recorded origin model matches the model this request targets.
+ *
+ * A thinking signature is bound to the model that issued it; replaying it under a
+ * different id is a 400 on every turn that carries that history. An envelope
+ * without a model id predates the record and is left to the signature check.
+ */
+function isSameClaudeApiModel(message: Message, response: Record<string, unknown> | undefined, targetModel?: string): boolean {
+  if (targetModel === undefined || targetModel.trim() === '') return true
+  const want = targetModel.trim().toLowerCase()
+  const originModel = asString(response?.model) ?? asString((message.source as { model?: unknown } | undefined)?.model)
+  return originModel === undefined || originModel.trim().toLowerCase() === want
+}
+
+/** The claude-api replay envelope of one assistant message, or null when it is absent or comes from another line or model. */
+function replayBlocksOf(message: Message, targetModel?: string): (Block | null)[] | null {
   if (message.source?.kind !== 'model' || !isRecord(message.source.replayState)) return null
+  const sourceProvider = asString((message.source as { provider?: unknown }).provider)
+  // The replay envelope is only valid on the line that produced it: a
+  // subscription or relay envelope carries fields this wire does not accept.
+  if (sourceProvider !== undefined && sourceProvider !== 'claude-api') return null
   const state = message.source.replayState
   const response = isRecord(state.response) ? state.response : undefined
   if (response?.provider !== 'claude-api') return null
+  if (!isSameClaudeApiModel(message, response, targetModel)) return null
   const blocks = Array.isArray(state.blocks) ? state.blocks
     : response !== undefined && Array.isArray(response.blocks) ? response.blocks : null
   if (blocks === null) return null
   return blocks.map(block => isRecord(block) ? structuredClone(block) : null)
+}
+
+/**
+ * Whether the signed-reasoning fallback may replay for this message.
+ *
+ * The fallback path (no envelope, only signed reasoning blocks) reads signatures
+ * off the DSH blocks, so it needs the same origin check on its own: without it a
+ * block signed on another line or for another model would be sent as if this line
+ * had produced it.
+ */
+function canReplayFallbackClaudeApiSignature(message: Message, targetModel?: string): boolean {
+  if (message.source === undefined) return true
+  if (message.source.kind !== 'model') return false
+  const sourceProvider = asString((message.source as { provider?: unknown }).provider)
+  if (sourceProvider !== undefined && sourceProvider !== 'claude-api') return false
+  const state = isRecord(message.source.replayState) ? message.source.replayState : undefined
+  const response = state !== undefined && isRecord(state.response) ? state.response : undefined
+  const replayProvider = asString(response?.provider)
+  if (replayProvider !== undefined && replayProvider !== 'claude-api') return false
+  return isSameClaudeApiModel(message, response, targetModel)
 }
 
 /** Whether an assistant turn ends in a server tool result (the alternative predecessor the vendor allows). */
@@ -337,9 +369,10 @@ function systemContent(message: Message, images: ResolvedRequestImages, entry: C
  * them). Without an envelope, reasoning blocks replay only when they carry a signature;
  * unsigned thinking is dropped rather than sent unsigned (a 400 upstream).
  */
-function assistantContent(message: Message): Block[] {
-  const replay = replayBlocksOf(message)
+function assistantContent(message: Message, targetModel?: string): Block[] {
+  const replay = replayBlocksOf(message, targetModel)
   if (replay !== null) return replay.filter((block): block is Block => block !== null)
+  const allowSignedFallback = canReplayFallbackClaudeApiSignature(message, targetModel)
   const blocks: Block[] = []
   for (const block of message.content) {
     if (block.type === 'text' && typeof block.text === 'string') {
@@ -352,7 +385,7 @@ function assistantContent(message: Message): Block[] {
       blocks.push({ type: 'tool_use', id: toClaudeToolUseId(block.id), name: block.name, input: isRecord(parsed) ? parsed : {} })
       continue
     }
-    if (block.type === 'reasoning') {
+    if (block.type === 'reasoning' && allowSignedFallback) {
       const record = block as unknown as Record<string, unknown>
       const signature = asString(record.signature)
       const data = asString(record.data) ?? asString(record.redacted_data)
@@ -628,7 +661,7 @@ export function buildClaudeApiRequest(
       continue
     }
     if (message.role === 'assistant') {
-      entries.push({ role: 'assistant', content: assistantContent(message) })
+      entries.push({ role: 'assistant', content: assistantContent(message, options.model) })
       continue
     }
     entries.push({ role: 'user', content: userContent(message, images, entry) })
@@ -712,6 +745,16 @@ export function deriveClaudeApiBetas(
   const hasTopCompaction = body.compaction !== undefined
   const hasToolChangeBlocks = contentBlocks.some(block => block.type === 'tool_addition' || block.type === 'tool_removal')
   const hasInlineToolDefinition = contentBlocks.some(block => block.type === 'tool_addition' && isRecord(block.tool) && block.tool.type === 'tool_definition')
+  // The 1h cache tier is licensed by its own beta: sent without it, an
+  // `ttl: '1h'` marker is a field the gateway is not licensed for and gets
+  // dropped or rejected. Read off the finished body so the header follows the
+  // bytes, wherever the marker ended up (system, a message block, or a tool).
+  const systemBlocks = Array.isArray(body.system) ? body.system.filter(isRecord) : []
+  const toolBlocks = Array.isArray(body.tools) ? body.tools.filter(isRecord) : []
+  const hasOneHourCache = [...systemBlocks, ...contentBlocks, ...toolBlocks].some(
+    block => isRecord(block.cache_control) && block.cache_control.ttl === '1h',
+  )
+  if (hasOneHourCache) betas.push(CLAUDE_CODE_BETA_EXTENDED_CACHE_TTL)
   if (isRecord(body.thinking) && body.thinking.block_binding !== undefined) betas.push(CLAUDE_API_BETA_THINKING_BINDING)
   if (hasTopCompaction || hasCompactionBlock) betas.push(CLAUDE_API_BETA_COMPACT)
   if (hasInlineToolDefinition || (hasTopCompaction && hasToolChangeBlocks)) betas.push(CLAUDE_API_BETA_INLINE_TOOLS)

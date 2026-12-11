@@ -1,6 +1,6 @@
+import { readStreamLines } from '../common/sse-reader.ts'
 import {
   LlmAdapter,
-  ReasoningEffortId,
   resolveRetryPolicy,
   type GenerateOptions,
   type LlmModelInfo,
@@ -16,13 +16,13 @@ import { fetchWithContextBudgetRecovery } from '../common/context-budget-fetch.t
 import { STREAM_IDLE_TIMEOUT_CODE, STREAM_IDLE_TIMEOUT_MS, wrapStreamWithWatchdog, type StreamActivity } from '../common/idle-watchdog.ts'
 import { LlmError, normalizeGenerateOptions, type GenerateOptions as NormalizedGenerateOptions } from '../common/llm-compat.ts'
 import { SessionEffortMemory } from '../common/session-effort-memory.ts'
-import { outputReservation } from '../common/output-reservation.ts'
 import { sharedPrefixGroupKey, withStaticPrefixOrdering } from '../common/prefix-stability.ts'
 import type { PromptCacheOverride } from '../common/prompt-cache-policy.ts'
 import { fetchWithPrefixCoordination, PrefixRequestCoordinator } from '../common/prefix-request-coordinator.ts'
 import { promptCacheActivityStore } from '../common/cache-activity.ts'
 import { evaluateCacheHint } from '../common/cache-hint.ts'
 import { requestImageTargetOrOriginal, resolveRequestImages, type AttachmentImageReader } from '../common/request-images.ts'
+import { buildResolvedRegionalModelInfo, toRegionalModelInfo } from '../common/regional-adapter.ts'
 import {
   OPENCODE_ZEN_MODEL_CATALOG,
   openCodeZenModelOptions,
@@ -45,8 +45,8 @@ const RETRY_POLICY = resolveRetryPolicy({
 const prefixRequests = new PrefixRequestCoordinator({ waitMs: 2500 })
 const activityStore = promptCacheActivityStore(PROVIDER_ID)
 /**
- * Zen publishes no cache TTL. This value only drives the local warmup heuristic and the
- * composer hint; it never reaches the wire, so a wrong guess costs a hint, not a request.
+ * Zen 不公布缓存 TTL。这个值只喂本地的热缓存启发式与输入框提示，永远不上线：
+ * 猜错的代价是一条提示，不是一次请求。
  */
 const ASSUMED_CACHE_TTL_MS = 5 * 60_000
 
@@ -88,46 +88,30 @@ export class OpenCodeZenAdapter extends LlmAdapter {
   async listModels(provider?: string): Promise<readonly LlmModelInfo[]> {
     const settings = await this.settingsStore.read()
     if (!settings.enabled) return []
-    const live = this.catalog !== undefined && this.catalog.snapshot().fetchedAt > 0
     const options = openCodeZenModelOptions(this.entries(), settings)
-    // The bundled table is a cold-start placeholder with its own id vocabulary; filtering
-    // it through a live-captured whitelist would empty the picker, so only a live catalog is filtered.
-    const visible = live ? options.filter(model => model.enabled) : options
-    return visible.map(model => ({
-      provider: provider || PROVIDER_ID,
-      id: model.id,
-      name: model.name,
-      inputModalities: model.supportsImages ? ['text', 'image'] : ['text'],
-    }))
+    // 显式勾选就是用户意图，哪怕还没拉过实时目录：忽略它会让无 Key 的安装一直显示
+    // 用户已经关掉的模型。只有未设置过勾选（null）时才显示整个目录。
+    const visible = settings.enabledModelIds === null ? options : options.filter(model => model.enabled)
+    return visible.map(model => toRegionalModelInfo(provider || PROVIDER_ID, model))
   }
   resolveEntry(model: string): OpenCodeZenModelEntry {
-    this.entries()
-    const entry = this.entries().find(candidate => candidate.id === model)
-    if (entry !== undefined) return entry
-    return resolveOpenCodeZenModel(model)
+    return this.entries().find(candidate => candidate.id === model) ?? resolveOpenCodeZenModel(model)
   }
   async resolveModel(provider: string, model: string, signal?: AbortSignal): Promise<LlmResolvedModelInfo> {
-    this.entries()
     if (signal?.aborted) throw new LlmError(t('sc.modelResolveAborted', { provider: PROVIDER_NAME }), 'ABORTED')
     const settings = await this.settingsStore.read()
     const entry = this.resolveEntry(model)
-    const contextWindow = settings.contextWindowOverrides[model] ?? entry.contextWindow
-    const configured = settings.defaultReasoningEffort
-    const defaultEffort = configured !== null && entry.reasoningEfforts.includes(configured)
-      ? ReasoningEffortId(configured) : undefined
-    return {
-      provider, id: model, name: entry.name,
-      inputModalities: entry.supportsImages ? ['text', 'image'] : ['text'],
-      toolUpdate: 'in-history',
-      context: { contextWindow },
-      ...outputReservation(contextWindow, entry.maxOutputTokens),
-      ...(entry.reasoningEfforts.length === 0 ? {} : {
-        reasoning: {
-          efforts: entry.reasoningEfforts.map(effort => ({ id: ReasoningEffortId(effort), name: effort })),
-          ...(defaultEffort === undefined ? {} : { defaultEffort }),
-        },
-      }),
-    }
+    return buildResolvedRegionalModelInfo({
+      provider,
+      model,
+      name: entry.name,
+      supportsImages: entry.supportsImages,
+      contextWindowOverride: settings.contextWindowOverrides[model],
+      defaultContextWindow: entry.contextWindow,
+      declaredMaxOutputTokens: entry.maxOutputTokens,
+      efforts: entry.reasoningEfforts,
+      configuredEffort: settings.defaultReasoningEffort,
+    })
   }
   async prepareCall(provider: string, model: string, signal?: AbortSignal): Promise<PreparedAdapterCall> {
     return { model: await this.resolveModel(provider, model, signal), stream: options => this.stream(options) }
@@ -152,8 +136,8 @@ export class OpenCodeZenAdapter extends LlmAdapter {
     const startedAt = Date.now()
     const headers = { ...openCodeZenHeaders(credentials, openCodeZenSessionId(options.sessionId)), accept: 'text/event-stream' }
     const tier = credentials?.apiKey == null ? 'keyless' : 'keyed'
-    // The listing names the shape; when an account cannot use it the chat shape still answers
-    // for the same model, so one silent fallback beats a model that looks available and fails.
+    // 目录点名了形状；账号用不了时 chat 形状对同一个模型仍然能答，
+    // 所以静默降一次级，好过一个"看起来可用、一调用就失败"的模型。
     let protocol = entry.protocol
     let response: Response
     try {
@@ -178,8 +162,8 @@ export class OpenCodeZenAdapter extends LlmAdapter {
     }
     if (!response.ok) throw classifyOpenCodeZenFailure(response.status, (await response.text().catch(() => '')).slice(0, 600))
     let measured: OpenCodeZenUsageMetadata | null = null
-    // One measurement path for all three shapes: the usage chunk is the contract, and the
-    // Responses reader's own metadata only fills in when the stream carried no usage event.
+    // 三种形状共用一条计量路径：usage 块才是契约，Responses 读取器自带的元数据
+    // 只在流里没有 usage 事件时补位。
     const measure = (chunks: StreamChunk[]): StreamChunk[] => {
       for (const chunk of chunks) {
         if (chunk.type !== 'usage') continue
@@ -193,7 +177,6 @@ export class OpenCodeZenAdapter extends LlmAdapter {
       }
       return chunks
     }
-    let reader: ReadableStreamDefaultReader<Uint8Array> | null = null
     try {
       if (protocol === 'responses') {
         for await (const chunk of streamOpenCodeZenResponses(response, signal, activity, usage => { if (usage !== null) measured = usage })) {
@@ -202,37 +185,21 @@ export class OpenCodeZenAdapter extends LlmAdapter {
         return
       }
       if (response.body === null) throw new LlmError(t('sc.emptyBody', { provider: PROVIDER_NAME }), 'PROVIDER_ERROR')
-      reader = response.body.getReader()
-      const decoder = new TextDecoder()
       const driver = createOpenCodeZenLineDriver(protocol)
-      let buffer = ''
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) break
-        if (value !== undefined && value.byteLength > 0) activity?.pulse()
-        buffer += decoder.decode(value, { stream: true })
-        const lines = buffer.split('\n')
-        buffer = lines.pop() ?? ''
-        for (const line of lines) {
-          activity?.pulse()
-          for (const chunk of measure(driver.process(line))) yield chunk
-          if (driver.finished()) return
-        }
+      for await (const line of readStreamLines(response.body, { activity, cancelOnEarlyReturn: true })) {
+        for (const chunk of measure(driver.process(line))) yield chunk
+        if (driver.finished()) return
       }
-      buffer += decoder.decode()
-      if (buffer.trim() !== '') for (const line of buffer.split('\n')) for (const chunk of measure(driver.process(line))) yield chunk
       if (!driver.finished()) {
         driver.assertComplete()
         for (const chunk of measure(driver.close())) yield chunk
       }
       return
     } finally {
-      void reader?.cancel().catch(() => undefined)
       const usage = measured as OpenCodeZenUsageMetadata | null
       if (usage !== null) {
         recordOpenCodeZenCacheUsage(usage)
-        const totalTokens = openCodeZenPromptTokens(usage)
-        activityStore.record(options.sessionId, totalTokens, startedAt)
+        activityStore.record(options.sessionId, openCodeZenPromptTokens(usage), startedAt)
       }
     }
   }

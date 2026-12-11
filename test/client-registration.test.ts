@@ -2,6 +2,20 @@
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { describe, expect, it, vi } from 'vitest'
+
+/**
+ * The platform primitives, stood in for.
+ *
+ * In production the shell seeds this module into the frozen module table
+ * (`PLATFORM_MODULES` in `@deepseek-ai/dsh-client-web`) and every plugin resolves
+ * the same copy through the loader's `require`. Under Vitest there is no shell,
+ * and the published package pulls runtime deps (`clsx`, `shiki`) this bundle
+ * never touches — so the registration tests only need the module to exist.
+ */
+vi.mock('@deepseek-ai/dsh-client-ui-primitives', () => ({
+  Tooltip: ({ children }: { children: unknown }) => children,
+  IconInfoOutlineRegular: () => null,
+}))
 import { CODEX_MODEL_CATALOG } from '../src/shared/model-catalog.ts'
 import { CodexSubscriptionSection, parseCapacity } from '../src/client/CodexSubscriptionSection.tsx'
 import { ProviderHubSection } from '../src/client/ProviderHubSection.tsx'
@@ -296,9 +310,11 @@ describe('client registration', () => {
     expect(localeNamespaces).toContain('dsh-claude-api')
     expect(document.getElementById('dsh-claude-api-settings-style')).not.toBeNull()
 
-    // The composer quota capsules were removed, so the input row registers nothing
-    // and the hub is the plugin's only injected slot.
-    expect(injectedSlots).toEqual(['plugins.bundle.config'])
+    // The composer quota capsules were removed. Two slots are injected now: the
+    // bundle's page on the Plugins page, and the seed switch in the composer's
+    // model menu — the one package-wide switch, which belongs next to the model
+    // and reasoning rows rather than inside a line's card.
+    expect(injectedSlots).toEqual(['plugins.bundle.config', 'conversation.input.model.options'])
     // Settings no longer carries a section of its own: every line lives in this
     // bundle, so their controls live on the bundle's own page on the Plugins page.
     expect(registrations.filter((registration) => registration.name === 'settings.section')).toEqual([])
@@ -313,12 +329,17 @@ describe('client registration', () => {
       }),
     ])
     expect(registrations.filter((registration) => registration.name === 'plugins.row.config')).toEqual([])
-    // The hub-wide switch reads the settings service through `reflect`, so an
-    // absent one leaves the switch out instead of taking the page down. Its
-    // inject factory must therefore run (and answer) without that service.
-    const bundleEntry = registrations.find((registration) => registration.name === 'plugins.bundle.config')
-    expect(typeof bundleEntry?.inject).toBe('function')
-    expect((bundleEntry!.inject as () => Record<string, unknown>)()).toEqual({ configForms: undefined })
+    // The seed switch reads the settings service through `reflect`, so an absent
+    // one leaves the row out instead of taking the menu down. Its inject factory
+    // must therefore run (and answer) without that service.
+    const seedEntry = registrations.find((registration) => registration.name === 'conversation.input.model.options')
+    expect(seedEntry).toMatchObject({ id: 'dsh-multi-provider:seed', order: 100 })
+    expect(typeof seedEntry?.inject).toBe('function')
+    // The inject face hands the row a *reader*, not the service: the read has to
+    // happen at render time so an absent service costs the row and nothing else.
+    const seat = (seedEntry!.inject as () => { configForms: () => unknown })()
+    expect(typeof seat.configForms).toBe('function')
+    expect(seat.configForms()).toBeUndefined()
     // The service is never declared optional-but-required: `inject` would make it
     // required and take every line's page down on a host that lacks it.
     expect(inject).not.toContain('configForms')

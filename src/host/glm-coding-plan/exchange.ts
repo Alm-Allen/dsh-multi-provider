@@ -37,6 +37,8 @@
  */
 
 import type { GlmAllowanceKind, GlmRegion } from '../../shared/glm-coding-plan-contracts.ts'
+import { asRecord } from '../common/json-utils.ts'
+import { nonEmptyString as asString } from '../common/regional-token-store.ts'
 import {
   DISCOVERY_TIMEOUT_MS,
   ERROR_CODE,
@@ -125,16 +127,6 @@ export interface GlmExchangeOptions {
 // ---------------------------------------------------------------------------
 // 小工具
 // ---------------------------------------------------------------------------
-
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : undefined
-}
-
-function asString(value: unknown): string | undefined {
-  return typeof value === 'string' && value !== '' ? value : undefined
-}
 
 function withTimeout(signal: AbortSignal | undefined, ms: number): AbortSignal {
   const timeout = AbortSignal.timeout(ms)

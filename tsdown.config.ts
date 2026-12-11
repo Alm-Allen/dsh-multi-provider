@@ -8,6 +8,12 @@ const clientExternals = [
   'react-dom/client',
   '@deepseek-ai/cordis',
   '@deepseek-ai/dsh-client-ui-slots',
+  // A platform word: the shell seeds one instance into the frozen module table
+  // (`PLATFORM_MODULES` in `@deepseek-ai/dsh-client-web`, present since at least
+  // 0.2.2-rc.3), so this bundle must resolve it through the loader's `require`.
+  // Bundling it would give this plugin its own Tooltip and its own copy of the
+  // `--dsw-*` primitives — a second styling universe inside one page.
+  '@deepseek-ai/dsh-client-ui-primitives',
   '@deepseek-ai/dsh-client-runtime/client',
 ]
 

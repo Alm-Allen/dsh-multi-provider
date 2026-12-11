@@ -119,6 +119,7 @@
  */
 
 import { createHash } from 'node:crypto'
+import { asRecord, isRecord } from '../common/json-utils.ts'
 import {
   ANTHROPIC_VERSION,
   API_BASE,
@@ -164,14 +165,6 @@ import type { ClaudeCredentials } from './token-store.ts'
 // is not what was documented has to degrade to "not stated" rather than throw
 // somewhere the caller cannot see it.
 // ---------------------------------------------------------------------------
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return isRecord(value) ? value : undefined
-}
 
 /** A non-blank string, or undefined. Numeric values are NOT coerced here. */
 function asString(value: unknown): string | undefined {

@@ -34,6 +34,7 @@ import {
 } from '../common/account-pool.ts'
 import { t } from '../common/i18n/index.ts'
 import { poolQuota, quotaWindow } from '../common/account-quota.ts'
+import { isRecord } from '../common/json-utils.ts'
 import { dshHomeDir } from '../common/home.ts'
 import type { CredentialStore } from '../token-store.ts'
 import type {
@@ -63,10 +64,6 @@ import {
   STEP_CODE_CREDENTIAL_NOT_REFRESHABLE,
   type StepCodeStoredCredential,
 } from './oauth.ts'
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 /**
  * 号池里存的一份凭据。

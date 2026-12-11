@@ -120,8 +120,10 @@ export function buildRelayOneResponsesRequest(
       else input.push({ role: 'user', content: [{ type: 'input_text', text: 'Tool result for unavailable call ' + callId + ':\n' + output }] })
       continue
     }
+    // 回放只认本线路自己写下的输出项：历史里可能混着别的线路（同一份记录会被两条
+    // OpenCode 线路复用），把别家的 function_call 原样发过去会被当成这一轮的输出。
     const replay = message.role === 'assistant'
-      ? relayOneReplayOutputItems(message)?.filter(item => item.type !== 'compaction'
+      ? relayOneReplayOutputItems(message, { provider: 'relayone', model: options.model })?.filter(item => item.type !== 'compaction'
         || (nativeCompaction !== null && index === nativeCompaction.index)) ?? null
       : null
     const content = responseMessageContent(message, images, entry.supportsImages)

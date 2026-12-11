@@ -28,6 +28,7 @@ import { createHash } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import z from '@deepseek-ai/schemastery'
 import { t } from '../common/i18n/index.ts'
+import { isRecord } from '../common/json-utils.ts'
 import type { CredentialStore } from '../token-store.ts'
 import { WindowsDpapiCredentialStore } from '../token-store-windows.ts'
 import { MacKeychainCredentialStore } from '../token-store-macos.ts'
@@ -107,10 +108,6 @@ export interface StepCodeCredentials {
   source?: typeof STEPCODE_CREDENTIAL_SOURCE
   /** 读的是哪个文件，卡片照它显示。 */
   sourcePath?: string
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function asString(value: unknown): string | undefined {

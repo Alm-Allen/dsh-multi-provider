@@ -26,7 +26,7 @@
 
 import { randomUUID, createHash } from 'node:crypto'
 import type { QoderModelEntry } from './model-catalog.ts'
-import { PROVIDER_ID, PROVIDER_NAME, QODER_MAX_OUTPUT_TOKENS, convergeQoderEffort } from './types.ts'
+import { PROVIDER_ID, PROVIDER_NAME, QODER_DEFAULT_MAX_OUTPUT_TOKENS, convergeQoderEffort } from './types.ts'
 import type { QoderReasoningEffort } from '../../shared/qoder-contracts.ts'
 import { CONTEXT_OVERFLOW_CODE, isContextOverflow, isHttpContextOverflow } from '../common/context-overflow.ts'
 import {
@@ -111,6 +111,11 @@ function optionalBoolean(value: unknown): boolean | undefined {
 
 function numberOr(value: unknown, fallback: number): number {
   return optionalNumber(value) ?? fallback
+}
+
+/** 输出上限只认正整数；0 或小数一律当作没写，让解析链继续往下走。 */
+function positiveOutputLimit(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : undefined
 }
 
 /**
@@ -601,6 +606,15 @@ export interface QoderChatRequestContext {
    * 同一次提问的每一步工具轮次必须发同一个时刻，否则上游按每一步各记一个回合。
    */
   businessBeginAt?: number
+  /**
+   * 覆盖算出来的 `request_set_id`。
+   *
+   * 触顶续写属于同一个用户轮次：两次请求必须是同一个 id，否则上游把一次提问记成两次。
+   * 缺省时按本次消息现算（工具步进与并发请求都走这条路）。
+   */
+  requestSetId?: string
+  /** 覆盖算出来的 `business.name`；续写必须沿用首段的名称（同一次提问只该有一个名字）。 */
+  businessName?: string
   /** DSH 会话 id（缓存亲和的稳定段之外的那一段）。 */
   sessionId?: string
   /**
@@ -684,12 +698,12 @@ export function buildQoderChatRequest(
 
   const entry = context.entry
   const modelKey = context.modelKey
-  // 上游参数校验的硬上限：DSH 按旧模型元数据可能传 131072，这里必须钳回 32768，
-  // 否则请求在到达模型前就被 400 拒绝；比上限小得多的请求保持原值。
-  const outputLimit = Math.min(
-    request.defaultMaxTokens ?? entry?.defaultMaxTokens ?? QODER_MAX_OUTPUT_TOKENS,
-    QODER_MAX_OUTPUT_TOKENS,
-  )
+  // 预算由适配器按「目录声明 → QCS 逐模型覆盖 → QCS 默认值」解析后传进来。
+  // DSH 仍可能按旧模型元数据传更大的值，因此只钳到当前模型预算，不再全局写死 32K。
+  const outputLimit = positiveOutputLimit(request.defaultMaxTokens)
+    ?? positiveOutputLimit(entry?.catalogMaxTokens)
+    ?? positiveOutputLimit(entry?.defaultMaxTokens)
+    ?? QODER_DEFAULT_MAX_OUTPUT_TOKENS
   const maxTokens = Math.max(1, Math.min(options.maxTokens ?? outputLimit, outputLimit))
   const tools = options.tools && options.tools.length > 0
     ? options.tools.map((tool) => ({
@@ -702,7 +716,7 @@ export function buildQoderChatRequest(
     messages[index] = guardQoderWireMessage(messages[index]!)
   }
   // 按用户轮次稳定（工具步进不换）与每次请求唯一，两者分工见各自的注释。
-  const requestSetId = qoderRequestSetId(context.sessionId, options.messages)
+  const requestSetId = context.requestSetId ?? qoderRequestSetId(context.sessionId, options.messages)
   const requestId = randomUUID()
 
   const thinking = resolveQoderThinking(options.reasoningEffort, request)
@@ -714,7 +728,7 @@ export function buildQoderChatRequest(
     if (thinking.reasoning_effort !== undefined) parameters.reasoning_effort = thinking.reasoning_effort
   }
 
-  const businessName = qoderBusinessName(options.messages)
+  const businessName = context.businessName ?? qoderBusinessName(options.messages)
 
   // 字段顺序按 fixture 的 lexical 序（它是签名覆盖的字节的一部分；顺序本身
   // 不影响服务端，但固定顺序让 fixture 对照与排障可读）。
@@ -1232,13 +1246,21 @@ export function closeQoderStream(state: QoderStreamState): StreamChunk[] {
  * 就不写标记（而不是写一个空数组）：空数组会让回放侧以为「每个块都没标记」，
  * 而缺少标记本来就会被跳过 —— 两种情形该有不同的计数。
  */
-function qoderReplayState(state: QoderStreamState): { response: unknown; blocks: unknown[] } | undefined {
-  if (state.replayModel === null) return undefined
-  if (!state.blocks.some((block) => block.type === 'reasoning')) return undefined
+/** 按块索引生成来源标记；无推理块时省略（避免空数组被误判为「每块均未标记」）。 */
+export function qoderReplayStateFor(
+  blocks: readonly OutboundContentBlock[],
+  modelKey: string | null,
+): { response: unknown; blocks: unknown[] } | undefined {
+  if (modelKey === null) return undefined
+  if (!blocks.some((block) => block.type === 'reasoning')) return undefined
   return {
-    response: { provider: PROVIDER_ID, model: state.replayModel, form: 'plaintext' },
-    blocks: state.blocks.map((block) => (block.type === 'reasoning' ? {} : null)),
+    response: { provider: PROVIDER_ID, model: modelKey, form: 'plaintext' },
+    blocks: blocks.map((block) => (block.type === 'reasoning' ? {} : null)),
   }
+}
+
+function qoderReplayState(state: QoderStreamState): { response: unknown; blocks: unknown[] } | undefined {
+  return qoderReplayStateFor(state.blocks, state.replayModel)
 }
 
 /**

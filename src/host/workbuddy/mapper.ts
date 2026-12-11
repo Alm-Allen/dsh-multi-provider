@@ -1,31 +1,17 @@
 /**
- * Wire mapping for the WorkBuddy / CodeBuddy subscription chat endpoint.
- *
- * The endpoint is OpenAI Chat Completions shaped, but with three measured
- * deviations from the OpenAI default that this module exists to absorb:
- *
- * 1. **Stream only.** `stream: false` answers 400 `code 11101`. The request
- *    builder therefore always sends `stream: true`, and there is no
- *    non-streaming code path to keep in sync.
- * 2. **A leading system message is mandatory on the international backend.**
- *    A request whose first message is a user turn answers 400 `code 11128`
- *    ("first message is not system prompt"). {@link buildChatRequest} injects
- *    one when the caller supplied none, so a hand-built one-shot request cannot
- *    trip this. Note that the same code is also the gateway's channel-verification
- *    refusal (`msg: "conversation id missing"`), which the conversation header
- *    group this route sends is what satisfies — see `conversationHeaders` in
- *    `client.ts`. A history that is already correct can still answer 11128 for
- *    that second reason, so the code alone does not implicate the messages.
- * 3. **Reasoning rides `delta.reasoning_content`,** not OpenAI's
- *    `reasoning_summary`, and is emitted as its own DSH reasoning block.
+ * Wire mapping for the WorkBuddy / CodeBuddy subscription chat endpoint. The endpoint is OpenAI Chat
+ * Completions shaped, but with three measured deviations from the OpenAI default that this module
+ * exists to absorb: **Stream only.** `stream: false` answers 400 `code 11101`. The request builder
+ * therefore always sends `stream: true`, and there is no non-streaming code path to keep in sync.
  */
 
+import { asString, isRecord, safeJsonParse } from '../common/json-utils.ts'
 import { CONTEXT_OVERFLOW_CODE, isContextOverflow } from '../common/context-overflow.ts'
 import {
+  LlmError,
   extractSystemText,
   leadingSystemEndIndex,
   midConversationSystemToUserMessage,
-  LlmError,
   type ContentBlock,
   type OutboundContentBlock,
   type FinishReason,
@@ -52,6 +38,8 @@ import {
 } from '../common/request-images.ts'
 import { stripMetaSchema } from '../common/tool-schema.ts'
 import { maxOutputTokensFor } from './model-catalog.ts'
+import { PROVIDER_ID } from './types.ts'
+import { createThinkTagState, feedThinkTag, type ThinkTagState } from './think-tag.ts'
 import {
   printedCallHoldIndex,
   printedCallLooksComplete,
@@ -59,26 +47,10 @@ import {
   type PrintedToolCall,
 } from './dsml.ts'
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function asString(value: unknown): string | undefined {
-  return typeof value === 'string' ? value : undefined
-}
-
 /** 一帧线上数据携带的工具调用编号；空字符串等于没有编号。 */
 function wireToolCallId(value: unknown): string | undefined {
   const id = asString(value)
-  return id === undefined || id === '' ? undefined : id
-}
-
-function safeJsonParse(text: string): unknown {
-  try {
-    return JSON.parse(text) as unknown
-  } catch {
-    return undefined
-  }
+  return id === undefined || id.trim() === '' ? undefined : id
 }
 
 function stripNulls(text: string): string {
@@ -86,19 +58,11 @@ function stripNulls(text: string): string {
 }
 
 /**
- * Exact third-party coding-agent identity preambles the WorkBuddy gateway WAF
- * blocks with HTTP 400 `code 11128` ("Illegal API invocation from an unapproved
- * channel") when they appear verbatim in outbound `system` or `assistant`
- * messages (or serialized tool-call arguments).
- *
- * Each entry replaces only the confirmed contiguous trigger phrase with a
- * neutral wording so the surrounding instructions keep their meaning:
- * - `You are an AI agent powered by DeepSeek Harness.` (measured on CN
- *   `copilot.tencent.com`: exact line triggers 11128 in system/assistant;
- *   `AI assistant` passes 200 on both CN and INTL).
- * - Claude Code, Codex CLI, OhMyOpenCode, and `x-anthropic-billing-header`
- *   (measured on both CN and INTL gateways: each triggers 11128 verbatim and
- *   passes 200 after the minimal rewrite).
+ * Exact third-party coding-agent identity preambles the WorkBuddy gateway WAF blocks with HTTP 400
+ * `code 11128` ("Illegal API invocation from an unapproved channel") when they appear verbatim in
+ * outbound `system` or `assistant` messages (or serialized tool-call arguments). Each entry replaces
+ * only the confirmed contiguous trigger phrase with a neutral wording so the surrounding instructions
+ * keep their meaning.
  */
 const IDENTITY_FINGERPRINT_REWRITES: readonly (readonly [string, string])[] = [
   [
@@ -148,23 +112,12 @@ export function sanitizeText(text: string): string {
  */
 const IMPLICIT_SYSTEM_PROMPT = 'You are a helpful assistant.'
 
-// ---------------------------------------------------------------------------
-// Durable request images
-// ---------------------------------------------------------------------------
-
 /**
- * The image seam is the SHARED kernel's, not this route's own.
- *
- * The old copy here carried a private 12 MB budget while the shared kernel
- * bounds a request at {@link MAX_REQUEST_IMAGE_BYTES} (1.5 MB), and the adapter
- * answered no `imageRequestTarget` at all — so the harness downscaled for a
- * ceiling this mapper never applied, and the body could still exceed the one
- * the kernel had already paid for. Re-exporting the kernel here keeps the
- * projection, the budget and the target a single number.
- *
- * What stays route-specific is only what the WIRE shape needs ({@link
- * MAX_REQUEST_IMAGE_BYTES} is imported for the doc link and the tests that pin
- * it): the chat and Messages builders both consume the same resolution.
+ * The image seam is the SHARED kernel's, not this route's own. {@link MAX_REQUEST_IMAGE_BYTES} (1.5 MB), and the adapter answered no
+ * `imageRequestTarget` at all — so the harness downscaled for a ceiling this mapper never applied, and the body could still exceed the
+ * one the kernel had already paid for. Re-exporting the kernel here keeps the projection, the budget and the target a single number.
+ * What stays route-specific is only what the WIRE shape needs ({@link MAX_REQUEST_IMAGE_BYTES} is imported for the doc link and the
+ * tests that pin it): the chat and Messages builders both consume the same resolution.
  */
 export {
   MAX_REQUEST_IMAGE_BYTES,
@@ -179,10 +132,6 @@ export {
   stripMetaSchema,
 }
 export type { AttachmentImageReader, ResolvedRequestImage, ResolvedRequestImages }
-
-// ---------------------------------------------------------------------------
-// Message projection
-// ---------------------------------------------------------------------------
 
 function textOf(content: unknown): string {
   if (typeof content === 'string') return sanitizeText(content)
@@ -262,7 +211,7 @@ function nonSystemMessages(options: GenerateOptions): Message[] {
   return out
 }
 
-/** Collect every system contribution into the single leading system message. */
+/** Collect leading contiguous system contributions into the single leading system message. */
 function leadingSystemText(options: GenerateOptions): string | undefined {
   const parts: string[] = []
   if (typeof options.system === 'string' && options.system.trim() !== '') parts.push(sanitizeText(options.system))
@@ -273,10 +222,6 @@ function leadingSystemText(options: GenerateOptions): string | undefined {
   }
   return parts.length === 0 ? undefined : parts.join('\n\n')
 }
-
-// ---------------------------------------------------------------------------
-// OpenAI Chat Completions request
-// ---------------------------------------------------------------------------
 
 type OpenAIMessage = Record<string, unknown>
 
@@ -305,9 +250,91 @@ function openAIUserContent(message: Message, images: ResolvedRequestImages): str
   return parts
 }
 
-function openAIAssistantContent(message: Message): { content: string; toolCalls: OpenAIMessage[] } {
+/**
+ * Current WorkBuddy chat models live-verified (2026-12-08) to forward historical
+ * `assistant.reasoning` on both same-turn tool loops and cross-turn history
+ * (`reasoning_content` is dropped gateway-wide).
+ *
+ * Exact wire ids only — Kimi, Step, legacy lines (V4-Pro/V4-Flash/V3.2, GLM-5.2/5.0,
+ * MiniMax M3-Pay/M2.7), dynamic routes, offline (`11102`) ids, signed/encrypted
+ * external families, and unknown point versions stay excluded.
+ */
+const WORKBUDDY_OWN_REASONING_REPLAY_MODELS: ReadonlySet<string> = new Set([
+  // MiniMax (cn / intl)
+  'minimax-m4',
+  'minimax-m3.1-flash',
+  // GLM (cn / intl)
+  'glm-5.4',
+  'glm-5.3',
+  'glm-5.3-flash',
+  'glm-5.3-flashx',
+  // DeepSeek (cn / intl)
+  'deepseek-v4.1-flash',
+  'deepseek-v4.1-flash-sg',
+  // MiMo (cn)
+  'mimo-v2.6-pro',
+  // Hunyuan Hy4 (cn)
+  'hy4std',
+  'hy4flash',
+  'hy4flash-free',
+  // Independent gateway id (cn; no canonical model assignment)
+  'space-bunny',
+])
+
+export function workBuddySupportsOwnReasoningReplay(model: unknown): boolean {
+  return typeof model === 'string' && WORKBUDDY_OWN_REASONING_REPLAY_MODELS.has(model.trim().toLowerCase())
+}
+
+/**
+ * Extract historical reasoning produced by this WorkBuddy model itself.
+ *
+ * When `replayState` is present, require exact provider/model match and per-block markers.
+ * When absent (messages written before `replayState` tagging), fall back to exact `source`
+ * identity (`kind === 'model'`, `provider === PROVIDER_ID`, `model === model`) so existing
+ * sessions keep continuity while cross-provider and cross-model traces stay rejected.
+ */
+function extractOwnReasoning(message: Message, model: string): string | null {
+  if (!workBuddySupportsOwnReasoningReplay(model)) return null
+  const source = isRecord(message.source) ? message.source : undefined
+  if (source === undefined) return null
+  const replayState = isRecord(source.replayState) ? source.replayState : undefined
+  const parts: string[] = []
+  if (replayState !== undefined) {
+    const response = isRecord(replayState.response) ? replayState.response : undefined
+    if (response?.provider !== PROVIDER_ID || response.model !== model || !Array.isArray(replayState.blocks)) {
+      return null
+    }
+    const markers = replayState.blocks as unknown[]
+    for (const [index, block] of message.content.entries()) {
+      if (!isRecord(block) || block.type !== 'reasoning') continue
+      if (markers[index] === undefined || markers[index] === null) continue
+      if (typeof block.text !== 'string') continue
+      const sanitized = sanitizeText(block.text)
+      if (sanitized.trim() !== '') parts.push(sanitized)
+    }
+  } else {
+    if (source.kind !== 'model' || source.provider !== PROVIDER_ID || source.model !== model) {
+      return null
+    }
+    for (const block of message.content) {
+      if (!isRecord(block) || block.type !== 'reasoning') continue
+      if (typeof block.text !== 'string') continue
+      const sanitized = sanitizeText(block.text)
+      if (sanitized.trim() !== '') parts.push(sanitized)
+    }
+  }
+  const joined = parts.join('')
+  return joined === '' ? null : joined
+}
+
+function openAIAssistantContent(
+  message: Message,
+  model: string,
+): { content: string; toolCalls: OpenAIMessage[]; reasoning?: string } {
   const textParts: string[] = []
   const toolCalls: OpenAIMessage[] = []
+  // 历史思考只回放本线路本模型自己的；别的模型留下的思考会被当成它自己的写法继续沿用。
+  const ownReasoning = extractOwnReasoning(message, model)
   for (const block of message.content) {
     if (!isRecord(block)) continue
     if (block.type === 'text' && typeof block.text === 'string') textParts.push(sanitizeText(block.text))
@@ -318,15 +345,14 @@ function openAIAssistantContent(message: Message): { content: string; toolCalls:
         function: { name: block.name, arguments: toolCallArguments(block.arguments) },
       })
     }
-    // Reasoning blocks are never replayed: the endpoint does not accept a
-    // thinking block without the signature that produced it.
   }
-  return { content: textParts.join(''), toolCalls }
+  const reasoning = ownReasoning ?? undefined
+  return {
+    content: textParts.join(''),
+    toolCalls,
+    ...(reasoning === undefined ? {} : { reasoning }),
+  }
 }
-
-// ---------------------------------------------------------------------------
-// History repair
-// ---------------------------------------------------------------------------
 
 /** Whether one wire message is an assistant turn. */
 function isAssistantTurn(message: OpenAIMessage): boolean {
@@ -364,15 +390,10 @@ function appendAssistantText(base: string, extra: string): string {
 }
 
 /**
- * Fold adjacent assistant turns that each carry tool calls into one turn.
- *
- * A parallel batch the harness serialized as two assistant messages is one
- * batch to the upstream, and only one assistant turn may declare it: a gateway
- * that sees the batch split rejects every later turn of that conversation. Text
- * is concatenated and the calls are appended in order, ids untouched. A tool
- * result between two assistant turns is what proves they are separate turns,
- * so only the immediately adjacent run is merged — the following tool results
- * keep their own order.
+ * Fold adjacent assistant turns that each carry tool calls into one turn. A parallel batch the harness
+ * serialized as two assistant messages is one batch to the upstream, and only one assistant turn may
+ * declare it: a gateway that sees the batch split rejects every later turn of that conversation. Text
+ * is concatenated and the calls are appended in order, ids untouched.
  */
 function mergeSplitToolCallBatches(messages: readonly OpenAIMessage[]): OpenAIMessage[] {
   const repaired: OpenAIMessage[] = []
@@ -389,10 +410,16 @@ function mergeSplitToolCallBatches(messages: readonly OpenAIMessage[]): OpenAIMe
     ) {
       // The guard above already proved at least one of the two turns carries
       // calls, so the merged turn always declares them.
+      const prevReasoning = typeof previous.reasoning === 'string' ? previous.reasoning : undefined
+      const nextReasoning = typeof message.reasoning === 'string' ? message.reasoning : undefined
+      const mergedReasoning = prevReasoning !== undefined && nextReasoning !== undefined
+        ? appendAssistantText(prevReasoning, nextReasoning)
+        : prevReasoning ?? nextReasoning
       repaired[repaired.length - 1] = {
         ...previous,
         content: appendAssistantText(previousText, text),
         tool_calls: [...toolCallsOf(previous), ...calls],
+        ...(mergedReasoning === undefined ? {} : { reasoning: mergedReasoning }),
       }
       continue
     }
@@ -402,17 +429,10 @@ function mergeSplitToolCallBatches(messages: readonly OpenAIMessage[]): OpenAIMe
 }
 
 /**
- * The text an assistant tool call is answered with when its result never came.
- *
- * This text is invented on purpose, exactly as the sibling gateway invents it:
- * an interrupted run leaves the call declared with no `role: "tool"` reply, and
- * the upstream rejects the whole turn rather than the missing result. Sending a
- * sentence the model can read beats both alternatives — dropping the call
- * silently rewrites history the model already saw (and leaves the *next*
- * assistant turn referring to a call that is no longer there), while dropping
- * the turn throws away the rest of the conversation's context. The wording is
- * deliberately unlike a real tool output: it is short, says it failed, and
- * carries no content that could be mistaken for a result.
+ * The text an assistant tool call is answered with when its result never came. This text is invented
+ * on purpose, exactly as the sibling gateway invents it: an interrupted run leaves the call declared
+ * with no `role: "tool"` reply, and the upstream rejects the whole turn rather than the missing
+ * result.
  */
 const NO_TOOL_RESULT_TEXT = '[no result: the tool call did not complete]'
 
@@ -501,11 +521,12 @@ export function buildChatRequest(
       continue
     }
     if (message.role === 'assistant') {
-      const { content, toolCalls } = openAIAssistantContent(message)
+      const { content, toolCalls, reasoning } = openAIAssistantContent(message, options.model)
       const entry: OpenAIMessage = { role: 'assistant', content }
       if (toolCalls.length > 0) entry.tool_calls = toolCalls
+      if (reasoning !== undefined) entry.reasoning = reasoning
       // An assistant turn with neither text nor calls carries nothing here.
-      if (content !== '' || toolCalls.length > 0) messages.push(entry)
+      if (content !== '' || toolCalls.length > 0 || reasoning !== undefined) messages.push(entry)
       continue
     }
     const content = openAIUserContent(message, images)
@@ -514,24 +535,20 @@ export function buildChatRequest(
   }
 
   const effort = options.reasoningEffort === undefined ? undefined : String(options.reasoningEffort)
-  // Two repairs run between the projection and the body, in this order: a batch
-  // that was split is folded back into one assistant turn, then every call that
-  // turn declares is guaranteed an answer. Nothing else is invented: an empty
-  // `reasoning_content` backfill was measured against both deployments on
-  // 2026-10-18 and neither requires it, so the field is not sent
-  // (`scripts/probe-workbuddy-assumptions.probe.ts`).
-  const repairedMessages = fillMissingToolResults(mergeSplitToolCallBatches(messages))
+  // Two repairs run between the projection and the body, in this order: a batch that was split is folded
+  // back into one assistant turn, then every call that turn declares is guaranteed an answer. Nothing
+  // else is invented: an empty `reasoning_content` backfill is not required by either deployment, so
+  // the field is not sent.
+  const repairedMessages = guardEmptyTextParts(fillMissingToolResults(mergeSplitToolCallBatches(messages)))
   const body: Record<string, unknown> = {
     model: options.model,
     messages: repairedMessages,
     stream: true,
     stream_options: { include_usage: true },
-    // The desktop client asks the gateway to hold the conversation's prompt
-    // cache for the long window on every chat it sends; without the field the
-    // gateway falls back to its own default and a long agent session re-sends
-    // its prefix uncached on each step. The value is part of the verified
-    // desktop request form rather than a preference, which is why it is a
-    // constant here and not a setting.
+    // The desktop client asks the gateway to hold the conversation's prompt cache for the long window on
+    // every chat it sends; without the field the gateway falls back to its own default and a long agent
+    // session re-sends its prefix uncached on each step. The value is part of the verified desktop request
+    // form rather than a preference, which is why it is a constant here and not a setting.
     cache_retention: LONG_CACHE_RETENTION,
     max_tokens: clampMinimumOutput(options.model, options.maxTokens ?? maxOutputTokensFor(options.model)),
     ...(options.temperature === undefined ? {} : { temperature: options.temperature }),
@@ -550,10 +567,6 @@ export function buildChatRequest(
   return body
 }
 
-// ---------------------------------------------------------------------------
-// Streaming
-// ---------------------------------------------------------------------------
-
 interface PendingToolCall {
   blockIndex: number
   id: string
@@ -566,6 +579,8 @@ interface PendingToolCall {
 
 export interface WorkBuddyStreamState {
   blocks: OutboundContentBlock[]
+  /** Model id for `finish.replayState` isolation on lines opted into own-reasoning replay. */
+  replayModel: string | null
   current: { index: number; type: 'text' | 'reasoning'; text: string } | null
   /** wire tool index -> accumulating call. */
   toolCalls: Map<number, PendingToolCall>
@@ -582,6 +597,12 @@ export interface WorkBuddyStreamState {
   cacheWriteTokens: number
   reasoningTokens: number
   sawUsage: boolean
+  /** Credits the gateway billed this reply (`usage.credit`); null when the final frame named none. */
+  credit: number | null
+  /** Promotional quota the final frame reported for this model, when it reported one. */
+  quota: WorkBuddyUsageQuota | null
+  /** Splitter for a reasoning trace that leaked into the content channel. */
+  thinkTag: ThinkTagState
   /**
    * Text held back while it may still turn into a printed tool call.
    *
@@ -592,9 +613,10 @@ export interface WorkBuddyStreamState {
   printed: { pending: string; holding: boolean }
 }
 
-export function createStreamState(): WorkBuddyStreamState {
+export function createStreamState(model?: string): WorkBuddyStreamState {
   return {
     blocks: [],
+    replayModel: model ?? null,
     current: null,
     toolCalls: new Map(),
     hasContent: false,
@@ -608,19 +630,78 @@ export function createStreamState(): WorkBuddyStreamState {
     cacheWriteTokens: 0,
     reasoningTokens: 0,
     sawUsage: false,
+    credit: null,
+    quota: null,
+    thinkTag: createThinkTagState(),
     printed: { pending: '', holding: false },
   }
 }
 
+/** A free or promotional model's quota, as the final usage frame reports it. */
+export interface WorkBuddyUsageQuota {
+  model: string | null
+  /** Used share of the allowance, 0-100. */
+  percent: number
+  /** Unix milliseconds the allowance resets, when named. */
+  resetAt: number | null
+}
+
+/** Read `usage.quota`; `reset_at` arrives as Unix seconds, either a number or a numeric string. */
+export function readUsageQuota(value: unknown): WorkBuddyUsageQuota | null {
+  if (!isRecord(value)) return null
+  const percent = typeof value.percent === 'number' ? value.percent : Number(value.percent)
+  if (!Number.isFinite(percent) || percent < 0) return null
+  const rawReset = typeof value.reset_at === 'number' ? value.reset_at : Number(value.reset_at)
+  const resetAt = Number.isFinite(rawReset) && rawReset > 0
+    ? (rawReset < 1e12 ? rawReset * 1000 : rawReset)
+    : null
+  return { model: asString(value.model) ?? null, percent: Math.min(100, percent), resetAt }
+}
+
+/** Read `usage.credit`; anything non-finite or negative is dropped rather than counted. */
+function readUsageCredit(value: unknown): number | undefined {
+  const credit = typeof value === 'number' ? value : Number(value)
+  return value !== undefined && Number.isFinite(credit) && credit >= 0 ? credit : undefined
+}
+
 /**
- * Smallest output request the GPT-family upstreams accept.
- *
- * Measured upstream behaviour (also pinned by workbuddy2api-hub as #364/#252):
- * a `gpt-*` model rejects `max_tokens` below 16 with 400
+ * Fill empty text parts so the gateway does not refuse the whole request with 11151. It rejects a text
+ * part whose text is empty, null or missing — and it reads a STRING content that starts with `[` as a
+ * parts array, so a tool result that happens to be such JSON trips the same check. Only the value is
+ * filled (one space; the gateway checks length, not whitespace): parts are never removed, so indices
+ * other code relies on stay put. Untouched messages are returned as the same objects.
+ */
+export function guardEmptyTextParts<T extends Record<string, unknown>>(messages: T[]): T[] {
+  const fillParts = (parts: unknown[]): unknown[] | null => {
+    let changed = false
+    const next = parts.map((part) => {
+      if (!isRecord(part) || part.type !== 'text') return part
+      if (typeof part.text === 'string' && part.text.length > 0) return part
+      changed = true
+      return { ...part, text: ' ' }
+    })
+    return changed ? next : null
+  }
+  return messages.map((message) => {
+    const content = message.content
+    if (Array.isArray(content)) {
+      const filled = fillParts(content)
+      return filled === null ? message : { ...message, content: filled }
+    }
+    if (typeof content === 'string' && content.trimStart().startsWith('[') && content.includes('"text"')) {
+      const parsed = safeJsonParse(content)
+      if (!Array.isArray(parsed)) return message
+      const filled = fillParts(parsed)
+      return filled === null ? message : { ...message, content: JSON.stringify(filled) }
+    }
+    return message
+  })
+}
+
+/**
+ * Smallest output request the GPT-family upstreams accept: a `gpt-*` model rejects `max_tokens`
+ * below 16 with 400
  * `integer_below_min_value`, while every other family accepts a small value.
- * This route only ever asks for a small cap on purpose — the connection probe and
- * an output-limit probe both do — so the floor is applied here rather than left
- * for each caller to remember.
  */
 const MINIMUM_GPT_MAX_TOKENS = 16
 
@@ -827,7 +908,10 @@ export function processStreamLine(line: string, state: WorkBuddyStreamState): St
     state.sawUsage = true
     const prompt = numberOr(usage.prompt_tokens, 0)
     const details = isRecord(usage.prompt_tokens_details) ? usage.prompt_tokens_details : undefined
-    const cached = details ? numberOr(details.cached_tokens, 0) : 0
+    // Some backends report hits only as `prompt_cache_hit_tokens`; the detail field wins when both exist.
+    const cached = details !== undefined && typeof details.cached_tokens === 'number'
+      ? numberOr(details.cached_tokens, 0)
+      : numberOr(usage.prompt_cache_hit_tokens, 0)
     // A cache write is billed apart from a cache read, so it is tracked apart
     // too and subtracted from the aggregate prompt count like a read is.
     const written = details ? numberOr(details.cache_write_tokens, 0) : 0
@@ -840,6 +924,11 @@ export function processStreamLine(line: string, state: WorkBuddyStreamState): St
     if (isRecord(usage.completion_tokens_details)) {
       state.reasoningTokens = numberOr(usage.completion_tokens_details.reasoning_tokens, state.reasoningTokens)
     }
+    // A malformed credit is dropped rather than counted: it feeds a spending guardrail.
+    const credit = readUsageCredit(usage.credit)
+    if (credit !== undefined) state.credit = credit
+    const quota = readUsageQuota(usage.quota)
+    if (quota !== null) state.quota = quota
   }
 
   const choices = Array.isArray(chunk.choices) ? chunk.choices : []
@@ -848,17 +937,11 @@ export function processStreamLine(line: string, state: WorkBuddyStreamState): St
 
   if (delta) {
     const reasoning = asString(delta.reasoning_content) ?? asString(delta.reasoning)
-    if (reasoning !== undefined && reasoning !== '') {
-      out.push(...closeToolCalls(state))
-      if (state.current === null || state.current.type !== 'reasoning') out.push(...openTextBlock(state, 'reasoning'))
-      state.current!.text += stripNulls(reasoning)
-      state.hasContent = true
-      out.push({ type: 'reasoning-delta', index: state.current!.index, text: stripNulls(reasoning) })
-    }
+    if (reasoning !== undefined && reasoning !== '') out.push(...emitReasoning(state, stripNulls(reasoning)))
 
     const content = asString(delta.content)
     if (content !== undefined && content !== '') {
-      out.push(...feedText(state, stripNulls(content)))
+      out.push(...emitThinkTagged(state, feedThinkTag(state.thinkTag, stripNulls(content))))
     }
 
     const toolDeltas = Array.isArray(delta.tool_calls) ? delta.tool_calls : []
@@ -873,11 +956,35 @@ export function processStreamLine(line: string, state: WorkBuddyStreamState): St
     state.finishReason = finish
     // Held text is resolved before the blocks close, or a printed call that
     // never saw a closing tag would be dropped at the terminal frame.
+    out.push(...emitThinkTagged(state, feedThinkTag(state.thinkTag, '', true)))
     out.push(...drainPrinted(state, true))
     out.push(...closeCurrent(state))
     out.push(...closeToolCalls(state))
   }
 
+  return out
+}
+
+function emitReasoning(state: WorkBuddyStreamState, text: string): StreamChunk[] {
+  const out: StreamChunk[] = [...closeToolCalls(state)]
+  if (state.current === null || state.current.type !== 'reasoning') out.push(...openTextBlock(state, 'reasoning'))
+  state.current!.text += text
+  state.hasContent = true
+  out.push({ type: 'reasoning-delta', index: state.current!.index, text })
+  return out
+}
+
+/** Route the think-tag splitter's segments: a leaked trace to reasoning, the rest to the answer. */
+function emitThinkTagged(state: WorkBuddyStreamState, segments: readonly { kind: 'reasoning' | 'text'; text: string }[]): StreamChunk[] {
+  const out: StreamChunk[] = []
+  for (const segment of segments) {
+    if (segment.kind === 'reasoning') {
+      // Printed calls never live inside a trace, so held prose is resolved first.
+      out.push(...drainPrinted(state, true), ...emitReasoning(state, segment.text))
+    } else {
+      out.push(...feedText(state, segment.text))
+    }
+  }
   return out
 }
 
@@ -888,12 +995,11 @@ function applyToolDelta(entry: Record<string, unknown>, state: WorkBuddyStreamSt
 
   let call = state.toolCalls.get(wireIndex)
   const incomingId = wireToolCallId(entry.id)
-  // A gateway that omits `index` (or repeats `0`) while streaming a second
-  // parallel call would otherwise fold two calls into one block: the later id
-  // and name would overwrite the earlier ones and both argument fragments would
-  // concatenate into `{...}{...}`, which is not JSON. A different id behind an
-  // id the wire already settled IS a new call, so the superseded one is closed
-  // here and the new one opens its own block. 没有编号的一帧说不出自己属于哪个调用。
+  // A gateway that omits `index` (or repeats `0`) while streaming a second parallel call would otherwise
+  // fold two calls into one block: the later id and name would overwrite the earlier ones and both
+  // argument fragments would concatenate into `{...}{...}`, which is not JSON. A different id behind an
+  // id the wire already settled IS a new call, so the superseded one is closed here and the new one
+  // opens its own block. 没有编号的一帧说不出自己属于哪个调用。
   if (call !== undefined && incomingId !== undefined && call.idSettled && incomingId !== call.id) {
     const closedBlock: OutboundContentBlock = {
       type: 'tool-call',
@@ -933,8 +1039,8 @@ function applyToolDelta(entry: Record<string, unknown>, state: WorkBuddyStreamSt
   if (argsDelta !== '') call.arguments += argsDelta
 
   // The turn is a tool use as soon as the call opens, not only once an argument
-  // arrives: a no-argument tool would otherwise leave `hasToolCall` false and
-  // settle as a plain stop, so the runner never executes it.
+  // arrives: a no-argument tool would otherwise leave `hasToolCall` false and settle
+  // as a plain stop, so the runner never executes it.
   state.hasToolCall = true
   state.hasContent = true
   if (!call.started) {
@@ -974,13 +1080,32 @@ function finishReasonFor(state: WorkBuddyStreamState): FinishReason {
   return { kind: 'stop' }
 }
 
+function chatReplayState(state: WorkBuddyStreamState): { response: unknown; blocks: unknown[] } | undefined {
+  if (state.replayModel === null || !workBuddySupportsOwnReasoningReplay(state.replayModel)) return undefined
+  if (!state.blocks.some((block) => block.type === 'reasoning')) return undefined
+  return {
+    response: { provider: PROVIDER_ID, model: state.replayModel, form: 'plaintext' },
+    blocks: state.blocks.map((block) => (block.type === 'reasoning' ? {} : null)),
+  }
+}
+
 /** Flush every open block, then emit usage and the terminal finish. */
 export function closeStream(state: WorkBuddyStreamState): StreamChunk[] {
   if (state.finished) return []
   state.finished = true
-  const out = [...drainPrinted(state, true), ...closeCurrent(state), ...closeToolCalls(state)]
+  const out = [
+    ...emitThinkTagged(state, feedThinkTag(state.thinkTag, '', true)),
+    ...drainPrinted(state, true),
+    ...closeCurrent(state),
+    ...closeToolCalls(state),
+  ]
   if (state.sawUsage) out.push({ type: 'usage', usage: tokenUsage(state) })
-  out.push({ type: 'finish', reason: finishReasonFor(state) })
+  const replayState = chatReplayState(state)
+  out.push({
+    type: 'finish',
+    reason: finishReasonFor(state),
+    ...(replayState === undefined ? {} : { replayState }),
+  })
   return out
 }
 
@@ -997,19 +1122,12 @@ export function assertStreamComplete(state: WorkBuddyStreamState): void {
   }
 }
 
-
-// ---------------------------------------------------------------------------
-// 11128: moving a refused system prompt into the user's words
-// ---------------------------------------------------------------------------
-
 /**
- * The neutral system prompt left in the leading position after a move.
- *
- * Both builds require a system message to be FIRST (a history that opens with a
- * user turn answers 11128 "first message is not system prompt"), so the move
- * cannot simply delete the leading turn. Measured wording: the sibling
- * implementation sends exactly this line, and it changes nothing a user would
- * notice while satisfying the shape check.
+ * The neutral system prompt left in the leading position after a move. Both builds require a system
+ * message to be FIRST (a history that opens with a user turn answers 11128 "first message is not
+ * system prompt"), so the move cannot simply delete the leading turn. Measured wording: the sibling
+ * implementation sends exactly this line, and it changes nothing a user would notice while satisfying
+ * the shape check.
  */
 const RELOCATION_DEFAULT_SYSTEM = IMPLICIT_SYSTEM_PROMPT
 
@@ -1018,14 +1136,10 @@ const INSTRUCTIONS_OPEN = '<instructions>\n'
 const INSTRUCTIONS_CLOSE = '\n</instructions>'
 
 /**
- * The two wordings of the gateway's channel refusal.
- *
- * ONLY this 11128 is repairable by moving the system prompt. The code is
- * overloaded upstream: `msg: "conversation id missing"` is the answer to a
- * request missing the conversation header group (fix belongs in `client.ts`),
- * and the system-first wording is the history check. Neither may trigger a
- * message move — moving for them would spend the one retry on a request the move
- * cannot fix.
+ * The two wordings of the gateway's channel refusal. ONLY this 11128 is repairable by moving the
+ * system prompt. The code is overloaded upstream: `msg: "conversation id missing"` is the answer to a
+ * request missing the conversation header group (fix belongs in `client.ts`), and the system-first
+ * wording is the history check.
  */
 const CHANNEL_REFUSAL_RE = /unapproved channel|illegal api invocation/i
 
@@ -1079,18 +1193,10 @@ export function chatSystemKey(body: unknown): string {
 }
 
 /**
- * Move a chat's system prompt into the first user turn, in INSTRUCTIONS tags,
- * and leave the neutral default in the leading system position.
- *
- * A system message LATER in the history becomes a user message where it stands:
- * the gateway refuses those too, and the position is meaningful to the model, so
- * it is rewritten rather than lifted out and merged. String content is prefixed
- * with the tagged text and a blank line; block content gets one extra leading
- * text part, which is what keeps images and tool parts exactly where they were.
- *
- * Returns the new body as JSON, or NULL when there is nothing to move — a caller
- * that gets null must not retry, because the second request would be the first
- * one again.
+ * Move a chat's system prompt into the first user turn, in INSTRUCTIONS tags, and leave the neutral
+ * default in the leading system position. A system message LATER in the history becomes a user message
+ * where it stands: the gateway refuses those too, and the position is meaningful to the model, so it
+ * is rewritten rather than lifted out and merged.
  */
 export function relocateSystemToInstructions(body: unknown): string | null {
   const chat = chatBodyOf(body)
@@ -1136,17 +1242,10 @@ export function relocateSystemToInstructions(body: unknown): string | null {
 }
 
 /**
- * The id one USER SEND is known by, for the request-id header family.
- *
- * Derived from the harness history rather than from a clock or a counter: every
- * tool step of one send appends to the history AFTER the user's own last
- * message, so the same key is computed for all of them, and the user's next
- * message is what changes it. Tool-result turns are skipped because they are the
- * harness answering the model, not the user speaking — including them would give
- * each tool step its own id, which is the behaviour this exists to prevent.
- *
- * Empty when there is no user turn to name, which the caller reads as "make a
- * fresh id for this request" (config probes, compactions, and one-shot calls).
+ * The id one USER SEND is known by, for the request-id header family. Derived from the harness history
+ * rather than from a clock or a counter: every tool step of one send appends to the history AFTER the
+ * user's own last message, so the same key is computed for all of them, and the user's next message is
+ * what changes it.
  */
 export function userTurnKey(options: GenerateOptions): string {
   for (let index = options.messages.length - 1; index >= 0; index -= 1) {
@@ -1161,10 +1260,6 @@ export function userTurnKey(options: GenerateOptions): string {
   return ''
 }
 
-// ---------------------------------------------------------------------------
-// Anthropic Messages request (domestic Claude models)
-// ---------------------------------------------------------------------------
-
 /**
  * `anthropic-version` the Messages surface requires.
  *
@@ -1175,13 +1270,10 @@ export function userTurnKey(options: GenerateOptions): string {
 export const ANTHROPIC_VERSION = '2023-06-01'
 
 /**
- * Thinking control the Messages surface takes.
- *
- * Not the chat endpoint's `reasoning_effort`: Messages asks for thinking
- * (`thinking.type: 'adaptive'`) and expresses the LEVEL in
- * `output_config.effort`. Sending the chat spelling here is what made an
- * effort pick do nothing, and 'max' is a legal level of this ladder, so it is
- * carried verbatim rather than filtered through the chat ladder.
+ * Thinking control the Messages surface takes. Not the chat endpoint's `reasoning_effort`: Messages
+ * asks for thinking (`thinking.type: 'adaptive'`) and expresses the LEVEL in `output_config.effort`.
+ * Sending the chat spelling here is what made an effort pick do nothing, and 'max' is a legal level of
+ * this ladder, so it is carried verbatim rather than filtered through the chat ladder.
  */
 export const MESSAGES_THINKING_FIELD = 'thinking'
 export const MESSAGES_EFFORT_FIELD = 'output_config'
@@ -1200,13 +1292,11 @@ export interface MessagesRequestOptions {
 type AnthropicBlock = Record<string, unknown>
 
 /**
- * Whether a history reasoning block may be replayed.
- *
- * A signed thinking block is the one Messages accepts back, so it is replayed
- * with its signature intact. An unsigned one is dropped: the surface refuses a
- * thinking block it cannot verify (11159), and a block with no signature cannot
- * be verified by anyone. This is the rule the reference implementation applies
- * to a forwarded body, expressed against the blocks the harness keeps.
+ * Whether a history reasoning block may be replayed. A signed thinking block is the one Messages
+ * accepts back, so it is replayed with its signature intact. An unsigned one is dropped: the surface
+ * refuses a thinking block it cannot verify (11159), and a block with no signature cannot be verified
+ * by anyone. This is the rule the reference implementation applies to a forwarded body, expressed
+ * against the blocks the harness keeps.
  */
 function isReplayableThinking(block: Record<string, unknown>): boolean {
   return block.type === 'reasoning' && asString(block.signature) !== undefined
@@ -1267,10 +1357,39 @@ function messagesToolResultContent(blocks: unknown, images: ResolvedRequestImage
   return out
 }
 
-function messagesAssistantContent(message: Message): AnthropicBlock[] {
+function isSameWorkBuddyMessagesReplay(message: Message, targetModel?: string): boolean {
+  const source = message.source
+  if (source === undefined) return true
+  if (source.kind !== 'model') return false
+  const sourceProvider = asString((source as { provider?: unknown }).provider)
+  if (sourceProvider !== undefined && sourceProvider !== 'workbuddy-subscription') return false
+  const state = isRecord(source.replayState) ? source.replayState : undefined
+  const response = state !== undefined && isRecord(state.response) ? state.response : undefined
+  const replayProvider = asString(response?.provider)
+  if (replayProvider !== undefined && replayProvider !== 'workbuddy-subscription') return false
+  if (targetModel !== undefined && targetModel.trim() !== '') {
+    const originModel = asString(response?.model) ?? asString((source as { model?: unknown }).model)
+    if (originModel !== undefined && originModel.trim().toLowerCase() !== targetModel.trim().toLowerCase()) return false
+  }
+  return true
+}
+
+function workBuddyMessagesReplayBlock(message: Message, index: number, targetModel?: string): AnthropicBlock | undefined {
+  if (!isSameWorkBuddyMessagesReplay(message, targetModel)) return undefined
+  const state = message.source?.kind === 'model' && isRecord(message.source.replayState) ? message.source.replayState : undefined
+  const response = state !== undefined && isRecord(state.response) ? state.response : undefined
+  if (response?.provider !== 'workbuddy-subscription' || response?.protocol !== 'anthropic') return undefined
+  const blocks = Array.isArray(state?.blocks) ? state.blocks : undefined
+  const entry = blocks?.[index]
+  return isRecord(entry) ? structuredClone(entry) as AnthropicBlock : undefined
+}
+
+function messagesAssistantContent(message: Message, targetModel?: string): AnthropicBlock[] {
   const blocks: AnthropicBlock[] = []
   if (!Array.isArray(message.content)) return blocks
-  for (const block of message.content) {
+  const sameOrigin = isSameWorkBuddyMessagesReplay(message, targetModel)
+  for (let index = 0; index < message.content.length; index += 1) {
+    const block = message.content[index]
     if (!isRecord(block)) continue
     if (block.type === 'text' && typeof block.text === 'string') {
       if (block.text !== '') blocks.push({ type: 'text', text: block.text })
@@ -1287,12 +1406,19 @@ function messagesAssistantContent(message: Message): AnthropicBlock[] {
       })
       continue
     }
-    if (isReplayableThinking(block)) {
-      blocks.push({
-        type: 'thinking',
-        thinking: plainTextOf(block.content ?? block.text),
-        signature: asString(block.signature) ?? '',
-      })
+    if (block.type === 'reasoning' && sameOrigin) {
+      const replayed = workBuddyMessagesReplayBlock(message, index, targetModel)
+      if (replayed !== undefined) {
+        blocks.push(replayed)
+        continue
+      }
+      if (isReplayableThinking(block)) {
+        blocks.push({
+          type: 'thinking',
+          thinking: plainTextOf(block.content ?? block.text),
+          signature: asString(block.signature) ?? '',
+        })
+      }
     }
   }
   return blocks
@@ -1321,15 +1447,9 @@ function mergeAnthropicMessages(entries: Array<{ role: 'user' | 'assistant'; con
 }
 
 /**
- * Build one `/v1/messages` body.
- *
- * `stream: true` is mandatory: the adapter reads every response as SSE, and a
- * non-streaming answer is one JSON document with no `data:` lines, no
- * `message_stop` and no `stop_reason`.
- *
- * The system prompt travels as the top-level `system` string — the surface has
- * a field for it, so the chat endpoint's "the first message must be a system
- * turn" requirement does not exist here and no relocation is ever needed.
+ * Build one `/v1/messages` body. The system prompt travels as the top-level `system` string — the
+ * surface has a field for it, so the chat endpoint's "the first message must be a system turn"
+ * requirement does not exist here and no relocation is ever needed.
  */
 export function buildMessagesRequest(
   options: GenerateOptions,
@@ -1343,7 +1463,7 @@ export function buildMessagesRequest(
       : 'assistant'
     const content = role === 'user'
       ? messagesUserContent(message, images)
-      : messagesAssistantContent(message)
+      : messagesAssistantContent(message, options.model)
     if (content.length === 0) continue
     entries.push({ role, content })
   }
@@ -1403,10 +1523,6 @@ function leadingSystemTextRaw(options: GenerateOptions): string | undefined {
   return parts.length === 0 ? undefined : parts.join('\n\n')
 }
 
-// ---------------------------------------------------------------------------
-// Anthropic Messages streaming
-// ---------------------------------------------------------------------------
-
 interface MessagesTextBlock {
   index: number
   kind: 'text' | 'reasoning'
@@ -1426,6 +1542,9 @@ export interface MessagesStreamState {
   open: Map<number, MessagesTextBlock>
   /** wire content index -> accumulating tool call. */
   toolCalls: Map<number, MessagesToolCall>
+  /** wire content index -> accumulated thinking signature or redacted payload for replayState. */
+  thinkingMeta?: Map<number, { blockIndex: number; kind: 'thinking' | 'redacted_thinking'; signature: string; data: string }>
+  replayBlocks?: Array<AnthropicBlock | null>
   hasContent: boolean
   hasToolCall: boolean
   finishReason: string | null
@@ -1437,6 +1556,10 @@ export interface MessagesStreamState {
   cacheReadTokens: number
   cacheWriteTokens: number
   reasoningTokens: number
+  /** Credits the gateway billed this reply (`usage.credit`); null when the final frame named none. */
+  credit: number | null
+  /** Promotional quota the final frame reported for this model, when it reported one. */
+  quota: WorkBuddyUsageQuota | null
   finished: boolean
 }
 
@@ -1456,6 +1579,8 @@ export function createMessagesStreamState(): MessagesStreamState {
     cacheReadTokens: 0,
     cacheWriteTokens: 0,
     reasoningTokens: 0,
+    credit: null,
+    quota: null,
     finished: false,
   }
 }
@@ -1555,7 +1680,19 @@ export function closeMessagesStream(state: MessagesStreamState): StreamChunk[] {
   state.finished = true
   const out = messagesCloseAll(state)
   if (state.sawUsage) out.push({ type: 'usage', usage: messagesUsage(state) })
-  out.push({ type: 'finish', reason: messagesFinishReason(state) })
+  const hasReplay = state.replayBlocks?.some(block => block !== null && block !== undefined) === true
+  out.push({
+    type: 'finish',
+    reason: messagesFinishReason(state),
+    ...(hasReplay
+      ? {
+          replayState: {
+            response: { provider: 'workbuddy-subscription', protocol: 'anthropic' },
+            blocks: Array.from(state.replayBlocks!, block => block ?? null),
+          },
+        }
+      : {}),
+  })
   return out
 }
 
@@ -1580,6 +1717,10 @@ function messagesAccumulateUsage(state: MessagesStreamState, usage: Record<strin
   state.cacheReadTokens = cached
   state.cacheWriteTokens = written
   state.outputTokens = numberOr(usage.output_tokens, state.outputTokens)
+  const credit = readUsageCredit(usage.credit)
+  if (credit !== undefined) state.credit = credit
+  const quota = readUsageQuota(usage.quota)
+  if (quota !== null) state.quota = quota
 }
 
 /**
@@ -1624,10 +1765,31 @@ export function processMessagesStreamLine(line: string, state: MessagesStreamSta
       out.push(...messagesOpenText(state, index, 'text', asString(block.text) ?? ''))
     } else if (blockType === 'thinking') {
       out.push(...messagesOpenText(state, index, 'reasoning', asString(block.thinking) ?? ''))
+      const opened = state.open.get(index)
+      if (opened !== undefined) {
+        state.thinkingMeta ??= new Map()
+        state.thinkingMeta.set(index, {
+          blockIndex: opened.index,
+          kind: 'thinking',
+          signature: asString(block.signature) ?? '',
+          data: '',
+        })
+      }
     } else if (blockType === 'redacted_thinking') {
       // The surface hides this block's text, so no visible reasoning is
       // invented for it: the block opens and closes with nothing readable.
       out.push(...messagesOpenText(state, index, 'reasoning', ''))
+      const opened = state.open.get(index)
+      const data = asString(block.data) ?? ''
+      if (opened !== undefined && data !== '') {
+        state.thinkingMeta ??= new Map()
+        state.thinkingMeta.set(index, {
+          blockIndex: opened.index,
+          kind: 'redacted_thinking',
+          signature: asString(block.signature) ?? '',
+          data,
+        })
+      }
     } else if (blockType === 'tool_use') {
       const callIndex = state.blocks.length
       const call: MessagesToolCall = {
@@ -1675,16 +1837,37 @@ export function processMessagesStreamLine(line: string, state: MessagesStreamSta
           })
         }
       }
+    } else if (deltaType === 'signature_delta') {
+      const meta = state.thinkingMeta?.get(index)
+      if (meta !== undefined) {
+        meta.signature += asString(delta.signature) ?? ''
+      }
     }
-    // `signature_delta` is consumed without a chunk: the harness block
-    // vocabulary has no signature slot, so there is nowhere to put it. The
-    // replay path keeps a signature when a block carries one; it never invents
-    // one.
     return out
   }
 
   if (type === 'content_block_stop') {
-    out.push(...messagesCloseBlock(state, numberOr(event.index, 0)))
+    const contentIndex = numberOr(event.index, 0)
+    const open = state.open.get(contentIndex)
+    const meta = state.thinkingMeta?.get(contentIndex)
+    if (meta !== undefined) {
+      state.thinkingMeta?.delete(contentIndex)
+      state.replayBlocks ??= []
+      if (meta.kind === 'redacted_thinking' && meta.data !== '') {
+        state.replayBlocks[meta.blockIndex] = {
+          type: 'redacted_thinking',
+          data: meta.data,
+          ...(meta.signature === '' ? {} : { signature: meta.signature }),
+        }
+      } else if (meta.kind === 'thinking' && meta.signature !== '') {
+        state.replayBlocks[meta.blockIndex] = {
+          type: 'thinking',
+          thinking: open?.text ?? '',
+          signature: meta.signature,
+        }
+      }
+    }
+    out.push(...messagesCloseBlock(state, contentIndex))
     return out
   }
 

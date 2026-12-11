@@ -30,6 +30,7 @@ import type {
 } from '../../shared/glm-coding-plan-contracts.ts'
 import { t } from '../common/i18n/index.ts'
 import { quotaResetMs } from '../common/account-quota.ts'
+import { asRecord } from '../common/json-utils.ts'
 import {
   CATALOG_CACHE_TTL_MS,
   DISCOVERY_TIMEOUT_MS,
@@ -72,12 +73,6 @@ export interface GlmRequestOptions {
 // ---------------------------------------------------------------------------
 // 小工具
 // ---------------------------------------------------------------------------
-
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : undefined
-}
 
 /**
  * 读一个有限数字（数字或可解析的字符串）。

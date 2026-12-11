@@ -973,16 +973,33 @@ function replayOutputItems(
   compHash: string | null,
 ): Array<Record<string, unknown>> | null {
   if (message.source?.kind !== 'model') return null
+  // 回放只属于生成它的这条线路。别的线路留下的响应项形状不对，原样发出去
+  // 要么被上游拒，要么被当成这条线路自己的推理回放。
+  const sourceProvider = typeof (message.source as { provider?: unknown }).provider === 'string'
+    ? (message.source as { provider: string }).provider.trim()
+    : undefined
+  if (sourceProvider !== undefined && sourceProvider !== '' && sourceProvider !== 'codex-chatgpt') return null
   const replay = message.source?.replayState
   if (typeof replay !== 'object' || replay === null || Array.isArray(replay)) return null
   const envelope = replay as Record<string, unknown>
+  const response = record(envelope.response)
+  const replayProvider = typeof response?.provider === 'string' ? response.provider.trim() : undefined
+  if (replayProvider !== undefined && replayProvider !== '' && replayProvider !== 'codex-chatgpt') return null
+  // 同一段对话换了模型继续时，上一个模型的 output 项同样不能回放：服务端的
+  // 加密推理与 compaction 检查点都绑在铸造它的模型上。
+  const rawSourceModel = (message.source as { model?: unknown }).model
+  const originModel = (typeof response?.model === 'string' && response.model.trim() !== '' ? response.model.trim() : undefined)
+    ?? (typeof rawSourceModel === 'string' && rawSourceModel.trim() !== '' ? rawSourceModel.trim() : undefined)
+  if (originModel !== undefined && model.trim() !== '' && originModel.toLowerCase() !== model.trim().toLowerCase()) {
+    return null
+  }
   const items = Array.isArray(envelope.outputItems)
     ? envelope.outputItems
-    : Array.isArray(record(envelope.response)?.outputItems)
-      ? record(envelope.response)!.outputItems as unknown[]
+    : Array.isArray(response?.outputItems)
+      ? response!.outputItems as unknown[]
       : null
   if (!Array.isArray(items)) return null
-  const nativeMetadata = record(record(envelope.response)?.nativeCompaction)
+  const nativeMetadata = record(response?.nativeCompaction)
   const nativeCheckpoint = checkpointFromMetadata(nativeMetadata, model, compHash)
   return structuredClone(items.filter((item): item is Record<string, unknown> => (
     typeof item === 'object' && item !== null && !Array.isArray(item)

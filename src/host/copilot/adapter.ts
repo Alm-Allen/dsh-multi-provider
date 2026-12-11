@@ -11,14 +11,16 @@ import {
   type StreamChunk,
 } from '@deepseek-ai/dsh-llm'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
+import { readStreamLines } from '../common/sse-reader.ts'
 import { LlmError, normalizeGenerateOptions, type GenerateOptions as NormalizedGenerateOptions } from '../common/llm-compat.ts'
 import { fetchWithContextBudgetRecovery } from '../common/context-budget-fetch.ts'
 import { STREAM_IDLE_TIMEOUT_CODE, STREAM_IDLE_TIMEOUT_MS, wrapStreamWithWatchdog, type StreamActivity } from '../common/idle-watchdog.ts'
-import type { PromptCacheOverride } from '../common/prompt-cache-policy.ts'
+import { promptCachePolicyOf, type PromptCacheOverride } from '../common/prompt-cache-policy.ts'
 import { outputReservation } from '../common/output-reservation.ts'
 import { fetchWithPrefixCoordination, PrefixRequestCoordinator } from '../common/prefix-request-coordinator.ts'
 import { sharedPrefixGroupKey, withStaticPrefixOrdering } from '../common/prefix-stability.ts'
 import { requestImageTargetOrOriginal } from '../common/request-images.ts'
+import { retryAfterMs } from '../wire-auth.ts'
 import { SessionEffortMemory } from '../common/session-effort-memory.ts'
 import { CopilotAccountPool } from './account-pool.ts'
 import { CopilotSessionTokenCache } from './session-token.ts'
@@ -165,70 +167,101 @@ export class CopilotAdapter extends LlmAdapter {
 
   private async *requestStream(options: GenerateOptions, signal: AbortSignal, activity?: StreamActivity): AsyncGenerator<StreamChunk> {
     const baseFetch = this.options.fetchFn ?? fetch
-    const { account, credentials } = await this.pool.getEffectiveAccount(undefined, baseFetch, false)
+    const settings = await this.settingsStore.read().catch(() => null)
     const normalized = withStaticPrefixOrdering(PROVIDER_ID, normalizeGenerateOptions(options) as NormalizedGenerateOptions, this.options.promptCache)
     const entry = resolveCopilotModel(options.model, this.catalog())
-    const requested = normalized.reasoningEffort === undefined || normalized.reasoningEffort === null
-      ? null
-      : String(normalized.reasoningEffort)
+    // 请求里没点名推理等级时退到设置里的默认值：这正是设置卡上那个默认档生效的地方。
+    const requested = normalized.reasoningEffort !== undefined && normalized.reasoningEffort !== null && String(normalized.reasoningEffort).trim() !== ''
+      ? String(normalized.reasoningEffort).trim()
+      : settings?.defaultReasoningEffort ?? null
     const effectiveEffort = requested !== null && isCopilotReasoningEffort(requested) && entry.reasoningEfforts.includes(requested)
       ? requested
       : null
+    const projectedMessages = projectDshMessages(normalized.messages)
+    const topSystem = typeof normalized.system === 'string' ? normalized.system.trim() : ''
+    // 顶部系统提示不是消息数组的一员；chat-completions 只有 role:'system' 这一种装法。
+    if (topSystem !== '' && projectedMessages[0]?.role !== 'system') {
+      projectedMessages.unshift({ role: 'system', content: topSystem })
+    }
     const built = buildCopilotChatRequest({
       model: options.model,
-      messages: projectDshMessages(normalized.messages),
+      messages: projectedMessages,
       tools: (normalized.tools ?? []).map(tool => ({ name: tool.name, description: tool.description, parameters: tool.parameters })),
       supportedEfforts: entry.reasoningEfforts,
       reasoningEffort: effectiveEffort,
+      ...(normalized.maxTokens !== undefined && normalized.maxTokens > 0 ? { maxOutputTokens: normalized.maxTokens } : {}),
+      ...(normalized.temperature !== undefined ? { temperature: normalized.temperature } : {}),
+      ...(normalized.stop !== undefined && normalized.stop.length > 0 ? { stop: normalized.stop } : {}),
     })
-    const groupKey = sharedPrefixGroupKey(PROVIDER_ID, normalized, 'copilot-chat', account.id)
-    const guarded = copilotGuardedFetch(baseFetch, async () => this.sessions.bearerFor(account.id, credentials, baseFetch))
-    const startedAt = Date.now()
-    let response: Response
-    try {
-      response = await fetchWithPrefixCoordination(
-        guarded,
-        prefixRequests, groupKey, undefined,
-        COPILOT_CHAT_COMPLETIONS_URL,
-        { method: 'POST', body: JSON.stringify(built.body), signal },
-      )
-      activity?.pulse()
-    } catch (error) {
-      if (signal.aborted) throw new LlmError(PROVIDER_NAME + ' request was aborted.', 'ABORTED', { cause: error })
-      throw new LlmError(PROVIDER_NAME + ' request failed: ' + (error instanceof Error ? error.message : String(error)), 'TRANSPORT', { cause: error })
-    }
-    if (!response.ok) {
+    const tried = new Set<string>()
+    let response: Response | null = null
+    let startedAt = Date.now()
+    const maxAttempts = 8
+    // 关掉冷启动协调时不同前缀的请求可以直接并发，不必为了缓存排队。
+    const cachePolicy = promptCachePolicyOf(PROVIDER_ID, this.options.promptCache)
+    const disableColdStart = cachePolicy.mode === 'none' || this.options.promptCache?.coldStart === 'off'
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+      const { account, credentials } = await this.pool.getEffectiveAccount(tried.size > 0 ? tried : undefined, baseFetch, false)
+      tried.add(account.id)
+      const groupKey = disableColdStart ? undefined : sharedPrefixGroupKey(PROVIDER_ID, normalized, 'copilot-chat', account.id)
+      const guarded = copilotGuardedFetch(baseFetch, async () => this.sessions.bearerFor(account.id, credentials, baseFetch))
+      startedAt = Date.now()
+      try {
+        response = await fetchWithPrefixCoordination(
+          guarded,
+          prefixRequests, groupKey, undefined,
+          COPILOT_CHAT_COMPLETIONS_URL,
+          { method: 'POST', body: JSON.stringify(built.body), signal },
+        )
+        activity?.pulse()
+      } catch (error) {
+        if (signal.aborted) throw new LlmError(PROVIDER_NAME + ' request was aborted.', 'ABORTED', { cause: error })
+        const transport = new LlmError(PROVIDER_NAME + ' request failed: ' + (error instanceof Error ? error.message : String(error)), 'TRANSPORT', { cause: error })
+        const hasAlt = typeof this.pool.hasAnotherAvailableAccount === 'function'
+          && await this.pool.hasAnotherAvailableAccount(tried).catch(() => false)
+        if (hasAlt) continue
+        throw transport
+      }
+      if (response.ok) break
       const body = await response.text().catch(() => '')
-      await this.pool.markAuthFailed(account.id, 'Copilot rejected the GitHub token.').catch(() => undefined)
-      throw classifyCopilotFailure(response.status, body)
+      const status = response.status
+      const isAuth = status === 401 || status === 403
+      const isTransient = status === 429 || status === 408 || status >= 500
+      const hasAlt = typeof this.pool.hasAnotherAvailableAccount === 'function'
+        && await this.pool.hasAnotherAvailableAccount(tried).catch(() => false)
+      // 凭据被拒就换个账号再试；限流或上游故障先把这个账号冷却，再换一个。
+      // 其余 4xx 是请求形状问题，换账号不会变好，直接按分类抛出。
+      if (isAuth) {
+        await this.pool.markAuthFailed?.(account.id, 'Copilot rejected the GitHub token.').catch(() => undefined)
+        if (hasAlt) continue
+      } else if (isTransient && hasAlt) {
+        const waitMs = status === 429 ? (retryAfterMs(response.headers) ?? 60_000) : 30_000
+        await this.pool.markCooldown?.(account.id, waitMs, 'Copilot temporary limit').catch(() => undefined)
+        continue
+      }
+      const err = classifyCopilotFailure(status, body)
+      const waitHeader = status === 429 ? retryAfterMs(response.headers) : undefined
+      if (waitHeader !== undefined) {
+        (err as { providerRetryAfterMs?: number }).providerRetryAfterMs = waitHeader
+      }
+      throw err
     }
+    if (response === null || !response.ok) throw new LlmError(PROVIDER_NAME + ': no usable account.', 'RATE_LIMIT')
     if (response.body === null) throw new LlmError(PROVIDER_NAME + ' answered with an empty body.', 'PROVIDER_ERROR')
-    const reader = response.body.getReader()
-    const decoder = new TextDecoder()
     const state = createCopilotStreamState()
-    let buffer = ''
+    const pendingFinish: StreamChunk[] = []
     try {
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) break
-        if (value !== undefined && value.byteLength > 0) activity?.pulse()
-        buffer += decoder.decode(value, { stream: true })
-        const lines = buffer.split('\n')
-        buffer = lines.pop() ?? ''
-        for (const line of lines) {
-          activity?.pulse()
-          for (const chunk of processCopilotStreamLine(line, state)) yield chunk
-          if (state.finished) break
+      for await (const line of readStreamLines(response.body, { activity, cancelOnEarlyReturn: true })) {
+        for (const chunk of processCopilotStreamLine(line, state)) {
+          // finish 先攒着：后面的帧里可能还带 usage，过早收尾会把它丢掉。
+          if (chunk.type === 'finish') pendingFinish.push(chunk)
+          else yield chunk
         }
-        if (state.finished) break
+        // 看到 finish_reason 之后继续读到 [DONE] 或 EOF，尾部的 usage 帧才不会丢。
+        if (line.trim() === 'data: [DONE]') break
       }
-      if (!state.finished) {
-        buffer += decoder.decode()
-        if (buffer.trim() !== '') {
-          for (const chunk of processCopilotStreamLine(buffer, state)) yield chunk
-        }
-        assertCopilotStreamComplete(state)
-      }
+      if (!state.finished) assertCopilotStreamComplete(state)
+      for (const chunk of pendingFinish) yield chunk
     } finally {
       const usage = state.usage ?? copilotUsage(undefined)
       if (usage !== null) {
@@ -240,7 +273,6 @@ export class CopilotAdapter extends LlmAdapter {
           at: startedAt,
         })
       }
-      void reader.cancel().catch(() => undefined)
     }
   }
 }

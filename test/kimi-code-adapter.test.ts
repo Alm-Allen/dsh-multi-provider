@@ -524,6 +524,11 @@ class FakePool {
     return { account: { id: 'kc-1' }, credentials: credentials({ accessToken: 'at-1' }) }
   }
 
+  /** The snapshot-taking entry: one pool read serves both the hint and the selection. */
+  async getEffectiveCredentialWithHint() {
+    return this.getEffectiveCredential()
+  }
+
   async hasAnotherAvailableAccount(triedAccountIds: ReadonlySet<string>): Promise<boolean> {
     return !triedAccountIds.has('kc-1')
   }
@@ -1424,6 +1429,11 @@ function fakePool(input: { ids: string[]; defaultId: string; region?: string }):
   const selections: string[][] = []
   const cooldowns: Array<{ id: string; ms: number }> = []
   const credentialsFor = (id: string) => credentials({ accessToken: `at-${id}` })
+  const choose = (selection?: { preferAccountIds?: readonly string[] }) => {
+    selections.push([...selection?.preferAccountIds ?? []])
+    const chosen = selection?.preferAccountIds?.find((id) => input.ids.includes(id)) ?? defaultId
+    return { account: { id: chosen }, credentials: credentialsFor(chosen) }
+  }
   const pool = {
     async getEffectiveCredential(
       _exclude?: ReadonlySet<string>,
@@ -1431,9 +1441,23 @@ function fakePool(input: { ids: string[]; defaultId: string; region?: string }):
       _options?: unknown,
       selection?: { preferAccountIds?: readonly string[] },
     ) {
-      selections.push([...selection?.preferAccountIds ?? []])
-      const chosen = selection?.preferAccountIds?.find((id) => input.ids.includes(id)) ?? defaultId
-      return { account: { id: chosen }, credentials: credentialsFor(chosen) }
+      return choose(selection)
+    },
+    /**
+     * The snapshot-taking entry the adapter now uses: the hint is derived from the
+     * one document the selection would use, so the fake hands the same snapshot to
+     * both halves instead of modeling a second read.
+     */
+    async getEffectiveCredentialWithHint(
+      _exclude: ReadonlySet<string> | undefined,
+      _fetchFn: typeof fetch,
+      _options: unknown,
+      deriveHint: (data: { accounts: Array<{ id: string; region: string; credentials: unknown }> })
+        => Promise<{ preferAccountIds?: readonly string[] } | undefined>
+          | { preferAccountIds?: readonly string[] } | undefined,
+    ) {
+      const data = { accounts: input.ids.map((id) => ({ id, region, credentials: credentialsFor(id) })) }
+      return choose(await deriveHint(data))
     },
     async accountScopes() {
       return input.ids.map((id) => ({ id, region }))

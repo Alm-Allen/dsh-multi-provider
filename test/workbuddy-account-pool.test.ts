@@ -944,3 +944,58 @@ describe('WorkBuddy adapter over an account pool', () => {
     expect(onDisk.auth.refreshToken).toBe('rotated-rt')
   })
 })
+
+describe('WorkBuddy 按区域路由的模型', () => {
+  function regionCredential(n: number): WorkBuddyCredentials {
+    return {
+      accessToken: `at-${n}`, refreshToken: `rt-${n}`, expiresAt: Date.now() + 3_600_000,
+      region: 'cn', domain: 'copilot.tencent.com', backend: 'https://copilot.tencent.com',
+      uid: `u${n}`, sourceFile: '', sourceMtimeMs: 0, source: 'managed',
+    }
+  }
+
+  function intlCredential(n: number): WorkBuddyCredentials {
+    return { ...regionCredential(n), region: 'intl', domain: 'www.codebuddy.ai', backend: 'https://www.codebuddy.ai' }
+  }
+
+  /** 一个国区账号 + 一个被钉住的国际账号：不看区域的挑法一定选到国际那个。 */
+  async function mixedPool() {
+    const dir = await makeAuthDir({})
+    const store = createWorkBuddyStore(dir)
+    const { pool } = makePool(store, {
+      selection: () => ({ selectedAccountId: 'intl:u2', hiddenAccountIds: [] }),
+    })
+    await pool.addAccount(regionCredential(1))
+    await pool.addAccount(intlCredential(2))
+    return pool
+  }
+
+  it('把只在国区提供的模型交给国区账号，即使国际账号被钉住', async () => {
+    const pool = await mixedPool()
+    // 目录里 minimax-m4 的区域只有 cn。
+    const { account } = await pool.getEffectiveCredential(new Set(), fetch, 'minimax-m4')
+    expect(account.id).toBe('cn:u1')
+  })
+
+  it('两个区域都提供、以及目录不认识的模型，仍然听钉住的账号', async () => {
+    const pool = await mixedPool()
+    expect((await pool.getEffectiveCredential(new Set(), fetch, 'glm-5.3')).account.id).toBe('intl:u2')
+    // 目录没写的 id 保持"未知"，不替它挑边。
+    expect((await pool.getEffectiveCredential(new Set(), fetch, 'brand-new-model')).account.id).toBe('intl:u2')
+    expect((await pool.getEffectiveCredential(new Set(), fetch)).account.id).toBe('intl:u2')
+  })
+
+  it('该区域没有可用账号时把判断交给网关，而不是把这个模型下线', async () => {
+    const pool = await mixedPool()
+    const { account } = await pool.getEffectiveCredential(new Set(['cn:u1']), fetch, 'minimax-m4')
+    expect(account.id).toBe('intl:u2')
+  })
+
+  it('区域过滤与选号共用一次池读取', async () => {
+    const pool = await mixedPool()
+    await pool.listAccounts()
+    const reads = vi.spyOn(pool, 'read')
+    await pool.getEffectiveCredential(new Set(), fetch, 'minimax-m4')
+    expect(reads).toHaveBeenCalledTimes(1)
+  })
+})

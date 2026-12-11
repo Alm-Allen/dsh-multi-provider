@@ -39,15 +39,21 @@ function bareModel(model: string): string {
 
 /**
  * Reasoning to attach to one assistant message on a chat wire, or null.
+ *
+ * CodeArts forwards the whole assistant message, so it can replay any model's own
+ * reasoning. Every other chat wire stays limited to the families measured to keep
+ * their historical reasoning: DeepSeek and MiniMax.
  * @param message - one request message in harness shape.
  * @param provider - the line serializing the request.
  * @param model - the requested model id.
- * @returns seed reasoning, or the same line and DeepSeek model's own reasoning.
+ * @returns seed reasoning, or the same line and model's own reasoning.
  */
 export function chatReasoningReplayText(message: unknown, provider: string, model: string): string | null {
   const seed = reasoningSeedReplayText(message)
   if (seed !== null) return seed
-  if (!isRecord(message) || message.role !== 'assistant' || !bareModel(model).startsWith('deepseek')) return null
+  if (!isRecord(message) || message.role !== 'assistant') return null
+  const bare = bareModel(model)
+  if (provider !== 'codearts' && !(bare.startsWith('deepseek') || bare.startsWith('minimax-m'))) return null
   const source = isRecord(message.source) ? message.source : undefined
   if (source?.kind !== 'model' || source.provider !== provider || source.model !== model) return null
   const parts: string[] = []

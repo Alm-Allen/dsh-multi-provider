@@ -4,26 +4,45 @@ import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { Root } from 'react-dom/client'
+
+/**
+ * The platform primitives, stood in for.
+ *
+ * In production the shell seeds this module into the frozen module table and
+ * every plugin resolves the same copy through the loader's `require` (see
+ * `PLATFORM_MODULES` in `@deepseek-ai/dsh-client-web`). Under Vitest there is no
+ * shell, and the published package carries runtime-only dependencies
+ * (`clsx`, `shiki`) this bundle never uses — so the test supplies the two
+ * exports the row touches and asserts on THIS plugin's markup, not on the
+ * platform's tooltip behaviour.
+ */
+vi.mock('@deepseek-ai/dsh-client-ui-primitives', () => ({
+  Tooltip: ({ label, children }: { label: string, children: React.ReactElement }) =>
+    createElement('span', { 'data-tooltip': label }, children),
+  IconInfoOutlineRegular: () => createElement('svg', { 'data-icon': 'info' }),
+}))
+
+const { SeedMenuSwitch } = await import('../src/client/hub/SeedMenuSwitch.tsx')
+type SeedMenuSwitchProps = import('../src/client/hub/SeedMenuSwitch.tsx').SeedMenuSwitchProps
 import {
-  HubGlobalSettings,
   REASONING_SEED_FIELD,
   SETTINGS_ENTRY_ID,
   type ConfigFormLike,
   type ConfigFormsLike,
-  type HubSettingsSection,
+  type SeedSettingsSection,
 } from '../src/client/hub/HubGlobalSettings.tsx'
 import { zh } from '../src/client/locales.ts'
 
 const t = ((key: keyof typeof zh) => zh[key]) as never
 
 /** A shared form that answers with whatever the test set, counting reads and writes. */
-function fakeForm(initial: Partial<HubSettingsSection> = {}, options: {
+function fakeForm(initial: Partial<SeedSettingsSection> = {}, options: {
   writable?: boolean
   status?: 'loading' | 'ready' | 'unavailable'
   /** Write result the host reports; `false` is a refused write. */
   accepts?: boolean
-} = {}): ConfigFormLike<HubSettingsSection> & { readonly writes: Array<[string, unknown]> } {
-  let value: HubSettingsSection = { ...initial }
+} = {}): ConfigFormLike<SeedSettingsSection> & { readonly writes: Array<[string, unknown]> } {
+  let value: SeedSettingsSection = { ...initial }
   const listeners = new Set<() => void>()
   const writes: Array<[string, unknown]> = []
   let status = options.status ?? 'ready'
@@ -45,7 +64,7 @@ function fakeForm(initial: Partial<HubSettingsSection> = {}, options: {
   }
 }
 
-function serviceOf(form: ConfigFormLike<HubSettingsSection>): ConfigFormsLike & { readonly asked: string[] } {
+function serviceOf(form: ConfigFormLike<SeedSettingsSection>): ConfigFormsLike & { readonly asked: string[] } {
   const asked: string[] = []
   return {
     asked,
@@ -56,7 +75,12 @@ function serviceOf(form: ConfigFormLike<HubSettingsSection>): ConfigFormsLike & 
   }
 }
 
-describe('the hub-wide reasoning seed switch', () => {
+/** Minimal runtime seat; the slot's own standard props are not read by this row. */
+function propsOf(configForms: ConfigFormsLike | undefined, locked = false): SeedMenuSwitchProps {
+  return { configForms: () => configForms, locked, t, sessionId: 's-1' } as never
+}
+
+describe('the reasoning seed switch in the model menu', () => {
   let container: HTMLDivElement
   const originalActEnvironment = globalThis.IS_REACT_ACT_ENVIRONMENT
 
@@ -71,16 +95,15 @@ describe('the hub-wide reasoning seed switch', () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = originalActEnvironment
   })
 
-  async function mount(form: ConfigFormLike<HubSettingsSection>, service = serviceOf(form)) {
+  async function mount(form: ConfigFormLike<SeedSettingsSection>, service = serviceOf(form), locked = false) {
     const root: Root = createRoot(container)
     await act(async () => {
-      root.render(createElement(HubGlobalSettings, { configForms: service, t }))
+      root.render(createElement(SeedMenuSwitch, propsOf(service, locked)))
     })
     return {
       service,
-      switchOf: () => container.querySelector<HTMLButtonElement>('button.dsh-hub-switch'),
+      switchOf: () => container.querySelector<HTMLButtonElement>('button[role="switch"]'),
       text: () => container.textContent ?? '',
-      rerender: async () => { await act(async () => { root.render(createElement(HubGlobalSettings, { configForms: service, t })) }) },
       unmount: async () => { await act(async () => { root.unmount() }) },
     }
   }
@@ -93,6 +116,10 @@ describe('the hub-wide reasoning seed switch', () => {
     expect(mounted.service.asked).toEqual([SETTINGS_ENTRY_ID])
     expect(mounted.switchOf()?.getAttribute('aria-checked')).toBe('false')
     expect(mounted.text()).toContain(zh.seedTitle)
+    // One line, like the model and effort rows above it: the explanation is in
+    // the info mark's tooltip, not in standing copy under the title.
+    expect(mounted.text()).toBe(zh.seedTitle)
+    expect(container.querySelector('[data-tooltip]')?.getAttribute('data-tooltip')).toBe(zh.seedDescription)
     await mounted.unmount()
   })
 
@@ -116,10 +143,11 @@ describe('the hub-wide reasoning seed switch', () => {
     await mounted.unmount()
   })
 
-  it('disables the switch on a page that cannot read the plugin configuration', async () => {
+  it('disables the switch on a host that cannot read the plugin configuration', async () => {
     const form = fakeForm({}, { status: 'unavailable' })
     const mounted = await mount(form)
     expect(mounted.switchOf()?.disabled).toBe(true)
+    // The reason only appears when there is one.
     expect(mounted.text()).toContain(zh.seedUnavailable)
     await mounted.unmount()
   })
@@ -131,9 +159,19 @@ describe('the hub-wide reasoning seed switch', () => {
     await mounted.unmount()
   })
 
+  it('disables the switch while the menu refuses selection changes', async () => {
+    // `locked` is the menu owner's own signal: the composer is mid-commit, or
+    // the Session is not addressable. The row stays visible and inert rather
+    // than disappearing under the pointer.
+    const form = fakeForm()
+    const mounted = await mount(form, undefined, true)
+    expect(mounted.switchOf()?.disabled).toBe(true)
+    await mounted.unmount()
+  })
+
   it('renders nothing at all when the host has no settings service', () => {
     // A control that cannot write is worse than no control: a host without
-    // `configForms` gets no switch rather than a dead one.
-    expect(renderToStaticMarkup(createElement(HubGlobalSettings, { configForms: undefined, t }))).toBe('')
+    // `configForms` gets no row rather than a dead one.
+    expect(renderToStaticMarkup(createElement(SeedMenuSwitch, propsOf(undefined)))).toBe('')
   })
 })

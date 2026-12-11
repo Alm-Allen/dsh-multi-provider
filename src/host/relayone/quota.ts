@@ -1,9 +1,5 @@
 import type { RelayOneQuotaDto } from '../../shared/relayone-contracts.ts'
-import {
-  relayOneCredentialFingerprint,
-  type RelayOneCredentialStore,
-  type RelayOneCredentials,
-} from './token-store.ts'
+import { relayOneCredentialFingerprint, type RelayOneCredentialStore, type RelayOneCredentials } from './token-store.ts'
 import type { RelayOneAccountPool } from './account-pool.ts'
 import { RELAYONE_ORIGIN, relayOneHeaders, relayOneSafeDetail } from './types.ts'
 
@@ -28,21 +24,20 @@ function percentage(available: number | null, granted: number | null): number | 
   return Math.max(0, Math.min(100, available / granted * 100))
 }
 
-/** The key this quota reading belongs to, from a single key or the pool. */
-async function quotaCredentials(
-  source: RelayOneCredentialStore | RelayOneAccountPool,
-): Promise<RelayOneCredentials | null> {
-  // The selected key, not a rotating one: a quota figure that jumped between
-  // keys whenever the rotation picked another account would describe none of
-  // them. The card states that these facts describe the current key.
-  if ('stableCredential' in source) return source.stableCredential().catch(() => null)
-  return source.read().catch(() => null)
-}
-
 export interface RelayOneQuotaOptions {
   fetchFn?: typeof fetch
   ttlMs?: number
   now?: () => number
+}
+
+/** The key this quota reading belongs to, from a single key or the pool. */
+async function quotaCredentials(
+  source: RelayOneCredentialStore | RelayOneAccountPool,
+): Promise<RelayOneCredentials | null> {
+  // The selected key, not an arbitrary pooled one: a quota figure that jumped
+  // between keys would describe none of them. The card names the key it covers.
+  if ('stableCredential' in source) return source.stableCredential().catch(() => null)
+  return source.read().catch(() => null)
 }
 
 /** Credential-scoped New API token quota with a 60-second single-flight cache. */

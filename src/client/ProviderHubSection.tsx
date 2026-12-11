@@ -1,15 +1,12 @@
 import { useCallback, useState } from 'react'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import { NS } from './locales.ts'
-import { HubGlobalSettings, type ConfigFormsLike } from './hub/HubGlobalSettings.tsx'
 import { HubOverview } from './hub/HubOverview.tsx'
 import { hubCardName, hubProviderDescriptor, HUB_PROVIDERS } from './hub/providers.tsx'
 import type { HubProviderId } from './hub/brand-icons.tsx'
 
 type Props = PropsRuntime<'plugins.bundle.config'> & PropsLocale<typeof NS> & {
   onModelChange?: () => void
-  /** The settings service, injected by the registration; absent on a host without one. */
-  configForms?: ConfigFormsLike
 }
 
 type HubView = { view: 'overview' } | { view: 'detail'; id: HubProviderId }
@@ -59,7 +56,7 @@ const BACK_SVG = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" st
  * this module draws no title of its own — the back bar names the provider the
  * user is inside, and nothing else needs naming.
  */
-export function ProviderHubSection({ t, view, onModelChange, configForms }: Props): React.JSX.Element {
+export function ProviderHubSection({ t, view, onModelChange }: Props): React.JSX.Element {
   const [pane, setPane] = useState<HubView>(readStoredView)
 
   const open = useCallback((id: HubProviderId): void => {
@@ -81,10 +78,6 @@ export function ProviderHubSection({ t, view, onModelChange, configForms }: Prop
 
   if (pane.view === 'overview') {
     return <section className="dsh-codex-page" aria-label={t('hubTitle')}>
-      {/* The one switch that belongs to no line: it follows the model, not the
-          provider, so it sits above the cards. Everything else here is per line
-          and stays on that line's detail page. */}
-      <HubGlobalSettings configForms={configForms} t={t} />
       {/* The overview's whole job is the cards. A local sign-in belongs to the
           ONE provider whose account pool it would join, so it lives on that
           provider's detail page next to its own rows: an overview that answered

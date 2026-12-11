@@ -14,6 +14,7 @@
  */
 
 import path from 'node:path'
+import { isRecord } from '../common/json-utils.ts'
 import { dshHomeDir } from '../common/home.ts'
 import {
   AccountPoolCore,
@@ -54,10 +55,6 @@ export function claudeApiPoolPath(): string {
 /** 身份：Key 与端点都相同才是同一个账号（同一把 Key 打两个网关是两个账号）。 */
 export function claudeApiAccountKey(credentials: ClaudeApiPoolCredentials): string {
   return claudeApiCredentialFingerprint(credentials, credentials.baseUrl)
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function aliasFor(credentials: ClaudeApiPoolCredentials, position: number): string {

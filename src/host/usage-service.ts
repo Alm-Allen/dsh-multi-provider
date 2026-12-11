@@ -22,6 +22,16 @@ import type { StoredOAuthCredentials } from './token-store.ts'
 type FetchLike = typeof fetch
 
 /**
+ * 一个账号此刻在 Codex 额度上处于哪一档，供号池排序用。
+ *
+ * - `undefined`：不知道，或窗口刚重置但快照太旧，不足以作为已含额度的证据。
+ * - `'included'`：套餐自带的窗口还没用完。
+ * - `'credits'`：已含窗口用完，但账号还有可花的自有 credits，能继续服务。
+ * - `number`：已含窗口用完且没有可花的 credits，值为窗口重开的时间（epoch 毫秒）。
+ */
+export type CodexModelQuota = undefined | 'included' | 'credits' | number
+
+/**
  * The quota card reads the same account the conversation uses, but it must keep
  * reading it while that account is cooling down — otherwise the card that exists
  * to explain a spent window is the first thing the spent window breaks.
@@ -180,7 +190,7 @@ export class UsageService {
   }
 
   /**
-   * When one credential's Codex window reopens, from the last snapshot.
+   * When one credential's Codex 已含窗口 reopens, from the last snapshot.
    *
    * Undefined means nothing is known or nothing is spent (the account stays
    * routable). A spent window with no stated reset blocks for the default
@@ -192,18 +202,32 @@ export class UsageService {
     credentials: StoredOAuthCredentials,
     now: number,
   ): number | undefined {
-    const snapshot = this.snapshots.get(this.snapshotKeyFor(accountId, credentials))
+    const snapshot = this.snapshotFor(accountId, credentials)
+    return snapshot === undefined ? undefined : includedWindowReopensAt(snapshot.usage, now)
+  }
+
+  /**
+   * Which quota tier this account is in right now, for pool ordering.
+   *
+   * 上游的这套判断是"套餐用完之后用自有 credits 继续"的入口：已含窗口用完不再
+   * 等于不可用，只要账号还有可花的 credits 就仍然能服务，只是排到已知套餐账号
+   * 之后。快照过期、刚重置或根本没有窗口记录都不算"还有已含额度"的证据，因为
+   * 那样会让一个已经用光的账号插队。
+   */
+  modelQuotaFor(
+    accountId: string | undefined,
+    credentials: StoredOAuthCredentials,
+    now: number,
+  ): CodexModelQuota {
+    const snapshot = this.snapshotFor(accountId, credentials)
     if (snapshot === undefined) return undefined
-    let reopen: number | undefined
-    for (const bucket of snapshot.usage.buckets) {
-      if (bucket.id !== 'codex') continue
-      for (const window of bucket.windows) {
-        if (window.usedPercent < 100) continue
-        const reopenAt = window.resetsAt === null ? now + QUOTA_MIN_UPSTREAM_INTERVAL_MS : window.resetsAt * 1000
-        reopen = reopen === undefined ? reopenAt : Math.max(reopen, reopenAt)
-      }
-    }
-    return reopen !== undefined && reopen > now ? reopen : undefined
+    const reopen = includedWindowReopensAt(snapshot.usage, now)
+    if (reopen !== undefined) return hasSpendableCredits(snapshot.usage) ? 'credits' : reopen
+    const windows = snapshot.usage.buckets.find(bucket => bucket.id === 'codex')?.windows
+    return now - snapshot.fetchedAt < QUOTA_CACHE_MS && windows !== undefined && windows.length > 0
+      && windows.every(window => window.usedPercent < 100)
+      ? 'included'
+      : undefined
   }
 
   /**
@@ -493,6 +517,32 @@ function mapWindow(value: unknown): QuotaWindowDto | null {
     windowDurationMins: seconds !== undefined && seconds > 0 ? seconds / 60 : null,
     resetsAt: reset !== undefined && reset > 0 ? reset : null,
   }
+}
+
+function includedWindowReopensAt(usage: QuotaUsageDto, now: number): number | undefined {
+  let reopen: number | undefined
+  for (const bucket of usage.buckets) {
+    if (bucket.id !== 'codex') continue
+    for (const window of bucket.windows) {
+      if (window.usedPercent < 100) continue
+      const reopenAt = window.resetsAt === null ? now + QUOTA_MIN_UPSTREAM_INTERVAL_MS : window.resetsAt * 1000
+      reopen = reopen === undefined ? reopenAt : Math.max(reopen, reopenAt)
+    }
+  }
+  return reopen !== undefined && reopen > now ? reopen : undefined
+}
+
+/**
+ * Whether the wallet can still pay after the included window is spent.
+ *
+ * 花费上限优先于钱包：用户把消费按住时，余额再高也不该继续扣。重置 credits 是
+ * 另一件需要手动执行的事，不算在这里。
+ */
+function hasSpendableCredits({ credits, spendControlReached, individualLimit }: QuotaUsageDto): boolean {
+  if (!credits?.hasCredits || spendControlReached === true || individualLimit?.remainingPercent === 0) return false
+  if (credits.unlimited || credits.balance === null) return true
+  // 余额可能以指数写法给出；只接受十进制数字串，十六进制与非有限值一律不认。
+  return /^\d+(?:\.\d+)?(?:e[+-]?\d+)?$/iu.test(credits.balance) && (numeric(credits.balance) ?? 0) > 0
 }
 
 function mapCredits(value: unknown): QuotaUsageDto['credits'] {

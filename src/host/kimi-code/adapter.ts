@@ -185,6 +185,7 @@ function countOmitted(
   return Math.max(0, before - after)
 }
 import { normalizeGenerateOptions, type GenerateOptions as NormalizedGenerateOptions } from '../common/llm-compat.ts'
+import { readStreamLines } from '../common/sse-reader.ts'
 import { wrapStreamWithWatchdog, type StreamActivity } from '../common/idle-watchdog.ts'
 import {
   isAuxiliaryRequest,
@@ -196,8 +197,8 @@ import {
   reclassifyInBandError,
   reclassifyInBandResponsesError,
 } from '../common/stream-error.ts'
-import { KimiCodeAccountPool } from './account-pool.ts'
-import type { AccountSelectionHint } from '../common/account-pool.ts'
+import { KimiCodeAccountPool, type KimiCodePoolAccount } from './account-pool.ts'
+import type { AccountSelectionHint, PoolData } from '../common/account-pool.ts'
 import {
   orderAffinityCandidates,
   remainingQuotaShare,
@@ -1340,29 +1341,27 @@ export class KimiCodeAdapter extends LlmAdapter {
    * much each account has left.
    *
    * Returns undefined — no preference at all — wherever a preference would be a
-   * guess: the switch is off, there is no pool or only one account, the pool
-   * document cannot be read, a region cannot be resolved, or no account has this
-   * prefix warm. The pool then applies its rotation strategy exactly as it would
-   * have without this method.
+   * guess: the switch is off, only one account is in play, a region cannot be
+   * resolved, or no account has this prefix warm. The pool then applies its
+   * rotation strategy exactly as it would have without this method.
    *
-   * @param pool - The account pool serving this route, or null when none is installed.
+   * The account scopes arrive from the caller rather than from a read of this
+   * method's own: the selection reads that same document, and reading an
+   * encrypted pool file twice per attempt to answer one question is work nobody
+   * asked for. A snapshot that cannot be read is handled before this method.
+   *
+   * @param scopes - id and region of every account in the snapshot the caller is
+   *   about to select from; the region decides which service answers, and each
+   *   service keeps its own prefix cache.
    * @param options - The request about to be sent; its system prompt, tools and
    *   static bootstrap are what decide the prefix identity.
    * @returns a preference for the pool, or undefined for "strategy decides".
    */
   private async cacheAffinityHint(
-    pool: KimiCodeAccountPool | null,
+    scopes: ReadonlyArray<{ id: string; region: KimiCodeRegion | null }>,
     options: NormalizedGenerateOptions,
   ): Promise<AccountSelectionHint | undefined> {
-    if (pool === null || !this.cacheAffinityEnabled()) return undefined
-    let scopes: Array<{ id: string; region: KimiCodeRegion | null }>
-    try {
-      scopes = await pool.accountScopes()
-    } catch {
-      // A pool document that cannot be read must never be the reason a request
-      // has no account; the rotation path reports pool problems itself.
-      return undefined
-    }
+    if (!this.cacheAffinityEnabled()) return undefined
     // One account has nothing to prefer, and the check would resolve a region
     // only to compare a set against itself.
     if (scopes.length < 2) return undefined
@@ -1860,10 +1859,22 @@ export class KimiCodeAdapter extends LlmAdapter {
     // read behind it would be spent for a prompt nobody can reuse. A prefixed
     // auxiliary request (Timeline report, compaction summary) must follow the
     // account that already holds this conversation's system prompt.
-    const cacheAffinity = titleSideChannel ? undefined : await this.cacheAffinityHint(pool, requestOptions)
-    const affinity: AccountSelectionHint | undefined = sameAccountRetryId === undefined
-      ? cacheAffinity
-      : { preferAccountIds: [...new Set([sameAccountRetryId, ...cacheAffinity?.preferAccountIds ?? []])] }
+    let cacheAffinity: AccountSelectionHint | undefined
+    let affinityComputed = false
+    const deriveAffinity = async (data: PoolData<KimiCodePoolAccount>): Promise<AccountSelectionHint | undefined> => {
+      if (!affinityComputed) {
+        affinityComputed = true
+        if (!titleSideChannel) {
+          cacheAffinity = await this.cacheAffinityHint(data.accounts.map((account) => ({
+            id: account.id,
+            region: account.region ?? account.credentials.region ?? null,
+          })), requestOptions)
+        }
+      }
+      return sameAccountRetryId === undefined
+        ? cacheAffinity
+        : { preferAccountIds: [...new Set([sameAccountRetryId, ...cacheAffinity?.preferAccountIds ?? []])] }
+    }
     // Hoisted out of the rotation loop so the account that actually served the
     // response is still in scope when the stream closes and files its usage, and
     // when a failure reported inside the stream takes that account out of
@@ -1897,9 +1908,9 @@ export class KimiCodeAdapter extends LlmAdapter {
         try {
           // One refresh attempt for the same reason as the single-credential
           // path above: the harness owns this request's retry budget.
-          effective = await pool.getEffectiveCredential(tried, fetchFn, {
+          effective = await pool.getEffectiveCredentialWithHint(tried, fetchFn, {
             maxAttempts: MODEL_REFRESH_MAX_ATTEMPTS,
-          }, affinity)
+          }, deriveAffinity)
         } catch (error) {
           throw credentialFailure(error, signal)
         }
@@ -2219,8 +2230,6 @@ export class KimiCodeAdapter extends LlmAdapter {
 
     if (response.body === null) throw new LlmError('Kimi Code returned an empty response body', 'PROVIDER_ERROR')
 
-    const reader = response.body.getReader()
-    const decoder = new TextDecoder()
     // The session travels with the turn so usage is filed under the right
     // conversation when the stream closes; the account is passed separately
     // below, once rotation has settled on one.
@@ -2239,7 +2248,6 @@ export class KimiCodeAdapter extends LlmAdapter {
     // clock run past the TTL because only reports were running would tell the user
     // their cache went cold while it was in fact being refreshed.
     if (!titleSideChannel) markSessionActive(requestOptions.sessionId)
-    let buffer = ''
     /**
      * Set the moment ANY chunk reaches the caller, and never cleared.
      *
@@ -2252,36 +2260,18 @@ export class KimiCodeAdapter extends LlmAdapter {
 
     try {
       try {
-        while (true) {
-          const { done, value } = await reader.read()
-          if (done) break
-          // Bytes on the wire are the liveness signal: a heartbeat or status frame
-          // that produces no displayable chunk still proves the connection is alive,
-          // so the timer is reset at the transport layer, not at the parser.
-          if (value !== undefined && value.byteLength > 0) activity?.pulse()
-          buffer += decoder.decode(value, { stream: true })
-          const lines = buffer.split('\n')
-          buffer = lines.pop() ?? ''
-          for (const line of lines) {
-            // One pulse per complete frame; a pure comment frame (": ping",
-            // ": keep-alive") is exactly what the display-layer timer misread as silence.
-            activity?.pulse()
-            for (const chunk of processLine(line, state, wire)) {
-              outputStarted = true
-              yield chunk
-            }
-            if (state.finished) return
+        // The reader paces itself: it pulses on every byte and on every closed
+        // frame (a pure comment frame such as ": ping" is exactly what the
+        // display-layer timer used to misread as silence), decodes UTF-8
+        // incrementally so a multi-byte character split across two chunks does not
+        // become a replacement character, and releases the body when the caller
+        // returns early.
+        for await (const line of readStreamLines(response.body, { activity, cancelOnEarlyReturn: true })) {
+          for (const chunk of processLine(line, state, wire)) {
+            outputStarted = true
+            yield chunk
           }
-        }
-
-        buffer += decoder.decode()
-        if (buffer.trim() !== '') {
-          for (const line of buffer.split('\n')) {
-            for (const chunk of processLine(line, state, wire)) {
-              outputStarted = true
-              yield chunk
-            }
-          }
+          if (state.finished) return
         }
         if (state.finished) return
 
@@ -2316,7 +2306,7 @@ export class KimiCodeAdapter extends LlmAdapter {
         throw streamFailure(error, signal)
       }
       } finally {
-        void reader.cancel().catch(() => undefined)
+        // 读取器在调用方提前返回时自行释放 body；这里不再持有 reader。
       }
     } catch (error) {
       if (error instanceof LlmError && isKimiToolArgumentGuardCode(error.code)) {

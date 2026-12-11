@@ -1,7 +1,6 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { isSameOriginMutation } from '../common/same-origin.ts'
-import type { ContextWindowOverridePatch } from '../common/context-window-overrides.ts'
 import {
   RELAYONE_PROVIDER_ID,
   RELAYONE_ROUTE_PREFIX,
@@ -21,41 +20,12 @@ import {
 import { testRelayOneConnection } from './client.ts'
 import { idleRelayOneQuota, type RelayOneQuotaReader } from './quota.ts'
 import { RELAYONE_MODELS_URL, relayOneHeaders, relayOneSafeDetail } from './types.ts'
-
-const MAX_BODY_BYTES = 64 * 1024
-function sendJson(response: ServerResponse, status: number, body: unknown): void {
-  response.writeHead(status, { 'Content-Type': 'application/json' })
-  response.end(JSON.stringify(body))
-}
-function methodNotAllowed(response: ServerResponse): void { sendJson(response, 405, { ok: false, error: 'Method Not Allowed' }) }
-function crossOrigin(response: ServerResponse): void { sendJson(response, 403, { ok: false, error: 'Cross-origin request rejected.' }) }
-async function readJson(request: IncomingMessage): Promise<Record<string, unknown>> {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = []
-    let total = 0
-    request.on('data', (chunk: Buffer) => {
-      total += chunk.length
-      if (total > MAX_BODY_BYTES) { reject(new Error('Request body too large')); request.destroy(); return }
-      chunks.push(chunk)
-    })
-    request.on('end', () => {
-      const raw = Buffer.concat(chunks).toString('utf8')
-      try { resolve(raw === '' ? {} : JSON.parse(raw) as Record<string, unknown>) }
-      catch { reject(new Error('Malformed JSON request')) }
-    })
-    request.on('error', reject)
-  })
-}
-function readOption<T>(value: T | (() => T) | undefined, fallback: T): T {
-  return typeof value === 'function' ? (value as () => T)() : value ?? fallback
-}
+import { parseCommonSettingsPatch, sendJson, sendMethodNotAllowed as methodNotAllowed, rejectCrossOrigin as crossOrigin, readRequestJson as readJson, readRouteOption as readOption } from '../common/route-http.ts'
 
 /**
- * Ask the upstream whether one key works, without storing it.
- *
- * The model listing is the cheapest authenticated call RelayOne exposes and
- * costs no tokens, which is why both `add` and `test` use it rather than a
- * paid generation.
+ * Ask the upstream whether one key works, without storing it. The model listing is the
+ * cheapest authenticated call RelayOne exposes and costs no tokens, which is why both `add`
+ * and `test` use it rather than a paid generation.
  */
 async function verifyRelayOneKey(apiKey: string, fetchFn: typeof fetch): Promise<void> {
   const response = await fetchFn(RELAYONE_MODELS_URL, { headers: relayOneHeaders(apiKey, false) })
@@ -72,10 +42,8 @@ export interface RelayOneRouteOptions {
   serving?: boolean | (() => boolean)
   conflict?: string | null | (() => string | null)
   /**
-   * The multi-key pool.
-   *
-   * Absent keeps the pre-pool routes working against the single key file, which
-   * is what a host built before the pool answers.
+   * The multi-key pool. Absent keeps the pre-pool routes working against the single key file,
+   * which is what a host built before the pool answers.
    */
   accountPool?: RelayOneAccountPool | null
   /**
@@ -143,32 +111,12 @@ function parseSettingsPatch(body: Record<string, unknown>, catalog: RelayOneCata
   const chatIds = new Set(entries.filter(entry => entry.kind === 'chat').map(entry => entry.id))
   const imageIds = new Set(entries.filter(entry => entry.kind === 'image').map(entry => entry.id))
   const videoIds = new Set(entries.filter(entry => entry.kind === 'video').map(entry => entry.id))
-  const patch: RelayOneSettingsPatch = {}
-  if (body.enabled !== undefined) {
-    if (typeof body.enabled !== 'boolean') throw new Error('enabled must be boolean')
-    patch.enabled = body.enabled
-  }
-  if (body.enabledModelIds !== undefined) {
-    if (!Array.isArray(body.enabledModelIds) || body.enabledModelIds.some(id => typeof id !== 'string')) throw new Error('enabledModelIds must be a string array')
-    const ids = [...new Set(body.enabledModelIds as string[])]
-    if (ids.some(id => !chatIds.has(id))) throw new Error('enabledModelIds contains a model outside the current key catalog')
-    patch.enabledModelIds = ids
-  }
-  if (body.contextWindowOverrides !== undefined) {
-    if (typeof body.contextWindowOverrides !== 'object' || body.contextWindowOverrides === null || Array.isArray(body.contextWindowOverrides)) throw new Error('contextWindowOverrides must be an object')
-    const overrides: ContextWindowOverridePatch = {}
-    for (const [id, value] of Object.entries(body.contextWindowOverrides)) {
-      if (!chatIds.has(id)) throw new Error('contextWindowOverrides contains an unknown chat model')
-      if (value === null) overrides[id] = null
-      else if (typeof value === 'number' && Number.isSafeInteger(value) && value > 0 && value <= 10_000_000) overrides[id] = value
-      else throw new Error('context window override must be null or a positive safe integer')
-    }
-    patch.contextWindowOverrides = overrides
-  }
-  if (body.defaultReasoningEffort !== undefined) {
-    if (body.defaultReasoningEffort !== null && !isRelayOneReasoningEffort(body.defaultReasoningEffort)) throw new Error('invalid reasoning effort')
-    patch.defaultReasoningEffort = body.defaultReasoningEffort
-  }
+  const patch = parseCommonSettingsPatch(body, {
+    knownModelIds: () => chatIds,
+    unknownModelError: 'enabledModelIds contains a model outside the current key catalog',
+    unknownOverrideError: 'contextWindowOverrides contains an unknown chat model',
+    isReasoningEffort: isRelayOneReasoningEffort,
+  }) as RelayOneSettingsPatch
   if (body.imageModel !== undefined) {
     if (body.imageModel !== null && (typeof body.imageModel !== 'string' || !imageIds.has(body.imageModel))) throw new Error('invalid image model')
     patch.imageModel = body.imageModel
@@ -194,13 +142,12 @@ export function registerRelayOneRoutes(
   options: RelayOneRouteOptions = {},
 ): () => void {
   const pool = options.accountPool ?? null
-  const verify = (apiKey: string): Promise<void> => verifyRelayOneKey(apiKey, options.fetchFn ?? fetch)
+  // 校验新 Key 走这条线路自己的代理感知 fetch：直接探活会在线路配了代理的部署上
+  // 把一个可用的 Key 判成被拒。
+  const verifyFetch = options.fetchFn ?? fetch
   const status = () => getRelayOneWebStatus(store, settingsStore, catalog, options)
 
-  /**
-   * Everything that must happen after the set of keys, or the selected one,
-   * changes: both the catalog and the quota figure are scoped by key.
-   */
+  /** Everything that must happen after the set of keys changes. */
   async function keysChanged(): Promise<void> {
     catalog.reset()
     options.quota?.reset()
@@ -209,12 +156,9 @@ export function registerRelayOneRoutes(
   }
 
   /**
-   * One account action.
-   *
-   * `add` is the multi-key entry point: it stores nothing until the upstream
-   * accepts the key, so a typo cannot silently join the pool. Keeping the
-   * verification here rather than in the card is what makes "add" and "test"
-   * agree about what a usable key is.
+   * One account action. `add` is the multi-key entry point: it stores nothing until the upstream
+   * accepts the key, so a typo cannot silently join the rotation. Keeping the verification here
+   * rather than in the card is what makes "add" and "test" agree about what a usable key is.
    */
   async function accountAction(body: Record<string, unknown>): Promise<void> {
     if (pool === null) throw new Error('RelayOne 号池未启用。')
@@ -225,7 +169,7 @@ export function registerRelayOneRoutes(
     if (apiKey !== '' && apiKey.length > 4096) throw new Error('A valid RelayOne API key is required.')
     if (action === 'add') {
       if (apiKey === '') throw new Error('A valid RelayOne API key is required.')
-      await verify(apiKey)
+      await verifyRelayOneKey(apiKey, verifyFetch)
       const alias = typeof body.alias === 'string' && body.alias.trim() !== '' ? body.alias.trim() : undefined
       await pool.addAccount({ apiKey, authenticatedAt: Date.now() }, alias)
       await keysChanged()
@@ -233,7 +177,7 @@ export function registerRelayOneRoutes(
     }
     if (action === 'test') {
       if (apiKey === '') throw new Error('A valid RelayOne API key is required.')
-      await verify(apiKey)
+      await verifyRelayOneKey(apiKey, verifyFetch)
       return
     }
     if (action === 'use' && accountId !== undefined) {
@@ -256,8 +200,6 @@ export function registerRelayOneRoutes(
     }
     if (action === 'delete' && accountId !== undefined) {
       await pool.deleteAccount(accountId)
-      // Deleting the key that was serving requests must move the selection, or
-      // the next request would resolve to an account that no longer exists.
       const activeId = await pool.activeAccountId().catch(() => undefined)
       const remaining = await pool.listAccounts().catch(() => [])
       if (remaining.length > 0 && !remaining.some(account => account.id === activeId)) {
@@ -267,7 +209,6 @@ export function registerRelayOneRoutes(
     else if (accountId !== undefined) throw new Error('Unsupported account action.')
     await Promise.all([catalog.refresh(false), options.quota?.refresh(false)])
   }
-
   return ctx.webServer.register({
     kind: 'prefix', path: RELAYONE_ROUTE_PREFIX,
     handler: async (request: IncomingMessage, response: ServerResponse) => {
@@ -289,8 +230,8 @@ export function registerRelayOneRoutes(
           if (method === 'DELETE') {
             if (!isSameOriginMutation(request)) return crossOrigin(response)
             // Deleting every key is the pool's job when it has one: clearing the
-            // mirror alone would leave the switch running on keys the user just
-            // asked to remove.
+            // mirror alone would leave the rotation running on keys the user
+            // just asked to remove.
             if (pool !== null) {
               for (const account of await pool.listAccounts().catch(() => [])) {
                 await pool.deleteAccount(account.id).catch(() => undefined)
@@ -307,16 +248,16 @@ export function registerRelayOneRoutes(
           const body = await readJson(request)
           const apiKey = typeof body.apiKey === 'string' ? body.apiKey.trim() : ''
           if (apiKey === '' || apiKey.length > 4096) throw new Error('A valid RelayOne API key is required.')
-          // With a pool, this IS "add a key": the old route is what a card built
-          // before the pool still calls, and it must not write a second copy of
-          // the secret that the switch then ignores.
           if (pool !== null) {
-            await verify(apiKey)
+            await verifyRelayOneKey(apiKey, verifyFetch)
             await pool.addAccount({ apiKey, authenticatedAt: Date.now() })
           } else {
             await store.write({ apiKey, authenticatedAt: Date.now() })
           }
-          await keysChanged()
+          catalog.reset()
+          options.quota?.reset()
+          ctx.emit?.('llm/adapters-updated')
+          await Promise.all([catalog.refresh(true), options.quota?.refresh(true)])
           return sendJson(response, 200, { ok: true, value: await status() })
         }
         if (path === 'settings') {
@@ -347,7 +288,6 @@ export function registerRelayOneRoutes(
   })
 }
 
-/** Startup warm-up is deliberately fire-and-forget in the plugin entry. */
 export async function warmRelayOneCatalogOnStartup(catalog: RelayOneCatalogManager): Promise<void> {
   await catalog.warm()
   catalog.startRefresh(false)

@@ -9,31 +9,10 @@ import type { OpenCodeGoCatalogManager } from './model-catalog.ts'
 import { openCodeGoModelOptions } from './model-catalog.ts'
 import type { OpenCodeGoSettingsStore } from './token-store.ts'
 import { fetchOpenCodeGoModels, fetchOpenCodeGoUsage, testOpenCodeGoConnection } from './client.ts'
+import { parseCommonSettingsPatch, sendJson, sendMethodNotAllowed as methodNotAllowed, rejectCrossOrigin as crossOrigin, readRequestJson as readJson, readRouteOption as readOption } from '../common/route-http.ts'
 
-const MAX_BODY_BYTES = 64 * 1024
 let lastQuotaError: string | null = null
 let lastConnection: OpenCodeGoWebStatus['connection'] = null
-function sendJson(response: ServerResponse, status: number, body: unknown): void { response.writeHead(status, { 'Content-Type': 'application/json' }); response.end(JSON.stringify(body)) }
-function methodNotAllowed(response: ServerResponse): void { sendJson(response, 405, { ok: false, error: 'Method Not Allowed' }) }
-function crossOrigin(response: ServerResponse): void { sendJson(response, 403, { ok: false, error: 'Cross-origin request rejected.' }) }
-async function readJson(request: IncomingMessage): Promise<Record<string, unknown>> {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = []
-    let total = 0
-    request.on('data', (chunk: Buffer) => {
-      total += chunk.length
-      if (total > MAX_BODY_BYTES) { reject(new Error('Request body too large')); request.destroy(); return }
-      chunks.push(chunk)
-    })
-    request.on('end', () => {
-      const raw = Buffer.concat(chunks).toString('utf8')
-      try { resolve(raw === '' ? {} : JSON.parse(raw) as Record<string, unknown>) } catch { reject(new Error('Malformed JSON request')) }
-    })
-    request.on('error', reject)
-  })
-}
-function readOption<T>(value: T | (() => T) | undefined, fallback: T): T { return typeof value === 'function' ? (value as () => T)() : value ?? fallback }
-
 export interface OpenCodeGoRouteOptions {
   fetchFn?: typeof fetch
   serving?: boolean | (() => boolean)
@@ -59,29 +38,11 @@ export async function getOpenCodeGoWebStatus(pool: OpenCodeGoAccountPool, settin
 }
 
 function parseSettingsPatch(body: Record<string, unknown>, knownIds: Set<string>): OpenCodeGoSettingsUpdateDto & { contextWindowOverrides?: ContextWindowOverridePatch } {
-  const patch: OpenCodeGoSettingsUpdateDto & { contextWindowOverrides?: ContextWindowOverridePatch } = {}
-  if (body.enabled !== undefined) { if (typeof body.enabled !== 'boolean') throw new Error('enabled must be boolean'); patch.enabled = body.enabled }
-  if (body.enabledModelIds !== undefined) {
-    if (!Array.isArray(body.enabledModelIds) || body.enabledModelIds.some(id => typeof id !== 'string')) throw new Error('enabledModelIds must be a string array')
-    const ids = [...new Set(body.enabledModelIds as string[])]
-    if (knownIds.size > 0 && ids.some(id => !knownIds.has(id))) throw new Error('enabledModelIds contains an unknown model')
-    patch.enabledModelIds = ids
-  }
-  if (body.contextWindowOverrides !== undefined) {
-    if (typeof body.contextWindowOverrides !== 'object' || body.contextWindowOverrides === null || Array.isArray(body.contextWindowOverrides)) throw new Error('contextWindowOverrides must be an object')
-    const overrides: ContextWindowOverridePatch = {}
-    for (const [id, value] of Object.entries(body.contextWindowOverrides)) {
-      if (knownIds.size > 0 && !knownIds.has(id)) throw new Error('contextWindowOverrides contains an unknown model')
-      if (value === null) overrides[id] = null
-      else if (typeof value === 'number' && Number.isSafeInteger(value) && value > 0 && value <= 10_000_000) overrides[id] = value
-      else throw new Error('context window override must be null or a positive safe integer')
-    }
-    patch.contextWindowOverrides = overrides
-  }
-  if (body.defaultReasoningEffort !== undefined) {
-    if (body.defaultReasoningEffort !== null && !isOpenCodeGoReasoningEffort(body.defaultReasoningEffort)) throw new Error('invalid reasoning effort')
-    patch.defaultReasoningEffort = body.defaultReasoningEffort
-  }
+  const patch = parseCommonSettingsPatch(body, {
+    knownModelIds: () => knownIds,
+    skipUnknownWhenEmpty: true,
+    isReasoningEffort: isOpenCodeGoReasoningEffort,
+  }) as OpenCodeGoSettingsUpdateDto & { contextWindowOverrides?: ContextWindowOverridePatch }
   if (body.selectedAccountId !== undefined) {
     if (body.selectedAccountId !== null && typeof body.selectedAccountId !== 'string') throw new Error('selectedAccountId must be a string or null')
     patch.selectedAccountId = body.selectedAccountId
@@ -96,7 +57,7 @@ export function registerOpenCodeGoRoutes(ctx: Context, pool: OpenCodeGoAccountPo
     const accountId = settings.selectedAccountId ?? data.activeAccountId ?? data.accounts.find(account => account.isPrimary)?.id ?? data.accounts[0]?.id
     const account = data.accounts.find(entry => entry.id === accountId)
     if (account === undefined) throw new Error('OpenCode Go is not configured')
-    // Cooldown is routing state, not a reason to block status probes; known-invalid credentials still follow the shared refusal contract.
+    // 冷却是路由状态，不是拦住状态探测的理由；已知无效的凭据仍走共用的拒绝契约。
     const credentials = await pool.getFreshCredential(account.id, options.fetchFn ?? fetch)
     return { account, credentials }
   }

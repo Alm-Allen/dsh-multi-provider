@@ -1,17 +1,8 @@
 /**
- * WorkBuddy's account pool.
- *
- * This line is the one that adopts accounts it does not own: alongside the
- * accounts a user signs in through this plugin, it reads the CodeBuddy desktop
- * client's own `*.info` credentials so an existing IDE sign-in needs no second
- * login. Both kinds take part in scheduling through the shared
- * {@link AccountPoolCore}, and the difference is enforced here:
- *
- * - **managed** accounts were signed in through this plugin. They live in the
- *   pool's encrypted storage and may be deleted.
- * - **desktop** accounts belong to the IDE. Their credential is re-read from the
- *   IDE's file on every pick, because the IDE rotates it on its own schedule and
- *   a cached copy would go stale; they are never deleted, only hidden.
+ * WorkBuddy's account pool. This line is the one that adopts accounts it does not own: alongside the
+ * accounts a user signs in through this plugin, it reads the CodeBuddy desktop client's own `*.info`
+ * credentials so an existing IDE sign-in needs no second login. Both kinds take part in scheduling
+ * through the shared {@link AccountPoolCore}, and the difference is enforced here.
  */
 
 import path from 'node:path'
@@ -22,6 +13,8 @@ import {
   AccountPoolCore,
   normalizeRotationStrategy,
   type AccountPoolHooks,
+  type AccountPoolRefreshOptions,
+  type AccountSelectionHint,
   type PoolAccountShape,
   type PoolData,
 } from '../common/account-pool.ts'
@@ -37,6 +30,7 @@ import { refreshCredentials, getCachedQuotaFor } from './client.ts'
 import { poolQuota, quotaWindow } from '../common/account-quota.ts'
 import { hasStableIdentity, withResolvedIdentity } from './identity.ts'
 import { PROVIDER_ID, PROVIDER_NAME, regionForDomain } from './types.ts'
+import { workBuddyModelRegions } from './model-catalog.ts'
 import type { PoolAccountQuotaDto } from '../../shared/account-pool-contracts.ts'
 import {
   WORKBUDDY_RESTRICTED_ACCOUNT_CODE,
@@ -66,13 +60,11 @@ export function workBuddyPoolPath(): string {
 }
 
 /**
- * Error code the adapter routes on when the WHOLE pool is paused.
- *
- * Deliberately not `RATE_LIMIT`: a pause says the pool will not be served at
- * all — the upstream barred accounts, it did not answer 429 for one request —
- * and confusing the two would send the user to wait out a window that has
- * nothing to do with their accounts. The pause lifts by itself and the RESTRICTED
- * accounts do not, so the remedy is also different.
+ * Error code the adapter routes on when the WHOLE pool is paused. Deliberately not `RATE_LIMIT`: a
+ * pause says the pool will not be served at all — the upstream barred accounts, it did not answer 429
+ * for one request — and confusing the two would send the user to wait out a window that has nothing to
+ * do with their accounts. The pause lifts by itself and the RESTRICTED accounts do not, so the remedy
+ * is also different.
  */
 export const WORKBUDDY_POOL_PAUSED_CODE = 'WORKBUDDY_POOL_PAUSED' as const
 
@@ -95,13 +87,10 @@ export class WorkBuddyPoolPausedError extends LlmError {
 }
 
 /**
- * How long a second barred account stops the whole pool.
- *
- * Thirty minutes is the confirmed Wave 2A policy: long enough that an upstream
- * refusing every account is not hammered once per turn, short enough that a
- * transient bar does not take the line offline for a working day. When it
- * passes the pool resumes by itself — the restricted accounts do not, because
- * nothing upstream said they may serve again.
+ * How long a second barred account stops the whole pool. policy: long enough that an upstream refusing
+ * every account is not hammered once per turn, short enough that a transient bar does not take the
+ * line offline for a working day. When it passes the pool resumes by itself — the restricted accounts
+ * do not, because nothing upstream said they may serve again.
  */
 export const WORKBUDDY_POOL_PAUSE_MS = 30 * 60 * 1000
 
@@ -143,6 +132,12 @@ export interface WorkBuddyPoolDocumentState {
   /** Account id → its `11140`. A restricted account is out of rotation. */
   restrictions: Record<string, WorkBuddyPoolRestrictionRecord>
   pause?: WorkBuddyPoolPauseRecord
+  /**
+   * Account id → model → Unix milliseconds its park lifts. Persisted because the parks that matter
+   * last hours (a 24h usage window, an entitlement refusal): a restart that forgot them would send
+   * the next request straight back into the refusal.
+   */
+  modelCooldowns?: Record<string, Record<string, number>>
 }
 
 /**
@@ -165,16 +160,11 @@ function optionalString(record: Record<string, unknown>, key: string): string | 
 }
 
 /**
- * Read whole-pool state out of a stored document.
- *
- * Absent means "no pool-wide state", which is exactly what a document written
- * before Wave 2A holds — and what an untouched pool still writes, so an install
- * that never met `11140` carries no extra keys at all. A malformed ENTRY is
- * dropped rather than failing the document: losing one memory of a refusal must
- * not make the accounts unreadable, while silently keeping an unparseable pause
- * could take the line offline forever.
+ * Read whole-pool state out of a stored document. A malformed ENTRY is dropped rather than failing the
+ * document: losing one memory of a refusal must not make the accounts unreadable, while silently
+ * keeping an unparseable pause could take the line offline forever.
  */
-export function parseWorkBuddyPoolState(value: unknown): WorkBuddyPoolDocumentState | undefined {
+export function parseWorkBuddyPoolState(value: unknown, now = Date.now()): WorkBuddyPoolDocumentState | undefined {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined
   const raw = value as Record<string, unknown>
   const restrictions: Record<string, WorkBuddyPoolRestrictionRecord> = {}
@@ -207,8 +197,25 @@ export function parseWorkBuddyPoolState(value: unknown): WorkBuddyPoolDocumentSt
       }
     }
   }
-  if (Object.keys(restrictions).length === 0 && pause === undefined) return undefined
-  return { restrictions, ...(pause === undefined ? {} : { pause }) }
+  // A lifted park is dropped on read, so the document never grows with history.
+  const modelCooldowns: Record<string, Record<string, number>> = {}
+  if (typeof raw.modelCooldowns === 'object' && raw.modelCooldowns !== null && !Array.isArray(raw.modelCooldowns)) {
+    for (const [accountId, models] of Object.entries(raw.modelCooldowns as Record<string, unknown>)) {
+      if (typeof models !== 'object' || models === null || Array.isArray(models)) continue
+      const live: Record<string, number> = {}
+      for (const [model, until] of Object.entries(models as Record<string, unknown>)) {
+        if (typeof until === 'number' && Number.isFinite(until) && until > now) live[model] = until
+      }
+      if (Object.keys(live).length > 0) modelCooldowns[accountId] = live
+    }
+  }
+  const hasParks = Object.keys(modelCooldowns).length > 0
+  if (Object.keys(restrictions).length === 0 && pause === undefined && !hasParks) return undefined
+  return {
+    restrictions,
+    ...(pause === undefined ? {} : { pause }),
+    ...(hasParks ? { modelCooldowns } : {}),
+  }
 }
 
 /**
@@ -232,10 +239,8 @@ export function parseWorkBuddyPoolData(value: unknown): WorkBuddyPoolData {
     if (typeof raw.id !== 'string') continue
     const parsed = parsePoolCredential(raw.credentials)
     if (parsed === null) continue
-    // Healing a stored row's identity is what lets the id be re-derived from
-    // it: a row written by the old name-fallback holds the display name where
-    // its own token states the uid, and re-keying it is how a duplicate pair
-    // collapses back into one account.
+    // Healing a stored row's identity is what lets the id be derived from its own token; re-keying
+    // is how a duplicate pair collapses back into one account.
     const credentials = withResolvedIdentity(parsed)
     // Re-key only when the credential names its own account. One that states no
     // identity at all has nothing to derive a better key from, and replacing a
@@ -266,12 +271,11 @@ export function parseWorkBuddyPoolData(value: unknown): WorkBuddyPoolData {
     parsedRows.push(account)
   }
 
-  // Re-keying can make two stored rows name the same account — precisely the
-  // duplicate this heal exists to remove — so the healed id, not the stored
-  // one, decides what is distinct. The credential store reports a managed row
-  // ahead of a desktop row for one account, so that same precedence is applied
-  // here rather than letting the file order decide, and the routing state the
-  // discarded row carried is folded into the winner.
+  // Re-keying can make two stored rows name the same account — precisely the duplicate this heal exists
+  // to remove — so the healed id, not the stored one, decides what is distinct. The credential store
+  // reports a managed row ahead of a desktop row for one account, so that same precedence is applied
+  // here rather than letting the file order decide, and the routing state the discarded row carried is
+  // folded into the winner.
   const collapsed = new Map<string, WorkBuddyPoolAccount>()
   for (const account of parsedRows) {
     const existing = collapsed.get(account.id)
@@ -306,8 +310,8 @@ export function parseWorkBuddyPoolData(value: unknown): WorkBuddyPoolData {
     rotationStrategy: normalizeRotationStrategy(record.rotationStrategy),
     accounts: [...collapsed.values()],
   }
-  // A stored pointer names the row's old id; it has to follow the heal or the
-  // settings document would address an account the pool no longer has.
+  // A stored pointer names a row id that must follow the heal, or the settings document would
+  // address an account the pool does not hold.
   if (typeof record.activeAccountId === 'string') {
     result.activeAccountId = heal.get(record.activeAccountId) ?? record.activeAccountId
   }
@@ -354,13 +358,10 @@ function backendFromDomain(domain: string): string {
 }
 
 /**
- * The name a freshly adopted account is labelled with.
- *
- * The human-recognizable facts come first: the display name, then the Tencent
- * UIN a user can actually check against their own account page. A uid is a
- * uuid, so it is offered only as a last resort — and only when it is real,
- * which is what the identity heal guarantees before this runs. A positional
- * label is reachable only for a credential that states no identity at all,
+ * The name a freshly adopted account is labelled with. The human-recognizable facts come first: the
+ * display name, then the Tencent UIN a user can actually check against their own account page. A uid
+ * is a uuid, so it is offered only as a last resort — and only when it is real, which is what the
+ * identity heal guarantees before this runs; without it, an unnamed account is labelled by position,
  * which is the case that used to be reported as "the account shows 账号 1".
  */
 function defaultAliasFor(credentials: WorkBuddyCredentials, position: number): string {
@@ -384,14 +385,10 @@ function meterUsedPercent(meter: WorkBuddyMeter): number | null {
 }
 
 /**
- * One cached snapshot as the shared account card renders it.
- *
- * Only what the DTO states is published: every meter that measured a share
- * becomes a window, and a meter that measured none is dropped rather than drawn
- * at 0 — which would claim an unspent allowance no reading supports.
- *
- * Exported for the pool's regression tests; the card only reaches it through
- * the summary hook.
+ * One cached snapshot as the shared account card renders it. Only what the DTO states is published: every meter that
+ * measured a share becomes a window, and a meter that measured none is dropped rather than drawn at 0 — which would claim
+ * an unspent allowance no reading supports. Exported for the pool's regression tests; the card only reaches it through the
+ * summary hook.
  */
 export function workBuddyPoolQuota(snapshot: WorkBuddyAccountQuota): PoolAccountQuotaDto | undefined {
   const windows = snapshot.meters.map((meter) => quotaWindow(
@@ -418,13 +415,11 @@ export function workBuddyPoolQuota(snapshot: WorkBuddyAccountQuota): PoolAccount
 }
 
 /**
- * This account's own newest snapshot, ready for the account card.
- *
- * Quota follows the account, so the pool reports the snapshot the line already
- * remembered for THIS account id. The lookup is a pure memory read: the card
- * builds its account list here, and that must never cost one upstream request
- * per pooled account. Undefined means exactly that — never read — which is not
- * the same statement as "nothing used".
+ * This account's own newest snapshot, ready for the account card. Quota follows the account, so the
+ * pool reports the snapshot the line already remembered for THIS account id. The lookup is a pure
+ * memory read: the card builds its account list here, and that must never cost one upstream request
+ * per pooled account. Undefined means exactly that — never read — which is not the same statement as
+ * "nothing used".
  */
 function quotaFor(accountId: string): PoolAccountQuotaDto | undefined {
   const snapshot = getCachedQuotaFor(accountId)
@@ -462,24 +457,20 @@ export class WorkBuddyAccountPool extends AccountPoolCore<
   private readonly store: FileCredentialStore
   private readonly options_selection: WorkBuddyAccountPoolOptions['selection']
   /**
-   * Older settings key → the id the account has now.
+   * Legacy settings key → the id the account has now.
    *
-   * A pin or a hide written before the identity fix names its account by the
-   * old name-derived key. Kept in step by {@link read}, which every routing
-   * decision goes through, so the mapping is never stale when it is consulted.
+   * A pin or hide may name its account by the name-derived key. Kept in step by {@link read},
+   * which every routing decision goes through, so the mapping is current when consulted.
    */
   private readonly legacyIds = new Map<string, string>()
   /**
-   * Per-model parks, in memory only: account id → model → the instant it lifts.
-   *
-   * The subscription meters an account × MODEL over a 24h window (429 `code
-   * 6004` names when it lifts), so cooling the whole ACCOUNT for one exhausted
-   * model throws away every other model that account can still serve. Process
-   * local on purpose, like the sibling gateway's model cooldowns: the window is
-   * short, and a restart re-measures it with the first request rather than
-   * trusting a stale timestamp.
+   * Per-model parks, in memory only: account id → model → the instant it lifts. The subscription meters
+   * an account × MODEL over a 24h window (429 `code 6004` names when it lifts), so cooling the whole
+   * ACCOUNT for one exhausted model throws away every other model that account can still serve.
    */
   private readonly modelCooldowns = new Map<string, Map<string, number>>()
+  /** Whether the persisted parks were merged into {@link modelCooldowns} yet. */
+  private modelCooldownsHydrated = false
   /**
    * Whole-pool state as of the LAST load through {@link loadPoolData}.
    *
@@ -503,7 +494,7 @@ export class WorkBuddyAccountPool extends AccountPoolCore<
       // keying on it would make the same account look new each time.
       dedupeKey: (credentials) => workBuddyAccountId(credentials),
       // The settings document already stores this exact key for the pinned and
-      // hidden accounts, so the pool adopts it rather than minting its own id:
+      // hidden accounts, so the pool adopts it rather than minting its own id.
       // every id the card sends back is then addressable with no migration.
       accountId: (credentials) => workBuddyAccountId(credentials),
       defaultAlias: (credentials, position) => defaultAliasFor(credentials, position),
@@ -581,9 +572,8 @@ export class WorkBuddyAccountPool extends AccountPoolCore<
         })(),
       }),
       // The account the user pinned in settings outranks the rotation strategy.
-      // A pin written before the identity fix names the account by its old
-      // name-derived key, so it is matched against every key the account has
-      // been addressable under rather than being silently ignored.
+      // A pin may name the account by a legacy name-derived key, so it is matched against every
+      // alias the account has been addressable under rather than silently ignored.
       preferAccountId: () => this.resolveSelectionId(options.selection?.().selectedAccountId ?? null),
       emptyMessage: `Not signed in to ${PROVIDER_NAME}. Sign in with the CodeBuddy desktop client, or add an account from Settings > WorkBuddy.`,
       ...(options.backend === undefined ? {} : { backend: options.backend }),
@@ -619,9 +609,49 @@ export class WorkBuddyAccountPool extends AccountPoolCore<
     const pool = (data as WorkBuddyPoolData).pool
     this.restrictions = pool?.restrictions ?? {}
     this.pause = pool?.pause
+    // Parks are hydrated ONCE: afterwards this process's map is the authority and
+    // every change is written through, so a later load cannot resurrect a park the
+    // user just cleared. A store read that failed returns an empty document; leave
+    // hydration open so the next successful load still sees the persisted parks.
+    if (!this.modelCooldownsHydrated && (data.accounts.length > 0 || pool !== undefined)) {
+      this.modelCooldownsHydrated = true
+      for (const [accountId, models] of Object.entries(pool?.modelCooldowns ?? {})) {
+        const forAccount = this.modelCooldowns.get(accountId) ?? new Map<string, number>()
+        for (const [model, until] of Object.entries(models)) {
+          forAccount.set(model, Math.max(until, forAccount.get(model) ?? 0))
+        }
+        this.modelCooldowns.set(accountId, forAccount)
+      }
+    }
   }
 
-  /** This account's live `11140`, matched through every key it answers to. */
+  /** Write the live parks into the pool document; best effort, the in-memory map already holds them. */
+  private persistModelCooldowns(): void {
+    const now = Date.now()
+    const snapshot: Record<string, Record<string, number>> = {}
+    for (const [accountId, models] of this.modelCooldowns) {
+      const live: Record<string, number> = {}
+      for (const [model, until] of models) if (until > now) live[model] = until
+      if (Object.keys(live).length > 0) snapshot[accountId] = live
+    }
+    void this.updatePool((data) => {
+      const document = data as WorkBuddyPoolData
+      if (Object.keys(snapshot).length === 0) {
+        if (document.pool !== undefined) delete document.pool.modelCooldowns
+        return
+      }
+      const state = document.pool ?? (document.pool = { restrictions: {} })
+      state.modelCooldowns = snapshot
+    }).catch(() => undefined)
+  }
+
+  /**
+   * WorkBuddy's account pool. This line is the one that adopts accounts it does not own: alongside the accounts a user signs in through this plugin, it reads
+   * the CodeBuddy desktop client's own `*.info` credentials so an existing IDE sign-in needs no second login. Both kinds take part in scheduling through the
+   * shared {@link AccountPoolCore}, and the difference is enforced here: - **managed** accounts were signed in through this plugin. They live in the pool's
+   * encrypted storage and may be deleted. - **desktop** accounts belong to the IDE. Their credential is re-read from the IDE's file on every pick, because the
+   * IDE rotates it on its own schedule and a cached copy would go stale; they are never deleted, only hidden.
+   */
   private restrictionFor(account: WorkBuddyPoolAccount): WorkBuddyPoolRestrictionRecord | undefined {
     for (const id of workBuddyAccountIdAliases(account.credentials)) {
       const record = this.restrictions[id]
@@ -646,28 +676,11 @@ export class WorkBuddyAccountPool extends AccountPoolCore<
   }
 
   /**
-   * Record an account-scoped refusal reported by the protocol worker.
-   *
-   * This is the ONE entry point for `11140`, and the policy it implements is
-   * the confirmed Wave 2A one:
-   *
-   * - the first barred account leaves rotation immediately and its restriction
-   *   is PERSISTED (in the pool document, so a second pool instance over the
-   *   same store sees it), while every other account keeps serving;
-   * - a SECOND, different account barred within
-   *   {@link WORKBUDDY_RESTRICTION_ESCALATION_WINDOW_MS} pauses the whole pool
-   *   for {@link WORKBUDDY_POOL_PAUSE_MS} — during which no account is selected
-   *   at all — and that pause is persisted too;
-   * - the pause lifts by itself, the restricted accounts do NOT: only a
-   *   completed sign-in ({@link addAccount}) puts one back in rotation.
-   *
-   * Only {@link WORKBUDDY_RESTRICTED_ACCOUNT_CODE} is accepted. `11128` is the
-   * channel/request-shape block and `11158` is one model an account has no
-   * entitlement for; neither says the ACCOUNT may not serve, so recording either
-   * would take a working account out of rotation and — with two inside the
-   * window — stop the whole pool over a request-shape mistake. The call is
-   * therefore refused loudly, which keeps that misrouting visible in a test or a
-   * log instead of silently barring a healthy account.
+   * Record an account-scoped `11140` refusal from the protocol worker. The first barred account leaves
+   * rotation immediately and persists its restriction while other accounts keep serving. The pause lifts
+   * by itself; a restricted account returns only after a completed sign-in. Other codes are refused:
+   * `11128` is request shape and `11158` is per-model, and treating either as an account bar could stop
+   * a healthy pool.
    */
   async markAccountRestriction(accountId: string, restriction: WorkBuddyAccountRestrictionDto): Promise<void> {
     if (restriction.code !== WORKBUDDY_RESTRICTED_ACCOUNT_CODE) {
@@ -812,21 +825,11 @@ export class WorkBuddyAccountPool extends AccountPoolCore<
   }
 
   /**
-   * A stale `authStatus` is cleared once the credential in force has moved on.
-   *
-   * The marker records that ONE token was refused; it does not record that the
-   * sign-in is gone. This line can still produce it from a token-endpoint
-   * refusal, and the copy that refusal was about can be replaced afterwards by
-   * whoever owns it — the IDE rotates a desktop account's token on its own
-   * schedule, and the daily check-in renews a managed one and writes it back to
-   * this plugin's store. Nothing else in the system ever revisits an
-   * `authStatus`, so without this a row stays out of rotation for good and the
-   * card keeps saying "需要重新登录" for an account that is signed in.
-   *
-   * The verdict is re-checked against what the store holds NOW: a row whose
-   * account has a DIFFERENT, unexpired token is routable again and adopts it,
-   * while a row still holding the refused token keeps its marker — that one
-   * really does need a sign-in.
+   * A stale `authStatus` is cleared once the credential in force has moved on. The marker records that ONE token was refused; it does not record that the sign-in is gone. This line can still
+   * produce it from a token-endpoint refusal, and the copy that refusal was about can be replaced afterwards by whoever owns it — the IDE rotates a desktop account's token on its own schedule,
+   * and the daily check-in renews a managed one and writes it back to this plugin's store. Nothing else in the system ever revisits an `authStatus`, so without this a row stays out of rotation
+   * for good and the card keeps saying "需要重新登录" for an account that is signed in. The verdict is re-checked against what the store holds NOW: a row whose account has a DIFFERENT, unexpired token
+   * is routable again and adopts it, while a row still holding the refused token keeps its marker — that one really does need a sign-in.
    */
   private async healStaleAuthFailures(current?: PoolData<WorkBuddyPoolAccount>): Promise<boolean> {
     const data = current ?? await this.read()
@@ -876,17 +879,23 @@ export class WorkBuddyAccountPool extends AccountPoolCore<
     excludeIds?: ReadonlySet<string>,
     fetchFn: typeof fetch = fetch,
     forceRefresh = false,
+    options?: AccountPoolRefreshOptions,
+    selection?: AccountSelectionHint,
+    preloaded?: PoolData<WorkBuddyPoolAccount>,
   ): Promise<{ account: WorkBuddyPoolAccount; credentials: WorkBuddyCredentials }> {
-    const data = await this.read()
+    let data = preloaded ?? await this.read()
     // Checked before the heal and before any candidate is considered: while the
     // pool is paused NOTHING may be selected, so this is a refusal rather than
     // an exclusion that would let the caller rotate elsewhere.
     const pause = this.activePause()
     if (pause !== undefined) throw this.pausedError(pause)
     if (data.accounts.some(isMarkedFailed)) {
-      await this.healStaleAuthFailures(data).catch(() => undefined)
+      const healed = await this.healStaleAuthFailures(data).catch(() => false)
+      // The heal commits through a fresh transaction; the preloaded copy still
+      // carries the marker, so only the healing path pays for a second read.
+      if (healed) data = await this.read()
     }
-    return await super.getEffectiveAccount(excludeIds, fetchFn, forceRefresh)
+    return await super.getEffectiveAccount(excludeIds, fetchFn, forceRefresh, options, selection, data)
   }
 
   /**
@@ -904,9 +913,13 @@ export class WorkBuddyAccountPool extends AccountPoolCore<
     // A model park is an exclusion for THIS request only: the account stays in
     // rotation for every other model, which is what makes the park worth having.
     const parked = model === undefined ? new Set<string>() : this.parkedAccountIds(model)
+    const excluded = parked.size === 0 ? excludeIds : new Set<string>([...(excludeIds ?? []), ...parked])
+    // One read serves the region filter and the selection below; only a stale-auth
+    // heal (which commits in its own transaction) needs a fresh copy.
+    const data = await this.read()
     const effective = await this.getEffectiveAccount(
-      parked.size === 0 ? excludeIds : new Set<string>([...(excludeIds ?? []), ...parked]),
-      fetchFn,
+      model === undefined ? excluded : this.withOffRegionExcluded(excluded, model, data),
+      fetchFn, false, undefined, undefined, data,
     )
     if (effective.account.source !== 'desktop' || effective.account.sourceFile === undefined) {
       return effective
@@ -933,6 +946,29 @@ export class WorkBuddyAccountPool extends AccountPoolCore<
   }
 
   /**
+   * Add the accounts whose region does not serve `model`, while an eligible account of a serving region
+   * remains. The two regions publish different catalogs, and a region asked for a model it lacks refuses
+   * the request, so a region-blind pick fails a model the pool could serve. The shipped table only
+   * steers: with no serving-region account left the exclusion is dropped and the gateway decides, so a
+   * table that lags the live catalog can never take a model offline.
+   */
+  private withOffRegionExcluded(
+    excluded: ReadonlySet<string> | undefined,
+    model: string,
+    data: PoolData<WorkBuddyPoolAccount>,
+  ): ReadonlySet<string> | undefined {
+    const regions = workBuddyModelRegions(model)
+    if (regions === undefined) return excluded
+    const offRegion = data.accounts
+      .filter((account) => !regions.includes(account.region ?? account.credentials.region))
+      .map((account) => account.id)
+    if (offRegion.length === 0) return excluded
+    const narrowed = new Set<string>([...(excluded ?? []), ...offRegion])
+    const now = Date.now()
+    return data.accounts.some((account) => this.isEligible(account, now, narrowed)) ? narrowed : excluded
+  }
+
+  /**
    * Park ONE model on one account; every other model keeps serving.
    *
    * Returns the instant the park lifts, or undefined for a non-positive
@@ -940,13 +976,14 @@ export class WorkBuddyAccountPool extends AccountPoolCore<
    */
   markModelCooldown(accountId: string, model: string, durationMs: number): number | undefined {
     if (!Number.isFinite(durationMs) || durationMs <= 0) {
-      this.modelCooldowns.get(accountId)?.delete(model)
+      if (this.modelCooldowns.get(accountId)?.delete(model) === true) this.persistModelCooldowns()
       return undefined
     }
     const until = Date.now() + durationMs
     const forAccount = this.modelCooldowns.get(accountId) ?? new Map<string, number>()
     forAccount.set(model, until)
     this.modelCooldowns.set(accountId, forAccount)
+    this.persistModelCooldowns()
     return until
   }
 
@@ -957,14 +994,11 @@ export class WorkBuddyAccountPool extends AccountPoolCore<
   }
 
   /**
-   * The models this account is parked on right now, with the instant each park
-   * lifts.
-   *
-   * Only LIVE parks are reported: a window that has passed is dropped here, so
-   * the card never shows a model that may already serve. The lift instant is
-   * the one the upstream named, stored verbatim by
-   * {@link markModelCooldown}; it is never recomputed from a duration that has
-   * since drifted, because a re-derived instant would drift with it.
+   * The models this account is parked on right now, with the instant each park lifts. Only LIVE parks
+   * are reported: a window that has passed is dropped here, so the card never shows a model that may
+   * already serve. The lift instant is the one the upstream named, stored verbatim by {@link
+   * markModelCooldown}; it is never recomputed from an elapsed duration, because a
+   * re-derived instant would drift with it.
    */
   private liveModelCooldowns(accountId: string, now: number): WorkBuddyModelCooldownDto[] {
     const models = this.modelCooldowns.get(accountId)
@@ -981,20 +1015,14 @@ export class WorkBuddyAccountPool extends AccountPoolCore<
   }
 
   /**
-   * Clear one account's cooldown AND the models it is parked on.
-   *
-   * The card's "reset cooldown" button promises the account is usable again. A
-   * model park is a cooldown too — the account stays eligible, but it still
-   * refuses the model the request wants — so leaving the park behind would
-   * report a reset that did not happen, and the park would outlive the only
-   * control the user has over it.
-   *
-   * The base write comes first: it is the half that can fail, and a failed
-   * write must leave the account's state as it was rather than half-cleared.
+   * Clear one account's cooldown AND the models it is parked on. The card's "reset cooldown" button
+   * promises the account is usable again. A model park is a cooldown too — the account stays eligible,
+   * but it still refuses the model the request wants — so leaving the park behind would report a reset
+   * that did not happen, and the park would outlive the only control the user has over it.
    */
   override async clearCooldown(accountId: string): Promise<void> {
     await super.clearCooldown(accountId)
-    this.modelCooldowns.delete(accountId)
+    if (this.modelCooldowns.delete(accountId)) this.persistModelCooldowns()
   }
 
   /** Accounts currently parked on one model, with lifted entries pruned on the way. */
@@ -1053,10 +1081,9 @@ export class WorkBuddyAccountPool extends AccountPoolCore<
     now: number,
     triedAccountIds?: ReadonlySet<string>,
   ): boolean {
-    // Matched through every key the account has been addressable under: a
-    // settings document written before the identity fix hid this account by the
-    // name-derived key, and comparing only the current id would let a hidden
-    // account quietly rejoin the rotation.
+    // Matched through every key the account has been addressable under: a settings document may
+    // hide this account by its legacy name-derived key, and comparing only the current id would
+    // let a hidden account quietly rejoin the rotation.
     const hidden = this.selection().hiddenAccountIds
     if (workBuddyAccountIdAliases(account.credentials).some((id) => hidden.includes(id))) return false
     // An account the gateway barred is out of rotation until a sign-in restores
@@ -1071,14 +1098,10 @@ export class WorkBuddyAccountPool extends AccountPoolCore<
   }
 
   /**
-   * Add or re-authorize one account, settling its identity first.
-   *
-   * A completed browser sign-in states the display name but not always the uid,
-   * while the IDE's own file for the same account states the uid. Passing the
-   * raw response through would key the login under the name and the file under
-   * the uid, so the pool would hold the same account twice — the duplicate this
-   * fix exists to remove. Resolving from the credential's own token before the
-   * dedupe key is computed is what makes the two paths agree.
+   * Add or re-authorize one account, settling its identity first. A completed browser sign-in states the
+   * display name but not always the uid, while the IDE's own file for the same account states the uid.
+   * Resolving from the credential's own token before the dedupe key is computed is what makes the two
+   * paths agree.
    */
   override async addAccount(credentials: WorkBuddyCredentials, alias?: string): Promise<WorkBuddyPoolAccount> {
     const account = await super.addAccount(withResolvedIdentity(credentials), alias)

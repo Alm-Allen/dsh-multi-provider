@@ -1,21 +1,18 @@
-/** Host-only constants for the LongCat line. */
 import { LONGCAT_PROVIDER_ID, LONGCAT_PROVIDER_NAME } from '../../shared/longcat-contracts.ts'
 
 export const PROVIDER_ID = LONGCAT_PROVIDER_ID
 export const PROVIDER_NAME = LONGCAT_PROVIDER_NAME
 
 /**
- * LongCat's endpoints (magpie internal/provider/presets.go, `longcat` preset, pinned by
- * internal/provider/longcat_test.go: chat completions and Responses share
- * /openai/v1, Anthropic messages live at /anthropic). The versioned path is used as
- * written: no /v1 is appended twice.
+ * Chat Completions 与 Responses 共用 `/openai/v1`，Anthropic Messages 在 `/anthropic`。
+ * 路径按原样使用，不会再拼一次 `/v1`。
  */
 export const LONGCAT_OPENAI_BASE = 'https://api.longcat.chat/openai/v1'
 export const LONGCAT_ANTHROPIC_BASE = 'https://api.longcat.chat/anthropic'
 export function longcatChatCompletionsUrl(): string {
   return LONGCAT_OPENAI_BASE + '/chat/completions'
 }
-/** The live listing the line keeps a snapshot of (magpie longcat_test.go answers it). */
+/** 这条线路保留快照的那份实时清单。 */
 export function longcatModelsUrl(): string {
   return LONGCAT_OPENAI_BASE + '/models'
 }
@@ -31,4 +28,3 @@ export function longcatHeaders(apiKey: string): Record<string, string> {
     'user-agent': LONGCAT_USER_AGENT,
   }
 }
-

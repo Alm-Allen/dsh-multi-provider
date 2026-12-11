@@ -1,3 +1,4 @@
+import { isRecord } from '../common/json-utils.ts'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { createHash, randomBytes } from 'node:crypto'
@@ -54,10 +55,6 @@ export interface ClaudeApiSettingsPatch {
 }
 
 const DEVICE_ID_PATTERN = /^[0-9a-f]{64}$/
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 export function parseClaudeApiCredentials(value: unknown): ClaudeApiCredentials {
   if (!isRecord(value)) throw new Error(PROVIDER_NAME + ' credential payload is invalid.')

@@ -615,6 +615,32 @@ describe('Responses payload mapping', () => {
       output: 'Nested pwsh command exited with code 1',
     })
   })
+
+  it('replays output items only for the line and model that minted them', async () => {
+    const replayMessage = (provider: string, model: string) => ({
+      id: 'm1', role: 'assistant',
+      source: {
+        kind: 'model', provider, model,
+        replayState: {
+          response: {
+            provider, model,
+            outputItems: [{ type: 'reasoning', id: 'rs_1', encrypted_content: 'OPAQUE-CIPHER' }],
+          },
+        },
+      },
+      content: [{ type: 'text', text: 'answer' }],
+    })
+    const payloadFor = async (provider: string, model: string) => buildResponsesPayload(
+      { provider: 'codex-chatgpt', model: 'gpt-5.6-sol', messages: [replayMessage(provider, model)] } as unknown as GenerateOptions,
+      unusedAttachments(),
+    )
+    // 别的线路留下的响应项不能原样回放给 Codex。
+    expect(JSON.stringify((await payloadFor('chatgpt-api', 'gpt-5.6-sol')).input)).not.toContain('OPAQUE-CIPHER')
+    // 同一线路换了模型：服务端的加密推理绑在铸造它的模型上。
+    expect(JSON.stringify((await payloadFor('codex-chatgpt', 'gpt-5.4')).input)).not.toContain('OPAQUE-CIPHER')
+    // 线路与模型都对上才回放。
+    expect(JSON.stringify((await payloadFor('codex-chatgpt', 'gpt-5.6-sol')).input)).toContain('OPAQUE-CIPHER')
+  })
 })
 
 function unusedAttachments() {

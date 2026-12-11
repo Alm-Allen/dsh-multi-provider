@@ -281,14 +281,13 @@ export const QODER_ADOPT_KEY_LENGTH = 16
 // ---------------------------------------------------------------------------
 
 /**
- * 输出上限兜底：32768。
+ * 输出预算兜底：服务端没有下发逐模型覆盖时用 32000。
  *
- * 目录不报输出上限，而上游的参数校验明确要求 `max_tokens ∈ [1, 32768]`：
- * 实机把 65536 / 131072 发给 Step-5 会直接得到 400
- * `Range of max_tokens should be [1, 32768]`。qodercli2api 与 qoder2api
- * 的桥接层也都把上限压在 32768；发得更大不会换来更长输出，只会在模型之前被拒。
+ * 逐模型预算由 QCS 的 `model_max_output_tokens` 给出；目录明确声明了输出上限时优先用它。
+ * 这里只是「没有配置、离线、或配置服务不可用」时的保守值，不是硬钳制——
+ * 目录声明 48K 的模型确实该按 48K 发。
  */
-export const QODER_MAX_OUTPUT_TOKENS = 32_768
+export const QODER_DEFAULT_MAX_OUTPUT_TOKENS = 32_000
 
 /**
  * 上下文窗口兜底（目录缺 `context_config` 时）。

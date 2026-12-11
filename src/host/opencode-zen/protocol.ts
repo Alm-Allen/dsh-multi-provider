@@ -1,6 +1,6 @@
 /**
- * Zen names one wire shape per model in its own listing. The shape decides the URL and the
- * parser, and a model is never guessed into a shape from its name.
+ * Zen 在自己的目录里为每个模型点名一种线形状。形状决定 URL 与解析器，
+ * 绝不从模型名猜形状。
  */
 import type { GenerateOptions } from '../common/llm-compat.ts'
 import type { ResolvedRequestImages } from '../common/request-images.ts'
@@ -24,8 +24,8 @@ export function createOpenCodeZenLineDriver(protocol: OpenCodeZenProtocol): Open
 }
 
 /**
- * A model whose listing named a shape the account cannot use answers like an unknown route.
- * Only that answer falls back to the chat shape; a context-length 400 must reach the caller.
+ * 目录里点名了形状、但账号用不了的模型，回答方式同未知路由。
+ * 只有这种回答才降级到 chat 形状；上下文长度类的 400 必须原样交给调用方。
  */
 export function isOpenCodeZenProtocolUnsupported(status: number, detail: string): boolean {
   if (status === 404) return !/(?:model|deployment).*(?:not found|does not exist|unknown)|unknown model/i.test(detail)

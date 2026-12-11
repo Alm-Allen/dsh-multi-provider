@@ -1,3 +1,4 @@
+import { isRecord } from '../common/json-utils.ts'
 import { createHash } from 'node:crypto'
 import { RELAYONE_REASONING_EFFORTS } from '../../shared/relayone-contracts.ts'
 import type {
@@ -43,9 +44,6 @@ interface PricingCatalog {
   vendors: ReadonlyMap<number, string>
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 const text = (value: unknown): string | null => typeof value === 'string' && value.trim() !== '' ? value.trim() : null
 const strings = (value: unknown): string[] => Array.isArray(value)
   ? [...new Set(value.filter((item): item is string => typeof item === 'string' && item.trim() !== '').map(item => item.trim()))]
@@ -104,6 +102,8 @@ const LOW_HIGH_MAX_REASONING: readonly RelayOneReasoningEffort[] = ['low', 'high
 const DEEPSEEK_REASONING: readonly RelayOneReasoningEffort[] = ['none', ...LOW_HIGH_MAX_REASONING]
 const QWEN_REASONING: readonly RelayOneReasoningEffort[] = ['low', 'high', 'xhigh']
 const SWE_REASONING: readonly RelayOneReasoningEffort[] = ['medium', 'high', 'max']
+const KIMI_K27_REASONING: readonly RelayOneReasoningEffort[] = ['none', 'low', 'medium', 'high']
+const GROK_47_REASONING: readonly RelayOneReasoningEffort[] = ['low', 'medium', 'high', 'xhigh']
 
 interface AdaptiveThinkingPolicy {
   efforts: readonly RelayOneReasoningEffort[]
@@ -120,7 +120,7 @@ interface GatewayModelIdentity {
   longContext: boolean
 }
 
-/** 只剥掉语义已知的网关装饰后缀，其余后缀仍算模型身份的一部分 */
+/** 只剥掉语义已知的网关装饰后缀，其余后缀仍算模型身份的一部分。 */
 function gatewayModelIdentity(id: string): GatewayModelIdentity {
   const normalized = id.trim().toLowerCase().replace(GATEWAY_PRICE_SUFFIX, '')
   const longContext = GATEWAY_LONG_CONTEXT_SUFFIX.test(normalized)
@@ -128,7 +128,7 @@ function gatewayModelIdentity(id: string): GatewayModelIdentity {
   return { model: base.slice(base.lastIndexOf('/') + 1), longContext }
 }
 
-/** 能力判定用的模型名。请求仍要发原始 id，网关按装饰后的 id 计费与路由 */
+/** 能力判定用的模型名。请求仍要发原始 id，网关按装饰后的 id 计费与路由。 */
 export function relayOneGatewayModelId(id: string): string {
   return gatewayModelIdentity(id).model
 }
@@ -162,21 +162,17 @@ export function relayOneClaudeAdaptiveThinking(id: string, forceAdaptive = false
   const model = relayOneGatewayModelId(id).replace(/-\d{8}$/, '')
   const known = knownClaudeAdaptiveThinking(model)
   if (forceAdaptive && model.startsWith('claude-')) {
-    // 上游用 400 点名缺思考，这时只推翻保守的默认开关与 temperature 策略，档位仍沿用已知模型
+    // 上游用 400 点名缺思考：只推翻保守的默认开关与 temperature 策略，档位仍沿用已知模型。
     return { efforts: known?.efforts ?? DEFAULT_REASONING, enabledByDefault: true, allowsTemperatureWhenOff: false }
   }
   return known
 }
 
-/**
- * RelayOne passes requests through to the vendor, so model facts follow the
- * vendor's public contract rather than a subscription line's lower plan cap.
- * Sources include the Claude/Gemini model tables, Alibaba's Qwen4-Max guide,
- * Step's Step-5 reasoning guide, and the sibling official-client registries in
- * kimi-code, minimax-code, glm-coding-plan and qianwen-token-plan.
- * SWE-2 has no published standalone API window/output limit; keep the local
- * conservative budget while exposing Cognition's documented effort ladder.
- */
+/** RelayOne passes requests through to the vendor, so model facts follow the vendor's public
+ * contract rather than a subscription line's lower plan cap. Sources include the Claude/Gemini
+ * model tables, Alibaba's Qwen4-Max and Qwen3.8 guides, xAI's Grok guides, MiniMax's M4 page,
+ * Step's Step-5 reasoning guide, and the sibling official-client registries in kimi-code,
+ * minimax-code, glm-coding-plan and qianwen-token-plan. */
 function modelFactsForBase(model: string, protocol: RelayOneProtocol | null): Pick<RelayOneModelEntry, 'contextWindow' | 'maxOutputTokens' | 'supportsImages' | 'reasoningEfforts'> {
   if (/^(gpt-|o[134](?:-|$)|codex)/.test(model)) {
     return { contextWindow: 272_000, maxOutputTokens: 128_000, supportsImages: true, reasoningEfforts: RELAYONE_REASONING_EFFORTS }
@@ -195,11 +191,30 @@ function modelFactsForBase(model: string, protocol: RelayOneProtocol | null): Pi
   if (/^gemini-4-(?:argon|carbon|hydrogen)$/.test(model)) {
     return { contextWindow: 1_048_576, maxOutputTokens: 65_536, supportsImages: true, reasoningEfforts: DEFAULT_REASONING }
   }
+  if (model === 'gemini-4-neon') {
+    return { contextWindow: 1_048_576, maxOutputTokens: 65_536, supportsImages: true, reasoningEfforts: DEFAULT_REASONING }
+  }
+  // `-按次` 的线上 id 是同一批 Gemini 4 按次计费的型号，只有价格后缀不同。
+  if (/^gemini-4-(?:argon|carbon|hydrogen|neon)-按次$/.test(model)) {
+    return { contextWindow: 1_048_576, maxOutputTokens: 65_536, supportsImages: true, reasoningEfforts: DEFAULT_REASONING }
+  }
   if (model === 'gemini-3.8-flash') {
     return { contextWindow: 1_000_000, maxOutputTokens: 65_536, supportsImages: true, reasoningEfforts: DEFAULT_REASONING }
   }
+  if (model === 'minimax-m4') {
+    return { contextWindow: 1_000_000, maxOutputTokens: 262_144, supportsImages: true, reasoningEfforts: ADAPTIVE_REASONING }
+  }
+  if (model === 'minimax-m3') {
+    return { contextWindow: 1_000_000, maxOutputTokens: 128_000, supportsImages: true, reasoningEfforts: ADAPTIVE_REASONING }
+  }
   if (model === 'minimax-m3.1-flash') {
     return { contextWindow: 1_000_000, maxOutputTokens: 128_000, supportsImages: true, reasoningEfforts: ADAPTIVE_REASONING }
+  }
+  if (model === 'kimi-k3') {
+    return { contextWindow: 1_048_576, maxOutputTokens: 32_768, supportsImages: true, reasoningEfforts: LOW_HIGH_MAX_REASONING }
+  }
+  if (model === 'kimi-k2.7-code') {
+    return { contextWindow: 262_144, maxOutputTokens: 262_144, supportsImages: true, reasoningEfforts: KIMI_K27_REASONING }
   }
   if (model === 'kimi-k3.1-pro') {
     return { contextWindow: 1_048_576, maxOutputTokens: 32_768, supportsImages: true, reasoningEfforts: LOW_HIGH_MAX_REASONING }
@@ -210,18 +225,48 @@ function modelFactsForBase(model: string, protocol: RelayOneProtocol | null): Pi
   if (model === 'qwen-3.8-flash' || model === 'qwen3.8-flash') {
     return { contextWindow: 1_000_000, maxOutputTokens: 131_072, supportsImages: true, reasoningEfforts: QWEN_REASONING }
   }
-  if (model === 'deepseek-v4.1-flash' || model === 'deepseek-v4.1-flash-1017') {
-    return { contextWindow: 1_000_000, maxOutputTokens: 393_216, supportsImages: true, reasoningEfforts: DEEPSEEK_REASONING }
+  if (model === 'qwen3.8-max') {
+    return { contextWindow: 1_000_000, maxOutputTokens: 131_072, supportsImages: true, reasoningEfforts: QWEN_REASONING }
   }
-  // DeepSeek 现在的 id 与几个旧名都是同一份 V4.1 Flash 契约，不能落到下面 256K/32K 的通用行
-  if (model === 'deepseek-flash' || model === 'deepseek-v4-flash' || model === 'deepseek-v4-flash-vision-exp') {
+  if (model === 'qwen3.7-max') {
+    return { contextWindow: 1_000_000, maxOutputTokens: 65_536, supportsImages: false, reasoningEfforts: QWEN_REASONING }
+  }
+  if (model === 'deepseek-v4.1-flash' || model === 'deepseek-v4.1-flash-1017') {
     return { contextWindow: 1_000_000, maxOutputTokens: 393_216, supportsImages: true, reasoningEfforts: DEEPSEEK_REASONING }
   }
   if (model === 'deepseek-v4-pro') {
     return { contextWindow: 1_000_000, maxOutputTokens: 393_216, supportsImages: false, reasoningEfforts: DEEPSEEK_REASONING }
   }
+  // DeepSeek 现在的 id 与几个旧名都是同一份 V4.1 Flash 契约，不能落到下面 256K/32K 的通用行。
+  if (model === 'deepseek-flash' || model === 'deepseek-v4-flash' || model === 'deepseek-v4-flash-vision-exp') {
+    return { contextWindow: 1_000_000, maxOutputTokens: 393_216, supportsImages: true, reasoningEfforts: DEEPSEEK_REASONING }
+  }
+  if (model === 'deepseek-v4-flash-0731') {
+    return { contextWindow: 1_000_000, maxOutputTokens: 393_216, supportsImages: true, reasoningEfforts: DEEPSEEK_REASONING }
+  }
+  if (model === 'deepseek-v4-pro-0813') {
+    return { contextWindow: 1_000_000, maxOutputTokens: 393_216, supportsImages: false, reasoningEfforts: DEEPSEEK_REASONING }
+  }
+  if (model === 'deepseek-v4.1-flash-pj' || model === 'deepseek-v4.1-flash-abliterated') {
+    return { contextWindow: 1_000_000, maxOutputTokens: 393_216, supportsImages: true, reasoningEfforts: DEEPSEEK_REASONING }
+  }
+  if (model === 'glm-5.2') {
+    return { contextWindow: 1_000_000, maxOutputTokens: 131_072, supportsImages: true, reasoningEfforts: ['none', 'high', 'max'] }
+  }
+  if (model === 'glm-5.3' || model === 'glm-5.4') {
+    return { contextWindow: 1_048_576, maxOutputTokens: 128_000, supportsImages: true, reasoningEfforts: LOW_HIGH_MAX_REASONING }
+  }
   if (model === 'glm-5.3-flash') {
     return { contextWindow: 1_048_576, maxOutputTokens: 128_000, supportsImages: true, reasoningEfforts: LOW_HIGH_MAX_REASONING }
+  }
+  if (model === 'grok-4.7' || model === 'grok-4.7-build-fast') {
+    return { contextWindow: 500_000, maxOutputTokens: 128_000, supportsImages: true, reasoningEfforts: GROK_47_REASONING }
+  }
+  if (model === 'grok-4.5' || model === 'grok-4.6') {
+    return { contextWindow: 500_000, maxOutputTokens: 64_000, supportsImages: true, reasoningEfforts: DEFAULT_REASONING }
+  }
+  if (model === 'hy4' || model === 'hy4-preview') {
+    return { contextWindow: 1_048_576, maxOutputTokens: 16_384, supportsImages: false, reasoningEfforts: DEFAULT_REASONING }
   }
   if (model === 'step-5') {
     return { contextWindow: 1_000_000, maxOutputTokens: 64_000, supportsImages: true, reasoningEfforts: ADAPTIVE_REASONING }
@@ -247,7 +292,7 @@ function modelFactsForBase(model: string, protocol: RelayOneProtocol | null): Pi
 function modelFacts(id: string, protocol: RelayOneProtocol | null): Pick<RelayOneModelEntry, 'contextWindow' | 'maxOutputTokens' | 'supportsImages' | 'reasoningEfforts'> {
   const identity = gatewayModelIdentity(id)
   const facts = modelFactsForBase(identity.model, protocol)
-  // 长上下文别名只加窗口，输出上限与思考档位仍按基础模型的契约
+  // 长上下文别名只加窗口，输出上限与思考档位仍按基础模型的契约。
   return identity.longContext
     ? { ...facts, contextWindow: Math.max(facts.contextWindow, GATEWAY_LONG_CONTEXT_WINDOW) }
     : facts

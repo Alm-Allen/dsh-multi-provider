@@ -72,6 +72,7 @@
  * account.
  */
 
+import { isRecord } from '../common/json-utils.ts'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { createHash, randomBytes } from 'node:crypto'
@@ -245,10 +246,6 @@ export function defaultClaudeSettings(): ClaudeModelSettings {
 // ---------------------------------------------------------------------------
 // Identity
 // ---------------------------------------------------------------------------
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 /**
  * A trimmed, non-empty string, or nothing.

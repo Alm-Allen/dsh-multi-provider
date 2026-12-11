@@ -1,8 +1,6 @@
 import { createHash } from 'node:crypto'
 import {
   LlmAdapter,
-  ReasoningEffortId,
-  resolveRetryPolicy,
   type GenerateOptions,
   type LlmProviderInfo,
   type LlmResolvedModelInfo,
@@ -14,14 +12,17 @@ import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { localizedProviderName } from '../common/i18n/index.ts'
 import { LlmError, normalizeGenerateOptions, type GenerateOptions as CommonGenerateOptions } from '../common/llm-compat.ts'
 import { outputReservation } from '../common/output-reservation.ts'
-import { isHttpContextOverflow } from '../common/context-overflow.ts'
 import { STREAM_IDLE_TIMEOUT_CODE, STREAM_IDLE_TIMEOUT_MS, wrapStreamWithWatchdog, type StreamActivity } from '../common/idle-watchdog.ts'
+import { createPooledKeyRetryPolicy } from '../common/pooled-key-adapter.ts'
+import { buildResolvedRegionalModelInfo } from '../common/regional-adapter.ts'
 import {
   NO_RESOLVED_IMAGES,
+  offloadOldestRequestImages,
   requestImageTargetOrOriginal,
   resolveRequestImages,
   type AttachmentImageReader,
 } from '../common/request-images.ts'
+import { promptCachePolicyOf, type PromptCacheOverride } from '../common/prompt-cache-policy.ts'
 import { parseResponsesStream } from '../responses-client.ts'
 import {
   chatGptApiModelOptions,
@@ -32,11 +33,7 @@ import {
 import { ChatGptApiAccountPool, type ChatGptApiPoolAccount } from './account-pool.ts'
 import { ChatGptApiCatalogManager } from './catalog-manager.ts'
 import type { ChatGptApiSettings, ChatGptApiSettingsStore } from './token-store.ts'
-import {
-  buildChatGptApiHeaders,
-  classifyChatGptApiResponse,
-  chatGptApiErrorDetail,
-} from './client.ts'
+import { buildChatGptApiHeaders, classifyChatGptApiResponse } from './client.ts'
 import { buildChatGptApiRequest } from './mapper.ts'
 import { ChatGptApiCacheStats } from './cache-stats.ts'
 import { ChatGptApiAffinityStore } from './affinity-store.ts'
@@ -47,11 +44,11 @@ import {
   chatGptApiSafeDetail,
 } from './types.ts'
 
-const RETRY_POLICY = resolveRetryPolicy({
-  mode: 'normal', maxRetries: 3,
-  retryableCodes: ['RATE_LIMIT', 'SERVER_ERROR', 'SERVER', 'NETWORK', 'TIMEOUT', 'TRANSPORT', 'INVALID_TOOL_ARGUMENTS'],
-  backoff: { initialDelayMs: 1500, maxDelayMs: 15000, jitterRatio: 0.2 },
-}, 'dsh-chatgpt-subscription.chatgpt-api.retry')
+// 重试策略走共享的池化 Key 基座：退避、抖动与可重试的错误码只有一处定义。
+const RETRY_POLICY = createPooledKeyRetryPolicy(
+  ['RATE_LIMIT', 'SERVER_ERROR', 'SERVER', 'NETWORK', 'TIMEOUT', 'TRANSPORT', 'INVALID_TOOL_ARGUMENTS'],
+  'dsh-multi-provider.chatgpt-api.retry',
+)
 
 const MAX_FAILOVER_ATTEMPTS = 5
 const MAX_COOLDOWN_MS = 60 * 60_000
@@ -65,6 +62,9 @@ export interface ChatGptApiAdapterOptions {
   attachments?: AttachmentImageReader
   cacheStats?: ChatGptApiCacheStats
   affinityStore?: ChatGptApiAffinityStore
+  /** 只影响账号亲和：关掉时同一个会话可以被派到别的账号。 */
+  cacheAffinity?: () => boolean
+  promptCache?: PromptCacheOverride
 }
 
 interface ClassifiedError extends LlmError {
@@ -74,14 +74,6 @@ interface ClassifiedError extends LlmError {
 }
 
 interface StreamFailure { response: Response; body: string }
-
-function retryAfterMs(value: string | null): number | undefined {
-  if (value === null) return undefined
-  const seconds = Number(value)
-  if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000
-  const at = Date.parse(value)
-  return Number.isFinite(at) ? Math.max(0, at - Date.now()) : undefined
-}
 
 function isCompactionUnsupported(body: string): boolean {
   const text = body.toLowerCase()
@@ -94,7 +86,7 @@ function sessionCacheKey(sessionId: unknown): string | undefined {
   return 'chatgpt-api:' + createHash('sha256').update(sessionId).digest('hex').slice(0, 40)
 }
 
-function finishWithProvider(chunk: StreamChunk): StreamChunk {
+function finishWithProvider(chunk: StreamChunk, model?: string): StreamChunk {
   if (chunk.type !== 'finish') return chunk
   const replay = typeof chunk.replayState === 'object' && chunk.replayState !== null && !Array.isArray(chunk.replayState)
     ? chunk.replayState as unknown as Record<string, unknown>
@@ -102,7 +94,18 @@ function finishWithProvider(chunk: StreamChunk): StreamChunk {
   const response = typeof replay.response === 'object' && replay.response !== null && !Array.isArray(replay.response)
     ? replay.response as Record<string, unknown>
     : {}
-  return { ...chunk, replayState: { ...replay, response: { ...response, provider: PROVIDER_ID } } }
+  // 线路与模型都写进回放信封：换线路或换模型继续这段对话时，旧的响应项不能回放。
+  return {
+    ...chunk,
+    replayState: {
+      ...replay,
+      response: {
+        ...response,
+        provider: PROVIDER_ID,
+        ...(model !== undefined && model.trim() !== '' ? { model: model.trim() } : {}),
+      },
+    },
+  }
 }
 
 export class ChatGptApiAdapter extends LlmAdapter {
@@ -169,20 +172,13 @@ export class ChatGptApiAdapter extends LlmAdapter {
   }
 
   private modelInfo(provider: string, entry: ChatGptApiModelEntry, settings: ChatGptApiSettings): LlmResolvedModelInfo {
-    const configured = settings.defaultReasoningEffort
-    const defaultEffort = configured !== null && (entry.reasoningEfforts as readonly string[]).includes(configured)
-      ? ReasoningEffortId(configured) : undefined
-    return {
-      provider, id: entry.id, name: entry.name,
-      inputModalities: entry.supportsImages ? ['text', 'image'] : ['text'],
-      context: { contextWindow: settings.contextWindowOverrides[entry.id] ?? entry.contextWindow },
-      ...(entry.reasoningEfforts.length === 0 ? {} : {
-        reasoning: {
-          efforts: entry.reasoningEfforts.map(effort => ({ id: ReasoningEffortId(effort), name: effort })),
-          ...(defaultEffort === undefined ? {} : { defaultEffort }),
-        },
-      }),
-    }
+    // 模型信息的形状由共享基座统一装配：输入模态、上下文窗口与推理等级的
+    // 组合方式在几条订阅线路上是同一套，各自手写一遍迟早会出现细微差异。
+    return buildResolvedRegionalModelInfo({
+      provider, model: entry.id, name: entry.name, supportsImages: entry.supportsImages,
+      contextWindowOverride: settings.contextWindowOverrides[entry.id], defaultContextWindow: entry.contextWindow,
+      efforts: entry.reasoningEfforts, configuredEffort: settings.defaultReasoningEffort, toolUpdate: null,
+    })
   }
 
   private async *streamWithEntry(options: GenerateOptions, entry: ChatGptApiModelEntry): AsyncIterable<StreamChunk> {
@@ -202,14 +198,16 @@ export class ChatGptApiAdapter extends LlmAdapter {
     // DSH 0.1.7+ delivers each result as a role:'tool' message. Normalize at the
     // adapter boundary so the mapper answers that call with function_call_output
     // instead of forwarding an unsupported 'tool' role to the Responses API.
-    const commonOptions = normalizeGenerateOptions(options)
+    const commonOptions = offloadOldestRequestImages(normalizeGenerateOptions(options))
     const images = this.options.attachments === undefined
       ? NO_RESOLVED_IMAGES
       : await resolveRequestImages(commonOptions, this.options.attachments, signal)
     const sessionId = typeof (options as { sessionId?: unknown }).sessionId === 'string'
       ? (options as { sessionId: string }).sessionId : undefined
     const cacheKey = sessionCacheKey(sessionId)
-    const preferred = sessionId === undefined ? undefined : await this.affinity.get(sessionId)
+    const cachePolicy = promptCachePolicyOf(PROVIDER_ID, this.options.promptCache)
+    const useAffinity = cachePolicy.affinity && (this.options.cacheAffinity?.() ?? true)
+    const preferred = useAffinity && sessionId !== undefined ? await this.affinity.get(sessionId) : undefined
     const tried = new Set<string>()
     let lastError: unknown
     for (let attempt = 0; attempt < MAX_FAILOVER_ATTEMPTS; attempt += 1) {
@@ -218,25 +216,35 @@ export class ChatGptApiAdapter extends LlmAdapter {
         preferred === undefined ? undefined : { preferAccountIds: [preferred] },
       )
       tried.add(account.id)
+      let emitted = false
       try {
         const response = await this.openWithCompactionFallback(commonOptions, images, entry, settings, credentials, cacheKey, signal, account)
-        if (sessionId !== undefined) this.affinity.set(sessionId, account.id)
+        if (useAffinity && sessionId !== undefined) this.affinity.set(sessionId, account.id)
         for await (const chunk of parseResponsesStream(response, signal, new Set(), activity)) {
           if (chunk.type === 'usage') this.cacheStats.record(chunk.usage)
-          yield finishWithProvider(chunk)
+          if (chunk.type !== 'usage') emitted = true
+          yield finishWithProvider(chunk, options.model)
         }
         return
       } catch (error) {
         lastError = error
-        if (signal.aborted) throw error
+        // 已经吐过内容之后换账号，等于把前半段答案和一个新账号的后半段接在一起；
+        // 请求形状类的 4xx（上下文溢出、404、422）换 Key 也不会变好。
+        if (signal.aborted || emitted) throw error
         const status = this.statusOf(error)
-        if (status === 401 || status === 403) {
+        const isAuth = status === 401 || status === 403
+        const isTransientHttp = status === 429 || status === 408 || (status !== undefined && status >= 500)
+        const isTransport = status === undefined && error instanceof LlmError
+          && (error.code === 'TRANSPORT' || error.code === 'NETWORK' || error.code === 'TIMEOUT')
+        if (!isAuth && !isTransientHttp && !isTransport) throw error
+        const hasAlternative = await this.pool.hasAnotherAvailableAccount(tried)
+        if (isAuth) {
           await this.pool.markAuthFailed(account.id, 'OpenAI rejected the API key.', 'invalid').catch(() => undefined)
-        } else if (status === 429 || (status !== undefined && status >= 500) || status === 408) {
+        } else if (isTransientHttp && hasAlternative) {
           const cooldown = status === 429 ? Math.min(this.retryAfterOf(error) ?? 60_000, MAX_COOLDOWN_MS) : 30_000
           await this.pool.markCooldown(account.id, cooldown, 'ChatGPT API requested a temporary cooldown.').catch(() => undefined)
         }
-        if (!(await this.pool.hasAnotherAvailableAccount(tried))) throw error
+        if (!hasAlternative) throw error
       }
     }
     throw lastError instanceof Error ? lastError : new LlmError('ChatGPT API had no usable account.', 'AUTH')
@@ -277,10 +285,9 @@ export class ChatGptApiAdapter extends LlmAdapter {
     }
     if (!result.response.ok) {
       const error = classifyChatGptApiResponse(result.response, credentials.apiKey, result.body) as ClassifiedError
+      // 状态码留在错误上：上面按 401/403/429/5xx 分类决定要不要换账号时读的就是它。
+      error.chatgptApiStatus = result.response.status
       error.chatgptApiBody = result.body
-      if (isHttpContextOverflow(result.response.status, chatGptApiErrorDetail(result.response.status, result.body, credentials.apiKey))) {
-        throw error
-      }
       throw error
     }
     return result.response
@@ -293,7 +300,7 @@ export class ChatGptApiAdapter extends LlmAdapter {
 
   private retryAfterOf(error: unknown): number | undefined {
     const candidate = error as { providerRetryAfterMs?: unknown }
-    return typeof candidate.providerRetryAfterMs === 'number' ? candidate.providerRetryAfterMs : retryAfterMs(null)
+    return typeof candidate.providerRetryAfterMs === 'number' ? candidate.providerRetryAfterMs : undefined
   }
 }
 

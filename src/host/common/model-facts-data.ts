@@ -1,0 +1,854 @@
+/**
+ * 模型事实表的数据部分：按 provider + wireId 索引的静态记录。
+ *
+ * 数据与读取逻辑分开放，是为了让 model-facts.ts 能被各处 import 而不带上这几百行常量；
+ * 记录只在这里追加，判定仍由 model-facts.ts 的索引做唯一性与完整性检查。
+ */
+import {
+  type ModelFactsRecord,
+  confirmedFact,
+  conflictingFact,
+  defineModelFactsRecord,
+  notApplicableFact,
+  notDisclosedFact,
+} from './model-facts.ts'
+
+const GROK_MODEL_DOC = 'https://docs.grok.com/developers/grok-4-7.md'
+const GROK_RESPONSES_DOC = 'https://docs.grok.com/developers/responses.md'
+const STEP_MODEL_DOC = 'https://platform.stepfun.com/docs/zh/api-reference/models/step-5'
+const STEP_PREVIEW_HF = 'https://huggingface.co/stepfun-ai/Step-5-Preview'
+const STEP_GA_ANNOUNCEMENT = 'https://x.com/StepFun_ai/status/2127593712020799889'
+const LONGCAT_MODEL_DOC = 'https://longcat.chat/platform/docs/zh/APIDocs/Models.html'
+const LONGCAT_PRICING_DOC = 'https://longcat.chat/platform/docs/zh/APIDocs/Pricing.html'
+const LONGCAT_RESPONSES_DOC = 'https://longcat.chat/platform/docs/api/responses'
+const MINIMAX_MODEL_DOC = 'https://platform.minimaxi.com/docs/guides/models'
+const MINIMAX_RESPONSES_SCHEMA = 'https://platform.minimax.io/docs/api-reference/text/api/openapi-responses.json'
+const MINIMAX_M4_REPORT = 'https://github.com/MiniMax-AI/MiniMax-M4/blob/main/docs/MiniMax_M4_Technical_Report.pdf'
+const QODER_MODEL_LIST = 'https://api3.qoder.sh/algo/api/v2/model/list?Encode=1'
+const QODER_QCS_CONFIG = 'https://openapi.qoder.sh/api/v1/qcs/config/resolve'
+const COMMAND_CODE_MODEL_REGISTRY = 'https://api.commandcode.ai/provider/v1/models'
+const OPENDESIGN_MODEL_PRICES = 'https://amr-api.open-design.ai/api/v1/public/model-prices'
+const TENCENT_MINIMAX_DOC = 'https://cloud.tencent.com/document/product/1823/132246'
+const KIMI_CODE_MODEL_DOC = 'https://www.kimi.com/code/docs/en/kimi-code/models.html'
+const GLM_51_DOC = 'https://docs.z.ai/guides/llm/glm-5.1'
+const GLM_53_DOC = 'https://docs.z.ai/guides/llm/glm-5.3'
+const GLM_54_DOC = 'https://docs.z.ai/guides/llm/glm-5.4'
+const WORKBUDDY_GATEWAY_CONFIG = 'https://www.workbuddy.cn/docs/models'
+const DEEPSEEK_CHAT_COMPLETION_DOC = 'https://api-docs.deepseek.com/api/create-chat-completion'
+const DEEPSEEK_MODEL_PRICING_DOC = 'https://api-docs.deepseek.com/quick_start/pricing'
+const MISTRAL_LARGE_4_HF = 'https://huggingface.co/mistralai/Mistral-Large-4-1T-A52B'
+const NEMOTRON_3_ULTRA_HF = 'https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16'
+const NEMOTRON_35_SUPER_VL_HF = 'https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16'
+const MUSE_SPARK_OPEN_HF = 'https://huggingface.co/meta-models/Muse-Spark-Open-816B-A42B'
+const OPENPANGU_2_PRO_HF = 'https://huggingface.co/openpangu/openPangu-2.0-Pro'
+const OPENPANGU_2_FLASH_HF = 'https://huggingface.co/openpangu/openPangu-2.0-Flash'
+const ORNITH_15_122B_HF = 'https://huggingface.co/ornith-ai/Ornith-1.5-122B'
+const BEAM_10_HF = 'https://huggingface.co/reflection/Beam-1.0-501B-A23B'
+const INKLING_HF = 'https://huggingface.co/thinkingmachines/Inkling'
+const INKLING_SMALL_HF = 'https://huggingface.co/thinkingmachines/Inkling-Small'
+const LAGUNA_S_21_HF = 'https://huggingface.co/poolside/Laguna-S-2.1'
+const QWEN3_VL_235B_HF = 'https://huggingface.co/Qwen/Qwen3-VL-235B-A22B-Instruct'
+const SAKANA_FUGU_DOC = 'https://sakana.ai'
+
+const AS_OF = '2026-11-30'
+const AS_OF_M4 = '2026-12-03'
+const AS_OF_DEEPSEEK = '2026-12-05'
+const AS_OF_QODER_SOTA = '2026-12-07'
+const AS_OF_OPEN_MODELS = '2026-12-08'
+const AS_OF_QODER_QCS = '2026-12-10'
+
+function relayOneDeepSeekFields(supportsImages: boolean): ModelFactsRecord['fields'] {
+  return {
+    contextWindowTokens: confirmedFact(1_000_000, DEEPSEEK_MODEL_PRICING_DOC),
+    maxOutputTokens: confirmedFact(393_216, DEEPSEEK_CHAT_COMPLETION_DOC),
+    defaultMaxOutputTokens: notDisclosedFact<number>(
+      DEEPSEEK_CHAT_COMPLETION_DOC,
+      'The default is effort-dependent: 8K with thinking off, 64K with thinking on, and 128K with reasoning_effort=max.',
+    ),
+    reasoningEfforts: confirmedFact(['none', 'low', 'high', 'max'], DEEPSEEK_CHAT_COMPLETION_DOC),
+    defaultReasoningEffort: confirmedFact('high', DEEPSEEK_CHAT_COMPLETION_DOC),
+    inputModalities: confirmedFact(supportsImages ? ['text', 'image'] : ['text'], DEEPSEEK_MODEL_PRICING_DOC),
+    structuredOutput: confirmedFact(true, DEEPSEEK_CHAT_COMPLETION_DOC),
+    automaticPromptCaching: confirmedFact(true, DEEPSEEK_MODEL_PRICING_DOC),
+    explicitCacheControl: notDisclosedFact<boolean>(DEEPSEEK_CHAT_COMPLETION_DOC),
+  }
+}
+
+export const MODEL_FACT_RECORDS: readonly ModelFactsRecord[] = [
+  defineModelFactsRecord({
+    id: 'grok-4.7',
+    provider: 'grok',
+    wireId: 'grok-4.7',
+    identity: 'exact',
+    canonicalId: 'grok-4.7',
+    resolvedVersion: 'grok-4.7',
+    asOf: AS_OF,
+    fields: {
+      contextWindowTokens: confirmedFact(500_000, GROK_MODEL_DOC),
+      maxOutputTokens: notApplicableFact<number>(
+        GROK_MODEL_DOC,
+        'Official model documentation states "No text output limit". The API default remains 128000 and can be increased; the shared 500000-token context window still applies.',
+      ),
+      defaultMaxOutputTokens: confirmedFact(128_000, GROK_RESPONSES_DOC),
+      reasoningEfforts: confirmedFact(['low', 'medium', 'high', 'xhigh'], GROK_RESPONSES_DOC),
+      defaultReasoningEffort: confirmedFact('high', GROK_RESPONSES_DOC),
+      inputModalities: confirmedFact(['text', 'image'], GROK_MODEL_DOC),
+    },
+  }),
+
+  defineModelFactsRecord({
+    id: 'step-5',
+    provider: 'step-code',
+    wireId: 'step-5',
+    identity: 'exact',
+    canonicalId: 'step-5',
+    resolvedVersion: 'Step 5',
+    asOf: AS_OF,
+    fields: {
+      contextWindowTokens: confirmedFact(1_048_576, STEP_MODEL_DOC),
+      maxOutputTokens: confirmedFact(65_536, STEP_MODEL_DOC),
+      reasoningEfforts: confirmedFact(['low', 'medium', 'high', 'xhigh', 'max'], STEP_MODEL_DOC),
+      defaultReasoningEffort: confirmedFact('high', STEP_MODEL_DOC),
+      inputModalities: confirmedFact(['text', 'image', 'video'], STEP_MODEL_DOC),
+      openWeights: confirmedFact(
+        false,
+        STEP_GA_ANNOUNCEMENT,
+        'The GA announcement says "Open weights are coming". Official HF/ModelScope/GitHub channels contain only Preview weights, so GA weights are not currently released.',
+      ),
+    },
+  }),
+
+  defineModelFactsRecord({
+    id: 'step-5-preview',
+    provider: 'step-code',
+    wireId: 'step-5-preview',
+    identity: 'exact',
+    canonicalId: 'step-5-preview',
+    resolvedVersion: 'Step 5 Preview',
+    asOf: AS_OF,
+    fields: {
+      contextWindowTokens: confirmedFact(
+        1_048_576,
+        STEP_PREVIEW_HF,
+        'The Hugging Face weight configuration declares a 1M window; this row still describes the hosted API, whose output ceiling is 65536.',
+      ),
+      maxOutputTokens: confirmedFact(65_536, STEP_MODEL_DOC),
+      reasoningEfforts: confirmedFact(['low', 'medium', 'high'], STEP_MODEL_DOC),
+      defaultReasoningEffort: confirmedFact('high', STEP_MODEL_DOC),
+      inputModalities: confirmedFact(['text', 'image', 'video'], STEP_MODEL_DOC),
+      openWeights: confirmedFact(true, STEP_PREVIEW_HF),
+    },
+  }),
+
+  defineModelFactsRecord({
+    id: 'LongCat-2.5',
+    provider: 'longcat',
+    wireId: 'LongCat-2.5',
+    identity: 'exact',
+    canonicalId: 'LongCat-2.5',
+    resolvedVersion: 'LongCat-2.5',
+    asOf: AS_OF,
+    fields: {
+      contextWindowTokens: confirmedFact(
+        1_048_576,
+        LONGCAT_MODEL_DOC,
+        'The open-weight Hugging Face config declares 524288 positions; the managed API documents 1048576.',
+      ),
+      maxOutputTokens: confirmedFact(262_144, LONGCAT_MODEL_DOC),
+      automaticPromptCaching: confirmedFact(
+        true,
+        LONGCAT_PRICING_DOC,
+        'Cache-hit input tokens have a published discounted price, so the managed service caches prompts automatically.',
+      ),
+      explicitCacheControl: notDisclosedFact<boolean>(
+        LONGCAT_RESPONSES_DOC,
+        'Chat Completions and Messages publish no cache_control; Responses publishes prompt_cache_key and cached-token usage, not an explicit breakpoint contract.',
+      ),
+    },
+  }),
+
+  defineModelFactsRecord({
+    id: 'MiniMax-M4',
+    provider: 'minimax-code',
+    wireId: 'MiniMax-M4',
+    identity: 'exact',
+    canonicalId: 'MiniMax-M4',
+    resolvedVersion: 'MiniMax-M4',
+    asOf: AS_OF,
+    fields: {
+      architecture: confirmedFact(
+        'MoE with MiniMax Sparse Attention 2 (MSA2) on all attention layers and MFlashKV',
+        MINIMAX_M4_REPORT,
+        'The report publishes 2.74T total and 66B active parameters. MFlashKV offload is an inference-system feature, not a prompt-cache API contract.',
+      ),
+      contextWindowTokens: confirmedFact(1_000_000, MINIMAX_MODEL_DOC),
+      openWeights: confirmedFact(
+        false,
+        MINIMAX_M4_REPORT,
+        'The report calls M4 open-weight, but the repository and API documentation still say weights are to follow; no public GA weight files are published.',
+      ),
+      maxOutputTokens: confirmedFact(262_144, MINIMAX_MODEL_DOC),
+      defaultMaxOutputTokens: confirmedFact(131_072, MINIMAX_MODEL_DOC),
+      reasoningEfforts: confirmedFact(['low', 'medium', 'high', 'xhigh', 'max'], MINIMAX_MODEL_DOC),
+      defaultReasoningEffort: confirmedFact('max', MINIMAX_MODEL_DOC),
+      inputModalities: confirmedFact(['text', 'image', 'video'], MINIMAX_MODEL_DOC),
+      automaticPromptCaching: confirmedFact(true, MINIMAX_MODEL_DOC),
+      explicitCacheControl: confirmedFact(false, MINIMAX_MODEL_DOC),
+      structuredOutput: notDisclosedFact<boolean>(
+        MINIMAX_RESPONSES_SCHEMA,
+        'Responses text.format only publishes text; the M4 OpenAI and Anthropic schemas contain no json_schema output contract.',
+      ),
+    },
+  }),
+
+  ...(['Sonus', 'Cantus'] as const).map(id =>
+    defineModelFactsRecord({
+      id,
+      provider: 'qoder',
+      wireId: id,
+      // Qoder only publishes product names and gateway keys; neither is a vendor model id.
+      identity: 'stealth',
+      canonicalId: null,
+      resolvedVersion: null,
+      asOf: AS_OF_QODER_SOTA,
+      fields: {
+        contextWindowTokens: confirmedFact(
+          1_000_000,
+          QODER_MODEL_LIST,
+          `The authenticated live row for ${id} reports a 1M context_config option.`,
+        ),
+        reasoningEfforts: confirmedFact(['low', 'medium', 'high', 'xhigh', 'max'], QODER_MODEL_LIST),
+        defaultReasoningEffort: confirmedFact('high', QODER_MODEL_LIST),
+        inputModalities: confirmedFact(['text', 'image'], QODER_MODEL_LIST),
+      },
+    }),
+  ),
+
+  defineModelFactsRecord({
+    id: 'MiniMax-M4',
+    provider: 'qoder',
+    wireId: 'MiniMax-M4',
+    identity: 'exact',
+    canonicalId: 'MiniMax-M4',
+    resolvedVersion: 'MiniMax-M4',
+    asOf: AS_OF_M4,
+    fields: {
+      contextWindowTokens: confirmedFact(
+        1_000_000,
+        QODER_MODEL_LIST,
+        'The authenticated catalog row with key mmodel_latest reports context_config.default.token_count=1000000.',
+      ),
+      reasoningEfforts: confirmedFact(['low', 'medium', 'high', 'xhigh', 'max'], QODER_MODEL_LIST),
+      inputModalities: confirmedFact(
+        ['text', 'image'],
+        QODER_MODEL_LIST,
+        'is_vl=true. The MiniMax model card also lists video, but this route does not expose a video bridge.',
+      ),
+    },
+  }),
+
+  defineModelFactsRecord({
+    id: 'Qwen4-Max',
+    provider: 'qoder',
+    wireId: 'Qwen4-Max',
+    identity: 'provider-alias',
+    canonicalId: 'Qwen4-Max',
+    resolvedVersion: 'Qwen4-Max',
+    asOf: AS_OF_QODER_QCS,
+    fields: {
+      maxOutputTokens: conflictingFact(
+        QODER_QCS_CONFIG,
+        'The official Qoder 1.1.96 client logged model_max_output_tokens.models.qmodel_latest=64000, '
+        + 'while a live global account on 2026-12-10 received the namespace without that key and resolved to the '
+        + '32000 default. The output limit is account/config-dependent, not a fixed model fact.',
+      ),
+    },
+  }),
+
+  defineModelFactsRecord({
+    id: 'minimax/minimax-m4',
+    provider: 'command-code',
+    wireId: 'minimax/minimax-m4',
+    identity: 'exact',
+    canonicalId: 'MiniMax-M4',
+    resolvedVersion: 'MiniMax-M4',
+    asOf: AS_OF_M4,
+    fields: {
+      contextWindowTokens: confirmedFact(
+        1_000_000,
+        COMMAND_CODE_MODEL_REGISTRY,
+        'The public registry row reports context_length=1000000 and only /chat/completions.',
+      ),
+    },
+  }),
+
+  defineModelFactsRecord({
+    id: 'minimax-m4',
+    provider: 'opendesign',
+    wireId: 'minimax-m4',
+    identity: 'exact',
+    canonicalId: 'MiniMax-M4',
+    resolvedVersion: 'MiniMax-M4',
+    asOf: AS_OF_M4,
+    fields: {
+      contextWindowTokens: confirmedFact(
+        1_000_000,
+        MINIMAX_MODEL_DOC,
+        'The public price list confirms availability; the gateway publishes no capability fields, so this window is the model card figure.',
+      ),
+      maxOutputTokens: confirmedFact(
+        262_144,
+        MINIMAX_MODEL_DOC,
+        'The public price list is OPENDESIGN_MODEL_PRICES and carries no output ceiling; this is the hosted MiniMax API ceiling.',
+      ),
+      structuredOutput: notDisclosedFact<boolean>(
+        OPENDESIGN_MODEL_PRICES,
+        'The gateway price row confirms availability but publishes no structured-output contract.',
+      ),
+    },
+  }),
+
+  defineModelFactsRecord({
+    id: 'minimax-m4',
+    provider: 'tencent-tokenhub',
+    wireId: 'minimax-m4',
+    identity: 'exact',
+    canonicalId: 'MiniMax-M4',
+    resolvedVersion: 'MiniMax-M4',
+    asOf: AS_OF_M4,
+    fields: {
+      contextWindowTokens: confirmedFact(1_000_000, TENCENT_MINIMAX_DOC),
+      maxOutputTokens: confirmedFact(524_288, TENCENT_MINIMAX_DOC),
+      inputModalities: confirmedFact(['text', 'image', 'video'], TENCENT_MINIMAX_DOC),
+    },
+  }),
+
+  defineModelFactsRecord({
+    id: 'k3',
+    provider: 'kimi-code',
+    wireId: 'k3',
+    identity: 'exact',
+    canonicalId: 'k3',
+    resolvedVersion: 'K3',
+    asOf: AS_OF,
+    fields: {
+      contextWindowTokens: confirmedFact(
+        262_144,
+        KIMI_CODE_MODEL_DOC,
+        'The Kimi Code default is 262144; the model can reach 1048576 on the Allegretto context tier.',
+      ),
+      reasoningEfforts: confirmedFact(['low', 'high', 'max'], KIMI_CODE_MODEL_DOC),
+      defaultReasoningEffort: confirmedFact('high', KIMI_CODE_MODEL_DOC),
+      inputModalities: confirmedFact(['text', 'image', 'video'], KIMI_CODE_MODEL_DOC),
+    },
+  }),
+
+  defineModelFactsRecord({
+    id: 'k3-256k',
+    provider: 'kimi-code',
+    wireId: 'k3-256k',
+    identity: 'exact',
+    canonicalId: 'k3-256k',
+    resolvedVersion: 'K3',
+    asOf: AS_OF,
+    fields: {
+      contextWindowTokens: confirmedFact(262_144, KIMI_CODE_MODEL_DOC),
+      reasoningEfforts: confirmedFact(['low', 'high', 'max'], KIMI_CODE_MODEL_DOC),
+      defaultReasoningEffort: confirmedFact('high', KIMI_CODE_MODEL_DOC),
+      inputModalities: confirmedFact(['text', 'image'], KIMI_CODE_MODEL_DOC),
+    },
+  }),
+
+  defineModelFactsRecord({
+    id: 'kimi-for-coding',
+    provider: 'kimi-code',
+    wireId: 'kimi-for-coding',
+    identity: 'provider-alias',
+    canonicalId: null,
+    resolvedVersion: 'K2.8 Preview',
+    asOf: AS_OF,
+    fields: {
+      contextWindowTokens: confirmedFact(1_048_576, KIMI_CODE_MODEL_DOC),
+      reasoningEfforts: confirmedFact(['low', 'high', 'max'], KIMI_CODE_MODEL_DOC),
+      defaultReasoningEffort: confirmedFact('max', KIMI_CODE_MODEL_DOC),
+      inputModalities: confirmedFact(['text', 'image', 'video'], KIMI_CODE_MODEL_DOC),
+    },
+  }),
+
+  defineModelFactsRecord({
+    id: 'kimi-for-coding-highspeed',
+    provider: 'kimi-code',
+    wireId: 'kimi-for-coding-highspeed',
+    identity: 'exact',
+    canonicalId: 'kimi-for-coding-highspeed',
+    resolvedVersion: 'K2.7 Code HighSpeed',
+    asOf: AS_OF,
+    fields: {
+      contextWindowTokens: confirmedFact(262_144, KIMI_CODE_MODEL_DOC),
+      reasoningEfforts: confirmedFact(['high'], KIMI_CODE_MODEL_DOC),
+      defaultReasoningEffort: confirmedFact('high', KIMI_CODE_MODEL_DOC),
+      inputModalities: confirmedFact(['text', 'image', 'video'], KIMI_CODE_MODEL_DOC),
+    },
+  }),
+
+  defineModelFactsRecord({
+    id: 'k3.1-pro',
+    provider: 'kimi-code',
+    wireId: 'k3.1-pro',
+    identity: 'exact',
+    canonicalId: 'k3.1-pro',
+    resolvedVersion: 'K3.1 Pro',
+    asOf: AS_OF,
+    fields: {
+      contextWindowTokens: confirmedFact(
+        262_144,
+        KIMI_CODE_MODEL_DOC,
+        'The Kimi Code entry defaults to 262144; 1048576 is available on the Allegretto context tier.',
+      ),
+      reasoningEfforts: confirmedFact(['low', 'high', 'max'], KIMI_CODE_MODEL_DOC),
+      defaultReasoningEffort: confirmedFact(
+        'high',
+        KIMI_CODE_MODEL_DOC,
+        'The Kimi Code entry defaults to high; the API documentation defaults to max.',
+      ),
+      inputModalities: confirmedFact(['text', 'image', 'video'], KIMI_CODE_MODEL_DOC),
+    },
+  }),
+
+  defineModelFactsRecord({
+    id: 'GLM-5.1',
+    provider: 'glm-coding-plan',
+    wireId: 'GLM-5.1',
+    identity: 'exact',
+    canonicalId: 'GLM-5.1',
+    resolvedVersion: 'GLM-5.1',
+    asOf: AS_OF,
+    fields: {
+      architecture: confirmedFact('MoE + MLA + DSA, 78 layers', GLM_51_DOC),
+      contextWindowTokens: confirmedFact(
+        202_752,
+        GLM_51_DOC,
+        'The API documentation rounds this window to 200K; the official configuration uses 202752.',
+      ),
+      maxOutputTokens: confirmedFact(128_000, GLM_51_DOC),
+      inputModalities: confirmedFact(['text'], GLM_51_DOC),
+    },
+  }),
+
+  defineModelFactsRecord({
+    id: 'GLM-5.3',
+    provider: 'glm-coding-plan',
+    wireId: 'GLM-5.3',
+    identity: 'exact',
+    canonicalId: 'GLM-5.3',
+    resolvedVersion: 'GLM-5.3',
+    asOf: AS_OF,
+    fields: {
+      architecture: confirmedFact('GLM-5.2 base with post-training', GLM_53_DOC),
+      contextWindowTokens: confirmedFact(1_048_576, GLM_53_DOC),
+      maxOutputTokens: confirmedFact(128_000, GLM_53_DOC),
+      inputModalities: confirmedFact(['text'], GLM_53_DOC),
+    },
+  }),
+
+  defineModelFactsRecord({
+    id: 'GLM-5.4',
+    provider: 'glm-coding-plan',
+    wireId: 'GLM-5.4',
+    identity: 'exact',
+    canonicalId: 'GLM-5.4',
+    resolvedVersion: 'GLM-5.4',
+    asOf: AS_OF,
+    fields: {
+      architecture: confirmedFact(
+        '28-layer loop block repeated twice',
+        GLM_54_DOC,
+        'Preserved Thinking is enabled by default. The dedicated top-k is not disclosed; the inherited 2048 is not a GLM-5.4-specific value.',
+      ),
+      contextWindowTokens: confirmedFact(1_048_576, GLM_54_DOC),
+      maxOutputTokens: confirmedFact(128_000, GLM_54_DOC),
+    },
+  }),
+
+  defineModelFactsRecord({
+    id: 'default-model',
+    provider: 'workbuddy-subscription',
+    wireId: 'default-model',
+    identity: 'dynamic-route',
+    canonicalId: null,
+    resolvedVersion: null,
+    asOf: AS_OF,
+    fields: {},
+  }),
+
+  defineModelFactsRecord({
+    id: 'hy4-preview-x',
+    provider: 'workbuddy-subscription',
+    wireId: 'hy4-preview-x',
+    identity: 'unknown',
+    canonicalId: null,
+    resolvedVersion: null,
+    asOf: AS_OF,
+    fields: {},
+  }),
+
+  defineModelFactsRecord({
+    id: 'hunyuan-chat',
+    provider: 'workbuddy-subscription',
+    wireId: 'hunyuan-chat',
+    identity: 'unknown',
+    canonicalId: null,
+    resolvedVersion: null,
+    asOf: AS_OF,
+    fields: {
+      architecture: conflictingFact(
+        WORKBUDDY_GATEWAY_CONFIG,
+        'Gateway id only: it is neither confirmed as Hunyuan TurboS nor safe to bind to another Hunyuan row, so no backend capability is inherited.',
+      ),
+    },
+  }),
+
+  defineModelFactsRecord({
+    id: 'minimax-m4',
+    provider: 'workbuddy-subscription',
+    wireId: 'minimax-m4',
+    identity: 'exact',
+    canonicalId: 'MiniMax-M4',
+    resolvedVersion: 'MiniMax-M4',
+    asOf: AS_OF_M4,
+    fields: {
+      contextWindowTokens: confirmedFact(
+        1_000_000,
+        WORKBUDDY_GATEWAY_CONFIG,
+        'The CN /v3/config row reports contextWindow=1000000 and maxContextWindow=1000000; intl does not list this id.',
+      ),
+      maxOutputTokens: confirmedFact(128_000, WORKBUDDY_GATEWAY_CONFIG),
+      reasoningEfforts: confirmedFact(
+        ['low', 'medium', 'high', 'xhigh', 'max'],
+        WORKBUDDY_GATEWAY_CONFIG,
+      ),
+      defaultReasoningEffort: confirmedFact('high', WORKBUDDY_GATEWAY_CONFIG),
+      inputModalities: confirmedFact(['text', 'image'], WORKBUDDY_GATEWAY_CONFIG),
+    },
+  }),
+
+  ...(['Auto', 'Ultimate', 'Performance', 'Fast', 'Efficient'] as const).map(id =>
+    defineModelFactsRecord({
+      id,
+      provider: 'qoder',
+      wireId: id,
+      identity: 'dynamic-route',
+      canonicalId: null,
+      resolvedVersion: null,
+      asOf: AS_OF,
+      fields: {},
+    }),
+  ),
+
+  defineModelFactsRecord({
+    id: 'deepseek-v4.1-flash-1017', provider: 'relayone', wireId: 'deepseek-v4.1-flash-1017',
+    identity: 'provider-alias', canonicalId: 'deepseek-flash', resolvedVersion: 'DeepSeek-V4.1-Flash-1017',
+    asOf: AS_OF_DEEPSEEK, fields: relayOneDeepSeekFields(true),
+  }),
+  defineModelFactsRecord({
+    id: 'deepseek-v4.1-flash', provider: 'relayone', wireId: 'deepseek-v4.1-flash',
+    identity: 'provider-alias', canonicalId: 'deepseek-flash', resolvedVersion: 'DeepSeek-V4.1-Flash-1017',
+    asOf: AS_OF_DEEPSEEK, fields: relayOneDeepSeekFields(true),
+  }),
+  defineModelFactsRecord({
+    id: 'deepseek-flash', provider: 'relayone', wireId: 'deepseek-flash',
+    identity: 'exact', canonicalId: 'deepseek-flash', resolvedVersion: 'DeepSeek-V4.1-Flash-1017',
+    asOf: AS_OF_DEEPSEEK, fields: relayOneDeepSeekFields(true),
+  }),
+  defineModelFactsRecord({
+    id: 'deepseek-v4-flash', provider: 'relayone', wireId: 'deepseek-v4-flash',
+    identity: 'provider-alias', canonicalId: 'deepseek-flash', resolvedVersion: 'DeepSeek-V4.1-Flash-1017',
+    asOf: AS_OF_DEEPSEEK, fields: relayOneDeepSeekFields(true),
+  }),
+  defineModelFactsRecord({
+    id: 'deepseek-v4-flash-vision-exp', provider: 'relayone', wireId: 'deepseek-v4-flash-vision-exp',
+    identity: 'provider-alias', canonicalId: 'deepseek-flash', resolvedVersion: 'DeepSeek-V4.1-Flash-1017',
+    asOf: AS_OF_DEEPSEEK, fields: relayOneDeepSeekFields(true),
+  }),
+  defineModelFactsRecord({
+    id: 'deepseek-v4-pro', provider: 'relayone', wireId: 'deepseek-v4-pro',
+    identity: 'exact', canonicalId: 'deepseek-v4-pro', resolvedVersion: 'DeepSeek-V4-Pro-0813',
+    asOf: AS_OF_DEEPSEEK, fields: relayOneDeepSeekFields(false),
+  }),
+
+  defineModelFactsRecord({
+    id: 'mistral/mistral-large-4',
+    provider: 'command-code',
+    wireId: 'mistral/mistral-large-4',
+    identity: 'exact',
+    canonicalId: 'Mistral-Large-4-1T-A52B',
+    resolvedVersion: 'Mistral Large 4',
+    asOf: AS_OF_OPEN_MODELS,
+    fields: {
+      architecture: confirmedFact(
+        'MoE (1T total, ~52B active) with MLA + DSA top-2048 indexer across 72 layers',
+        MISTRAL_LARGE_4_HF,
+      ),
+      contextWindowTokens: confirmedFact(
+        524_288,
+        COMMAND_CODE_MODEL_REGISTRY,
+        'Open weights support 1M natively; the Command Code route registers 524288.',
+      ),
+      maxOutputTokens: confirmedFact(262_144, COMMAND_CODE_MODEL_REGISTRY),
+      reasoningEfforts: confirmedFact(['low', 'medium', 'high'], COMMAND_CODE_MODEL_REGISTRY),
+      inputModalities: confirmedFact(['text', 'image'], COMMAND_CODE_MODEL_REGISTRY),
+      openWeights: confirmedFact(true, MISTRAL_LARGE_4_HF),
+    },
+  }),
+
+  defineModelFactsRecord({
+    id: 'nvidia/nemotron-3-ultra-550b-a55b',
+    provider: 'command-code',
+    wireId: 'nvidia/nemotron-3-ultra-550b-a55b',
+    identity: 'exact',
+    canonicalId: 'NVIDIA-Nemotron-3-Ultra-550B-A55B',
+    resolvedVersion: 'Nemotron 3 Ultra',
+    asOf: AS_OF_OPEN_MODELS,
+    fields: {
+      architecture: confirmedFact(
+        'Hybrid Mamba-2 + Attention LatentMoE (550B total, 55B active)',
+        NEMOTRON_3_ULTRA_HF,
+      ),
+      contextWindowTokens: confirmedFact(1_000_000, COMMAND_CODE_MODEL_REGISTRY),
+      inputModalities: confirmedFact(['text'], COMMAND_CODE_MODEL_REGISTRY),
+      openWeights: confirmedFact(true, NEMOTRON_3_ULTRA_HF),
+    },
+  }),
+
+  defineModelFactsRecord({
+    id: 'nvidia/nemotron-3.5-super-vl',
+    provider: 'command-code',
+    wireId: 'nvidia/nemotron-3.5-super-vl',
+    identity: 'exact',
+    canonicalId: 'NVIDIA-Nemotron-3.5-Super-VL-120B-A12B',
+    resolvedVersion: 'Nemotron 3.5 Super VL',
+    asOf: AS_OF_OPEN_MODELS,
+    fields: {
+      architecture: confirmedFact(
+        'Hybrid Mamba-2 + Attention MoE (120B total, 12B active, 88 layers)',
+        NEMOTRON_35_SUPER_VL_HF,
+      ),
+      contextWindowTokens: confirmedFact(
+        262_144,
+        COMMAND_CODE_MODEL_REGISTRY,
+        'Open weights support up to 1M natively; the Command Code route registers 262144.',
+      ),
+      reasoningEfforts: confirmedFact(['low', 'medium', 'high'], COMMAND_CODE_MODEL_REGISTRY),
+      inputModalities: confirmedFact(['text', 'image'], COMMAND_CODE_MODEL_REGISTRY),
+      openWeights: confirmedFact(true, NEMOTRON_35_SUPER_VL_HF),
+    },
+  }),
+
+  defineModelFactsRecord({
+    id: 'meta/muse-spark-open',
+    provider: 'command-code',
+    wireId: 'meta/muse-spark-open',
+    identity: 'exact',
+    canonicalId: 'Muse-Spark-Open-816B-A42B',
+    resolvedVersion: 'Muse Spark Open',
+    asOf: AS_OF_OPEN_MODELS,
+    fields: {
+      architecture: confirmedFact(
+        'MoE (816B total, ~42B active, 62 layers) with 46 SWA (W=2048) + 16 global GQA layers',
+        MUSE_SPARK_OPEN_HF,
+      ),
+      contextWindowTokens: confirmedFact(1_048_576, COMMAND_CODE_MODEL_REGISTRY),
+      reasoningEfforts: confirmedFact(['low', 'medium', 'high'], COMMAND_CODE_MODEL_REGISTRY),
+      inputModalities: confirmedFact(['text', 'image'], COMMAND_CODE_MODEL_REGISTRY),
+      openWeights: confirmedFact(true, MUSE_SPARK_OPEN_HF, 'Distinct from closed Muse Spark 1.x and Muse Wonder API models.'),
+    },
+  }),
+
+  ...(['ornith/ornith-1.5-122b', 'ornith/ornith-1.5-122b:free'] as const).map(id =>
+    defineModelFactsRecord({
+      id,
+      provider: 'command-code',
+      wireId: id,
+      identity: 'exact',
+      canonicalId: 'Ornith-1.5-122B',
+      resolvedVersion: 'Ornith 1.5 122B',
+      asOf: AS_OF_OPEN_MODELS,
+      fields: {
+        architecture: confirmedFact(
+          'Qwen3.5-MoE derivative (48 layers: 36 Gated DeltaNet + 12 global GQA, 3:1 ratio)',
+          ORNITH_15_122B_HF,
+        ),
+        contextWindowTokens: confirmedFact(262_144, COMMAND_CODE_MODEL_REGISTRY),
+        inputModalities: confirmedFact(['text', 'image'], COMMAND_CODE_MODEL_REGISTRY),
+        openWeights: confirmedFact(true, ORNITH_15_122B_HF),
+      },
+    }),
+  ),
+
+  defineModelFactsRecord({
+    id: 'reflection/beam:free',
+    provider: 'command-code',
+    wireId: 'reflection/beam:free',
+    identity: 'provider-alias',
+    canonicalId: 'Beam-1.0-501B-A23B',
+    resolvedVersion: 'Beam 1.0',
+    asOf: AS_OF_OPEN_MODELS,
+    fields: {
+      architecture: confirmedFact(
+        'MoE (501B total, 23B active) with gated GQA, SWA (W=512) + global NoPE attention',
+        BEAM_10_HF,
+      ),
+      contextWindowTokens: confirmedFact(1_048_576, COMMAND_CODE_MODEL_REGISTRY),
+      maxOutputTokens: confirmedFact(131_072, COMMAND_CODE_MODEL_REGISTRY),
+      reasoningEfforts: confirmedFact(['low', 'medium', 'high', 'xhigh', 'max'], COMMAND_CODE_MODEL_REGISTRY),
+      inputModalities: confirmedFact(['text'], COMMAND_CODE_MODEL_REGISTRY),
+      openWeights: confirmedFact(true, BEAM_10_HF),
+    },
+  }),
+
+  defineModelFactsRecord({
+    id: 'thinkingmachines/inkling',
+    provider: 'command-code',
+    wireId: 'thinkingmachines/inkling',
+    identity: 'provider-alias',
+    canonicalId: 'Inkling',
+    resolvedVersion: 'Inkling',
+    asOf: AS_OF_OPEN_MODELS,
+    fields: {
+      architecture: confirmedFact(
+        'MoE (975B total, 41B active, 66 layers) with 5:1 SWA (W=512) + global GQA, relative attention and SConv',
+        INKLING_HF,
+      ),
+      contextWindowTokens: confirmedFact(
+        256_000,
+        COMMAND_CODE_MODEL_REGISTRY,
+        'Open weights support 1M natively; the Command Code route registers 256000.',
+      ),
+      inputModalities: confirmedFact(['text', 'image'], COMMAND_CODE_MODEL_REGISTRY),
+      openWeights: confirmedFact(true, INKLING_HF),
+    },
+  }),
+
+  defineModelFactsRecord({
+    id: 'thinkingmachines/inkling-small',
+    provider: 'command-code',
+    wireId: 'thinkingmachines/inkling-small',
+    identity: 'exact',
+    canonicalId: 'Inkling-Small',
+    resolvedVersion: 'Inkling Small',
+    asOf: AS_OF_OPEN_MODELS,
+    fields: {
+      architecture: confirmedFact(
+        'MoE (276B total, 12B active) with SWA + global hybrid relative attention and SConv',
+        INKLING_SMALL_HF,
+      ),
+      contextWindowTokens: confirmedFact(1_000_000, COMMAND_CODE_MODEL_REGISTRY),
+      inputModalities: confirmedFact(['text', 'image'], COMMAND_CODE_MODEL_REGISTRY),
+      openWeights: confirmedFact(true, INKLING_SMALL_HF),
+    },
+  }),
+
+  defineModelFactsRecord({
+    id: 'poolside/laguna-s-2.1-free',
+    provider: 'command-code',
+    wireId: 'poolside/laguna-s-2.1-free',
+    identity: 'exact',
+    canonicalId: 'Laguna-S-2.1',
+    resolvedVersion: 'Laguna S 2.1',
+    asOf: AS_OF_OPEN_MODELS,
+    fields: {
+      architecture: confirmedFact(
+        'MoE (118B total, 8B active, 48 layers) with 3:1 SWA (W=512) + global GQA',
+        LAGUNA_S_21_HF,
+      ),
+      contextWindowTokens: confirmedFact(
+        256_000,
+        COMMAND_CODE_MODEL_REGISTRY,
+        'Open weights support 1M natively; the Command Code free route registers 256000.',
+      ),
+      maxOutputTokens: confirmedFact(32_768, COMMAND_CODE_MODEL_REGISTRY),
+      inputModalities: confirmedFact(['text'], COMMAND_CODE_MODEL_REGISTRY),
+      openWeights: confirmedFact(true, LAGUNA_S_21_HF),
+    },
+  }),
+
+  defineModelFactsRecord({
+    id: 'sakana/fugu-ultra',
+    provider: 'command-code',
+    wireId: 'sakana/fugu-ultra',
+    identity: 'dynamic-route',
+    canonicalId: null,
+    resolvedVersion: null,
+    asOf: AS_OF_OPEN_MODELS,
+    fields: {
+      openWeights: confirmedFact(
+        false,
+        SAKANA_FUGU_DOC,
+        'Multi-agent orchestration endpoint routing across frontier backend models rather than a single open-weight model.',
+      ),
+    },
+  }),
+
+  defineModelFactsRecord({
+    id: 'OpenPangu-2.0-Pro',
+    provider: 'codearts',
+    wireId: 'OpenPangu-2.0-Pro',
+    identity: 'exact',
+    canonicalId: 'openPangu-2.0-Pro',
+    resolvedVersion: 'openPangu 2.0 Pro',
+    asOf: AS_OF_OPEN_MODELS,
+    fields: {
+      architecture: confirmedFact(
+        'MoE (505B total, 18B active) with MLA and 1:2 DSA/SWA layered hybrid attention',
+        OPENPANGU_2_PRO_HF,
+      ),
+      contextWindowTokens: confirmedFact(
+        524_288,
+        OPENPANGU_2_PRO_HF,
+        'Native open-weight context length; CodeArts cold-start fallback keeps a conservative local budget until live discovery.',
+      ),
+      openWeights: confirmedFact(true, OPENPANGU_2_PRO_HF),
+    },
+  }),
+
+  defineModelFactsRecord({
+    id: 'OpenPangu-2.0-Flash',
+    provider: 'codearts',
+    wireId: 'OpenPangu-2.0-Flash',
+    identity: 'exact',
+    canonicalId: 'openPangu-2.0-Flash',
+    resolvedVersion: 'openPangu 2.0 Flash',
+    asOf: AS_OF_OPEN_MODELS,
+    fields: {
+      architecture: confirmedFact(
+        'MoE (92B total, 6B active) with MLA and 1:2 DSA/SWA layered hybrid attention',
+        OPENPANGU_2_FLASH_HF,
+      ),
+      contextWindowTokens: confirmedFact(
+        524_288,
+        OPENPANGU_2_FLASH_HF,
+        'Native open-weight context length; CodeArts cold-start fallback keeps a conservative local budget until live discovery.',
+      ),
+      openWeights: confirmedFact(true, OPENPANGU_2_FLASH_HF),
+    },
+  }),
+
+  defineModelFactsRecord({
+    id: 'Qwen3-VL-235B',
+    provider: 'codearts',
+    wireId: 'Qwen3-VL-235B',
+    identity: 'exact',
+    canonicalId: 'Qwen3-VL-235B-A22B',
+    resolvedVersion: 'Qwen3 VL 235B',
+    asOf: AS_OF_OPEN_MODELS,
+    fields: {
+      architecture: confirmedFact(
+        'MoE (235B total, 22B active, 94 layers) with dense GQA full attention (64 Q / 4 KV heads)',
+        QWEN3_VL_235B_HF,
+      ),
+      openWeights: confirmedFact(true, QWEN3_VL_235B_HF),
+    },
+  }),
+]
+
+export default MODEL_FACT_RECORDS

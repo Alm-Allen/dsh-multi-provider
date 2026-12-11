@@ -145,6 +145,50 @@ describe('KimiCodeAccountPool', () => {
     expect(JSON.stringify(scopes)).not.toContain('rt-1')
   })
 
+  it('derives the affinity hint and selects from ONE pool read per attempt', async () => {
+    const { pool, poolBackend } = harness()
+    await pool.addAccount(credential(1), '账号1')
+    await pool.addAccount(credential(2), '账号2')
+
+    // One snapshot has to serve both halves: the scopes the hint is derived from
+    // and the selection itself. Reading the encrypted document twice per rotation
+    // attempt was the cost this path used to pay for a single answer.
+    const load = vi.spyOn(poolBackend, 'load')
+
+    // The old shape: read the scopes, then read again to select.
+    load.mockClear()
+    await pool.accountScopes()
+    await pool.getEffectiveCredential(undefined, fetch)
+    const twoReads = load.mock.calls.length
+
+    load.mockClear()
+    let derivedFrom: string[] = []
+    const picked = await pool.getEffectiveCredentialWithHint(undefined, fetch, undefined, (data) => {
+      derivedFrom = data.accounts.map((account) => account.id)
+      return { preferAccountIds: [data.accounts[1]!.id] }
+    })
+    const oneRead = load.mock.calls.length
+
+    // The hint path is exactly one read cheaper than the shape it replaced.
+    expect(oneRead).toBe(twoReads - 1)
+    // The snapshot the hint saw is the snapshot the selection used, so the
+    // preference it stated is the account that comes back.
+    expect(derivedFrom).toHaveLength(2)
+    expect(picked.account.id).toBe(derivedFrom[1])
+  })
+
+  it('still serves a request when the pool snapshot the hint would use cannot be read', async () => {
+    const { pool, poolBackend } = harness()
+    await pool.addAccount(credential(1), '账号1')
+
+    // The hint is optional; an unreadable snapshot is the rotation path's problem
+    // to report, not a reason this request has no account at all.
+    const load = vi.spyOn(poolBackend, 'load')
+    load.mockRejectedValueOnce(new Error('keyring refused'))
+    const picked = await pool.getEffectiveCredentialWithHint(undefined, fetch, undefined, () => undefined)
+    expect(picked.credentials.accessToken).toMatch(/^at-/)
+  })
+
   it('projects the pre-pool credential as the primary account without writing', async () => {
     const { pool, poolBackend } = harness({ mirror: credential(1) })
     const save = vi.spyOn(poolBackend, 'save')

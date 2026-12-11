@@ -44,6 +44,7 @@ import {
   REFRESH_MARGIN_MS,
 } from './types.ts'
 import { hasRegister, resolveSettingsNamespace, type SettingsScope } from '../common/settings-compat.ts'
+import { isRecord } from '../common/json-utils.ts'
 import { mergeContextWindowOverrides, type ContextWindowOverridePatch } from '../common/context-window-overrides.ts'
 import { MINIMAX_CODE_REASONING_EFFORTS } from '../../shared/minimax-code-contracts.ts'
 import type { MinimaxCodeReasoningEffort, MinimaxCodeRegion } from '../../shared/minimax-code-contracts.ts'
@@ -114,10 +115,6 @@ export function authStateJsonPath(region: MinimaxCodeRegion, buildEnv: string = 
 /** Path of the plugin's own credential file, used when no native file exists. */
 export function pluginCredentialPath(): string {
   return path.join(dshHomeDir(), 'storages', 'minimax-code-credentials.json')
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function asString(value: unknown): string | undefined {

@@ -1,13 +1,17 @@
+import { isRecord } from '../common/json-utils.ts'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import os from 'node:os'
-import { createHash } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import z from '@deepseek-ai/schemastery'
-import type { WorkBuddyCheckinSettings, WorkBuddyReasoningEffort, WorkBuddyRegion } from '../../shared/workbuddy-contracts.ts'
+import type {
+  WorkBuddyCheckinSettings,
+  WorkBuddyReasoningEffort,
+  WorkBuddyRegion,
+} from '../../shared/workbuddy-contracts.ts'
 import { WORKBUDDY_REASONING_EFFORTS } from '../../shared/workbuddy-contracts.ts'
 import { dshHomeDir } from '../common/home.ts'
-import { hasRegister, resolveSettingsNamespace, type SettingsScope } from '../common/settings-compat.ts'
+import { createRegisteredPreferenceStore } from '../common/settings-compat.ts'
 import { mergeContextWindowOverrides, type ContextWindowOverridePatch } from '../common/context-window-overrides.ts'
 import { DEFAULT_VISIBLE_MODEL_IDS } from './model-catalog.ts'
 import { withResolvedIdentity } from './identity.ts'
@@ -35,9 +39,11 @@ import {
   verifyKeyAgainstKeyBlob,
 } from './atrest.ts'
 import type { CredentialStore } from '../token-store.ts'
-import { WindowsDpapiCredentialStore } from '../token-store-windows.ts'
-import { MacKeychainCredentialStore } from '../token-store-macos.ts'
-import { SecretServiceCredentialStore } from '../credential-store-secret-service.ts'
+import {
+  createPlatformCredentialStore,
+  describePlatformCredentialPath,
+  serializePathOperation,
+} from '../platform-token-store.ts'
 import {
   DEFAULT_DOMAIN,
   backendForDomain,
@@ -80,7 +86,13 @@ export interface WorkBuddyCredentials {
   uin?: string
   accountType?: string
   enterpriseId?: string
-  /** Absolute path of the `*.info` file this credential came from. */
+  /**
+   * Stable public key for selecting an account without exposing a token or tying the preference to a timestamped snapshot filename. The chain is uid → uin → nickname → domain, and the reason it is safe is
+   * **ordering**: {@link withResolvedIdentity} settles a credential's uid from its own token before any id is derived, so a real sign-in and the IDE's file for the same account both reach the uid branch and
+   * agree. The nickname rung is only reached by a token whose claims cannot be read at all, and keeping it there is what stops two such accounts in one region from collapsing onto the shared deployment key
+   * below it. A nickname must therefore never be the *first* rung: that is what split one account into two pool rows, because the browser-login response states the display name while the IDE's file states the
+   * uid. Likewise the uid must be settled *before* the id is minted, which is why the heal runs inside the credential parsers and the pool's own account creation.
+   */
   sourceFile: string
   /** File modification time when it was read, so a stale cache is detectable. */
   sourceMtimeMs: number
@@ -89,7 +101,7 @@ export interface WorkBuddyCredentials {
   /**
    * Sealed token material, when the file holds `$wbEncrypted` envelopes.
    *
-   * The desktop client stopped writing plaintext tokens on 2026-09-24, so a
+   * The desktop client writes `$wbEncrypted` envelopes, not plaintext tokens, so a
    * credential read from such a file has no usable `accessToken` until the
    * at-rest key opens these. They are kept verbatim here — never logged, never
    * sent anywhere — and resolved by {@link unsealCredentials}.
@@ -130,13 +142,11 @@ export interface WorkBuddyModelSettings {
 
 export interface WorkBuddyPreferenceStore {
   /**
-   * Resolve once the store has read whatever it was going to read.
-   *
-   * The file-backed store warms up asynchronously, so `status()` answers from
-   * shipped defaults until that read settles. A caller that acts on a
-   * preference at startup — the check-in scheduler signing in on boot — must
-   * await this first, or it acts on the default instead of the user's choice.
-   * A register-backed store reads synchronously and resolves immediately.
+   * Resolve once the store has read whatever it was going to read. The file-backed store warms up
+   * asynchronously, so `status()` answers from shipped defaults until that read settles. A caller that
+   * acts on a preference at startup — the check-in scheduler signing in on boot — must await this first,
+   * or it acts on the default instead of the user's choice. A register-backed store reads synchronously
+   * and resolves immediately.
    */
   ready(): Promise<void>
   status(): WorkBuddyModelSettings
@@ -172,18 +182,38 @@ export function normalizeCheckinSettings(value: unknown): WorkBuddyCheckinSettin
 
 /**
  * Bind the model selection to the DSH settings document when the harness still
- * offers one, and to the JSON file beside it otherwise: a harness without the
- * register seam (0.1.7, and a headless test) reads that file back on boot.
+ * offers one, and to the JSON file beside it otherwise; a harness without the
+ * register seam, or a headless test, reads that file back on boot.
  */
 export function registerWorkBuddyPreferenceStore(
   settings?: unknown,
   fallbackStore = new FileModelSettingsStore(),
 ): WorkBuddyPreferenceStore {
-  if (!hasRegister(settings)) {
-    // With no settings namespace to persist in, the JSON file beside the
-    // credentials is the store. It is read once here, so a selection saved by an
-    // earlier run — a pinned or hidden account among them — survives a restart.
-    let snapshot: WorkBuddyModelSettings = {
+  type RawScopeValue = WorkBuddyModelSettings & { enabled: boolean }
+  const readStatus = (raw: unknown): WorkBuddyModelSettings => {
+    const value = raw as RawScopeValue
+    const outbound = migrateOutboundSettingDocument({
+      outboundIdentity: value.outboundIdentity,
+      outboundIdentityVersion: value.outboundIdentityVersion,
+    })
+    return {
+      enabled: value.enabled !== false,
+      enabledModelIds: value.enabledModelIds,
+      contextWindowOverrides: value.contextWindowOverrides,
+      defaultReasoningEffort: value.defaultReasoningEffort,
+      selectedAccountId: value.selectedAccountId,
+      hiddenAccountIds: value.hiddenAccountIds,
+      checkin: normalizeCheckinSettings(value.checkin),
+      outboundIdentity: outbound.outboundIdentity,
+      outboundIdentityVersion: outbound.outboundIdentityVersion,
+      guardrails: normalizeGuardrails(value.guardrails),
+    }
+  }
+  return createRegisteredPreferenceStore({
+    settings,
+    namespace: WORKBUDDY_PREFERENCES_NAMESPACE,
+    fallbackStore,
+    initialFallback: () => ({
       enabled: true,
       enabledModelIds: [...DEFAULT_ENABLED_MODEL_IDS],
       contextWindowOverrides: {},
@@ -194,139 +224,70 @@ export function registerWorkBuddyPreferenceStore(
       outboundIdentity: DEFAULT_OUTBOUND_SETTING,
       outboundIdentityVersion: OUTBOUND_IDENTITY_VERSION,
       guardrails: { ...DEFAULT_GUARDRAILS },
-    }
-    // The warmup promise is kept so a startup caller can await it instead of
-    // racing it; `status()` still answers immediately from the defaults.
-    const warmed = fallbackStore.read().then((stored) => { snapshot = stored }).catch(() => undefined)
-    return {
-      ready: () => warmed,
-      status: () => snapshot,
-      update: async (patch) => {
-        snapshot = await fallbackStore.updateSettings(patch)
-        return snapshot
-      },
-    }
-  }
-
-  const scope = settings.register(resolveSettingsNamespace(WORKBUDDY_PREFERENCES_NAMESPACE), z.object({
-    enabled: z.boolean().default(true),
-    enabledModelIds: z.array(z.string()).default([...DEFAULT_ENABLED_MODEL_IDS]),
-    contextWindowOverrides: z.dict(z.number()).default({}),
-    defaultReasoningEffort: z
-      .union([
-        ...WORKBUDDY_REASONING_EFFORTS.map((effort) => z.const(effort)),
-        z.const(null),
-      ])
-      .default(null),
-    selectedAccountId: z.union([z.string(), z.const(null)]).default(null),
-    hiddenAccountIds: z.array(z.string()).default([]),
-    checkin: z.object({
+    }),
+    schema: z.object({
       enabled: z.boolean().default(true),
-    }).default({ enabled: true }),
-    outboundIdentity: z
-      .union([z.const('auto'), z.const('cli'), z.const('workbuddy'), z.const('vscode')])
-      .default(DEFAULT_OUTBOUND_SETTING),
-    // The OLD version is this schema's default, on purpose: a document with no
-    // marker must be read as pre-migration. Defaulting it to the current version
-    // would declare every stale document already migrated.
-    outboundIdentityVersion: z.number().default(LEGACY_OUTBOUND_IDENTITY_VERSION),
-    guardrails: z.object({
-      reserveCredits: z.number().min(0).default(0),
-      dailyTokens: z.number().min(0).default(0),
-      modelDailyTokens: z.number().min(0).default(0),
-    }).default({ ...DEFAULT_GUARDRAILS }),
-  })) as SettingsScope<{
-    enabled: boolean
-    enabledModelIds: string[]
-    contextWindowOverrides: Record<string, number>
-    defaultReasoningEffort: WorkBuddyReasoningEffort | null
-    selectedAccountId: string | null
-    hiddenAccountIds: string[]
-    checkin: WorkBuddyCheckinSettings
-    outboundIdentity: WorkBuddyOutboundSetting
-    outboundIdentityVersion: number
-    guardrails: WorkBuddyGuardrails
-  }>
-
-  // It reads synchronously, so this is the only place a migration can be
-  // written back without racing a caller that never awaits `ready()`.
-  const migrateStoredDocument = async (): Promise<void> => {
-    const value = scope.get()
-    const migrated = migrateOutboundSettingDocument({
-      outboundIdentity: value.outboundIdentity,
-      outboundIdentityVersion: value.outboundIdentityVersion,
-    })
-    if (!migrated.migrated) return
-    await scope.update({
-      ...value,
-      outboundIdentity: migrated.outboundIdentity,
-      outboundIdentityVersion: migrated.outboundIdentityVersion,
-    })
-  }
-
-  return {
-    // The register-backed scope reads synchronously, so nothing has to arrive;
-    // this seam exists so callers need not know which store they hold, and it is
-    // where the one-time document migration is flushed.
-    ready: () => migrateStoredDocument().catch(() => undefined),
-    status: () => {
-      const value = scope.get()
-      const outbound = migrateOutboundSettingDocument({
+      enabledModelIds: z.array(z.string()).default([...DEFAULT_ENABLED_MODEL_IDS]),
+      contextWindowOverrides: z.dict(z.number()).default({}),
+      defaultReasoningEffort: z
+        .union([...WORKBUDDY_REASONING_EFFORTS.map((effort) => z.const(effort)), z.const(null)])
+        .default(null),
+      selectedAccountId: z.union([z.string(), z.const(null)]).default(null),
+      hiddenAccountIds: z.array(z.string()).default([]),
+      checkin: z.object({ enabled: z.boolean().default(true) }).default({ enabled: true }),
+      outboundIdentity: z
+        .union([z.const('auto'), z.const('cli'), z.const('workbuddy'), z.const('vscode')])
+        .default(DEFAULT_OUTBOUND_SETTING),
+      // Missing marker must read as pre-migration so stale documents migrate once.
+      outboundIdentityVersion: z.number().default(LEGACY_OUTBOUND_IDENTITY_VERSION),
+      guardrails: z.object({
+        reserveCredits: z.number().min(0).default(0),
+        dailyTokens: z.number().min(0).default(0),
+        modelDailyTokens: z.number().min(0).default(0),
+        dailyCredits: z.number().min(0).default(0),
+        quotaSkipPercent: z.number().min(0).max(100).default(0),
+      }).default({ ...DEFAULT_GUARDRAILS }),
+    }),
+    onReady: async (scope) => {
+      const value = scope.get() as RawScopeValue
+      const migrated = migrateOutboundSettingDocument({
         outboundIdentity: value.outboundIdentity,
         outboundIdentityVersion: value.outboundIdentityVersion,
       })
-      return {
-        enabled: value.enabled !== false,
-        enabledModelIds: value.enabledModelIds,
-        contextWindowOverrides: value.contextWindowOverrides,
-        defaultReasoningEffort: value.defaultReasoningEffort,
-        selectedAccountId: value.selectedAccountId,
-        hiddenAccountIds: value.hiddenAccountIds,
-        checkin: normalizeCheckinSettings(value.checkin),
-        outboundIdentity: outbound.outboundIdentity,
-        outboundIdentityVersion: outbound.outboundIdentityVersion,
-        guardrails: normalizeGuardrails(value.guardrails),
-      }
-    },
-    update: async (patch) => {
-      const current = scope.get()
-      // A pre-marker document is carried across on the first write too, so a
-      // user who only changes a model list never leaves a legacy value behind.
-      const currentOutbound = migrateOutboundSettingDocument({
-        outboundIdentity: current.outboundIdentity,
-        outboundIdentityVersion: current.outboundIdentityVersion,
+      if (!migrated.migrated) return
+      await scope.update({
+        ...value,
+        outboundIdentity: migrated.outboundIdentity,
+        outboundIdentityVersion: migrated.outboundIdentityVersion,
       })
-      const normalized = {
-        enabled: patch.enabled !== undefined ? patch.enabled : (current.enabled !== false),
-        enabledModelIds: patch.enabledModelIds ?? current.enabledModelIds,
-        contextWindowOverrides: patch.contextWindowOverrides
-          ? mergeContextWindowOverrides(current.contextWindowOverrides, patch.contextWindowOverrides)
-          : current.contextWindowOverrides,
-        defaultReasoningEffort: patch.defaultReasoningEffort !== undefined
-          ? patch.defaultReasoningEffort
-          : current.defaultReasoningEffort,
-        selectedAccountId: patch.selectedAccountId !== undefined
-          ? patch.selectedAccountId
-          : current.selectedAccountId,
-        hiddenAccountIds: patch.hiddenAccountIds ?? current.hiddenAccountIds,
-        checkin: patch.checkin !== undefined
-          ? normalizeCheckinSettings({ ...normalizeCheckinSettings(current.checkin), ...patch.checkin })
-          : normalizeCheckinSettings(current.checkin),
-        outboundIdentity: patch.outboundIdentity !== undefined
-          ? normalizeOutboundSetting(patch.outboundIdentity)
-          : currentOutbound.outboundIdentity,
-        // Every write stamps the current marker, so a value chosen now — `cli`
-        // among them — is never read as the legacy default again.
-        outboundIdentityVersion: OUTBOUND_IDENTITY_VERSION,
-        guardrails: patch.guardrails !== undefined
-          ? normalizeGuardrails({ ...normalizeGuardrails(current.guardrails), ...patch.guardrails })
-          : normalizeGuardrails(current.guardrails),
-      }
-      await scope.update(normalized)
-      void fallbackStore.updateSettings(patch).catch(() => undefined)
-      return normalized
     },
-  }
+    readStatus,
+    merge: (current, patch) => ({
+      enabled: patch.enabled !== undefined ? patch.enabled : (current.enabled !== false),
+      enabledModelIds: patch.enabledModelIds ?? current.enabledModelIds,
+      contextWindowOverrides: patch.contextWindowOverrides
+        ? mergeContextWindowOverrides(current.contextWindowOverrides, patch.contextWindowOverrides)
+        : current.contextWindowOverrides,
+      defaultReasoningEffort: patch.defaultReasoningEffort !== undefined
+        ? patch.defaultReasoningEffort
+        : current.defaultReasoningEffort,
+      selectedAccountId: patch.selectedAccountId !== undefined
+        ? patch.selectedAccountId
+        : current.selectedAccountId,
+      hiddenAccountIds: patch.hiddenAccountIds ?? current.hiddenAccountIds,
+      checkin: patch.checkin !== undefined
+        ? normalizeCheckinSettings({ ...current.checkin, ...patch.checkin })
+        : current.checkin,
+      outboundIdentity: patch.outboundIdentity !== undefined
+        ? normalizeOutboundSetting(patch.outboundIdentity)
+        : current.outboundIdentity,
+      // Stamp current marker on every write so an explicit choice is never re-migrated.
+      outboundIdentityVersion: OUTBOUND_IDENTITY_VERSION,
+      guardrails: patch.guardrails !== undefined
+        ? normalizeGuardrails({ ...current.guardrails, ...patch.guardrails })
+        : current.guardrails,
+    }),
+  })
 }
 
 /**
@@ -367,24 +328,22 @@ export function atRestKeyPath(): string {
 }
 
 function createAtRestKeyBackend(filePath: string): CredentialStore<{ version: 1; keyHex: string }> {
-  const parse = (value: unknown) => {
-    const record = isRecord(value) ? value : {}
-    return { version: 1 as const, keyHex: typeof record.keyHex === 'string' ? record.keyHex : '' }
-  }
-  if (process.platform === 'win32') return new WindowsDpapiCredentialStore(`${filePath}.dpapi`, parse)
-  if (process.platform === 'darwin') return new MacKeychainCredentialStore('dsh-workbuddy-atrest', managedCredentialAccount(filePath), parse)
-  if (process.platform === 'linux') return new SecretServiceCredentialStore('dsh-workbuddy-atrest', managedCredentialAccount(filePath), parse)
-  throw new Error('WorkBuddy encrypted key storage requires Windows, macOS, or Linux.')
+  return createPlatformCredentialStore({
+    filePath,
+    service: 'dsh-workbuddy-atrest',
+    parse: (value: unknown) => {
+      const record = isRecord(value) ? value : {}
+      return { version: 1 as const, keyHex: typeof record.keyHex === 'string' ? record.keyHex : '' }
+    },
+    unsupportedMessage: 'WorkBuddy encrypted key storage requires Windows, macOS, or Linux.',
+  })
 }
 
 /**
- * Storage for the `$wbEncrypted` protector key.
- *
- * The key is the one secret that unlocks the desktop client's tokens, so it goes
- * through the same platform store the managed pool uses (DPAPI / Keychain /
- * Secret Service) and is installed into the process only after the client's own
- * keyblob accepts it. A pasted value that fails that check never displaces a
- * working key.
+ * Storage for the `$wbEncrypted` protector key. The key is the one secret that unlocks the desktop
+ * client's tokens, so it goes through the same platform store the managed pool uses (DPAPI / Keychain
+ * / Secret Service) and is installed into the process only after the client's own keyblob accepts it.
+ * A pasted value that fails that check never displaces a working key.
  */
 export class WorkBuddyAtRestKeyStore {
   private cached: Buffer | null = null
@@ -396,9 +355,7 @@ export class WorkBuddyAtRestKeyStore {
 
   /** Human-readable storage description, mirroring the managed pool's. */
   path(): string {
-    if (process.platform === 'win32') return `${this.filePath}.dpapi`
-    const kind = process.platform === 'darwin' ? 'Keychain' : 'Secret Service'
-    return `${kind}: dsh-workbuddy-atrest/${managedCredentialAccount(this.filePath)}`
+    return describePlatformCredentialPath(this.filePath, 'dsh-workbuddy-atrest')
   }
 
   /**
@@ -444,10 +401,6 @@ export class WorkBuddyAtRestKeyStore {
   }
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
 function readString(record: Record<string, unknown>, key: string): string | undefined {
   const value = record[key]
   if (typeof value !== 'string') return undefined
@@ -487,12 +440,9 @@ export function parseCredentialFile(value: unknown, sourceFile: string, sourceMt
   const expiresAtRaw = auth.expiresAt
   const expiresAt = typeof expiresAtRaw === 'number' && Number.isFinite(expiresAtRaw) ? expiresAtRaw : 0
 
-  // The file carries the identity the IDE recorded, but a file written before
-  // the plugin's own uid heal — or one whose `account` block the IDE left
-  // partly empty — would otherwise key the account by its display name. The
-  // token's own `sub` is authoritative, so it is applied here once, at the
-  // single choke point every read path (scan, desktop re-read, pool adoption)
-  // goes through.
+  // The file carries the identity the IDE recorded; a legacy file, or one whose `account` block is
+  // partly empty, may key the account by its display name. The token's own `sub` is authoritative,
+  // so it is applied once at the choke point every read path (scan, desktop re-read, adoption) uses.
   return withResolvedIdentity({
     accessToken,
     refreshToken: sealedRefresh === undefined ? (readString(auth, 'refreshToken') ?? '') : '',
@@ -526,22 +476,11 @@ export function isExpired(credentials: WorkBuddyCredentials, now = Date.now()): 
 }
 
 /**
- * Stable public key for selecting an account without exposing a token or tying
- * the preference to a timestamped snapshot filename.
- *
- * The chain is uid → uin → nickname → domain, and the reason it is safe is
- * **ordering**: {@link withResolvedIdentity} settles a credential's uid from
- * its own token before any id is derived, so a real sign-in and the IDE's file
- * for the same account both reach the uid branch and agree. The nickname rung
- * is only reached by a token whose claims cannot be read at all, and keeping it
- * there is what stops two such accounts in one region from collapsing onto the
- * shared deployment key below it.
- *
- * A nickname must therefore never be the *first* rung: that is what split one
- * account into two pool rows, because the browser-login response states the
- * display name while the IDE's file states the uid. Likewise the uid must be
- * settled *before* the id is minted, which is why the heal runs inside the
- * credential parsers and the pool's own account creation.
+ * Stable public key for selecting an account without exposing a token or tying the preference to a timestamped snapshot filename. The chain is uid → uin → nickname → domain, and the reason it is safe is
+ * **ordering**: {@link withResolvedIdentity} settles a credential's uid from its own token before any id is derived, so a real sign-in and the IDE's file for the same account both reach the uid branch and
+ * agree. The nickname rung is only reached by a token whose claims cannot be read at all, and keeping it there is what stops two such accounts in one region from collapsing onto the shared deployment key
+ * below it. A nickname must therefore never be the *first* rung: that is what split one account into two pool rows, because the browser-login response states the display name while the IDE's file states the
+ * uid. Likewise the uid must be settled *before* the id is minted, which is why the heal runs inside the credential parsers and the pool's own account creation.
  */
 export function workBuddyAccountId(
   credentials: Pick<WorkBuddyCredentials, 'region' | 'uid' | 'uin' | 'nickname' | 'domain'>,
@@ -551,22 +490,16 @@ export function workBuddyAccountId(
 }
 
 /**
- * Every key one credential may have been addressable under.
- *
- * A settings document written before the identity fix pinned and hid accounts
- * by the old chain (`uid → uin → nickname → domain`), so an account that only
- * had a nickname stored was addressed as `region:<nickname>`. The heal moves
- * that account to its uid, and without this alias the stored pointer would
- * silently stop matching — a pinned account would fall back to automatic
- * routing and a hidden one would reappear. Callers therefore accept either
- * spelling; only the current one is ever written.
+ * Every key one credential may have been addressable under. A legacy settings document may name a
+ * nickname-only account as `region:<nickname>`; callers accept either spelling, and only the
+ * current one is written.
  */
 export function workBuddyAccountIdAliases(
   credentials: Pick<WorkBuddyCredentials, 'region' | 'uid' | 'uin' | 'nickname' | 'domain'>,
 ): string[] {
   const current = workBuddyAccountId(credentials)
   // Every key the chain could mint for this credential, enumerated from the
-  // identity facts themselves rather than recomputed from one healed record:
+  // identity facts themselves rather than recomputed from one healed record.
   // healing a uid is exactly what changed which rung was used, so an account
   // addressed by its nickname before must still be found under that key.
   const candidates = [
@@ -591,9 +524,8 @@ export function parseManagedCredentials(value: unknown): WorkBuddyCredentials[] 
     if (accessToken === undefined) throw new Error('WorkBuddy managed account has no access token')
     const domain = readString(item, 'domain') ?? DEFAULT_DOMAIN
     const expiresAt = typeof item.expiresAt === 'number' && Number.isFinite(item.expiresAt) ? item.expiresAt : 0
-    // Same heal as the desktop path: a row written before the login response's
-    // identity was resolved holds a display name where the uid belongs, and its
-    // own token still states the real one.
+    // Same resolution as the desktop path: a legacy row may hold a display name where the uid
+    // belongs, and its own token states the real one.
     return withResolvedIdentity({
       accessToken,
       refreshToken: readString(item, 'refreshToken') ?? '',
@@ -614,14 +546,10 @@ export function parseManagedCredentials(value: unknown): WorkBuddyCredentials[] 
 }
 
 /**
- * Candidate ordering for the scanned credential files.
- *
- * A user's auth directory accumulates timestamped snapshots beside the live
- * file, and the live one is not always the newest. Preference order is: the
- * plain `workbuddy-desktop.info` / `codebuddy-desktop.info` files first, then
- * the newest `expiresAt` among the timestamped snapshots. Picking purely by
- * mtime selected a stale snapshot during development, so the token's own
- * expiry is what decides.
+ * Candidate ordering for the scanned credential files. A user's auth directory accumulates timestamped
+ * snapshots beside the live file, and the live one is not always the newest. Preference order is: the
+ * plain `workbuddy-desktop.info` / `codebuddy-desktop.info` files first, then the newest `expiresAt`
+ * among the timestamped snapshots.
  */
 /** What the last credential scan observed about sealed (`$wbEncrypted`) files. */
 export interface SealedCredentialDiagnostics {
@@ -729,16 +657,13 @@ export async function scanCredentials(dir = codeBuddyAuthDir()): Promise<WorkBud
   })
 }
 
-function managedCredentialAccount(filePath: string): string {
-  return createHash('sha256').update(path.resolve(filePath)).digest('hex')
-}
-
 function createManagedCredentialBackend(filePath: string): CredentialStore<{ version: 1; accounts: WorkBuddyCredentials[] }> {
-  const parse = (value: unknown) => ({ version: 1 as const, accounts: parseManagedCredentials(value) })
-  if (process.platform === 'win32') return new WindowsDpapiCredentialStore(`${filePath}.dpapi`, parse)
-  if (process.platform === 'darwin') return new MacKeychainCredentialStore('dsh-workbuddy-accounts', managedCredentialAccount(filePath), parse)
-  if (process.platform === 'linux') return new SecretServiceCredentialStore('dsh-workbuddy-accounts', managedCredentialAccount(filePath), parse)
-  throw new Error('WorkBuddy encrypted account storage requires Windows, macOS, or Linux.')
+  return createPlatformCredentialStore({
+    filePath,
+    service: 'dsh-workbuddy-accounts',
+    parse: (value: unknown) => ({ version: 1 as const, accounts: parseManagedCredentials(value) }),
+    unsupportedMessage: 'WorkBuddy encrypted account storage requires Windows, macOS, or Linux.',
+  })
 }
 
 const managedOperations = new Map<string, Promise<void>>()
@@ -751,20 +676,11 @@ export class ManagedCredentialStore {
   ) {}
 
   path(): string {
-    if (process.platform === 'win32') return `${this.filePath}.dpapi`
-    const kind = process.platform === 'darwin' ? 'Keychain' : 'Secret Service'
-    return `${kind}: dsh-workbuddy-accounts/${managedCredentialAccount(this.filePath)}`
+    return describePlatformCredentialPath(this.filePath, 'dsh-workbuddy-accounts')
   }
 
   private serialize<T>(operation: () => Promise<T>): Promise<T> {
-    const key = path.resolve(this.filePath)
-    const result = (managedOperations.get(key) || Promise.resolve()).then(operation)
-    const settled = result.then(() => undefined, () => undefined)
-    managedOperations.set(key, settled)
-    void settled.then(() => {
-      if (managedOperations.get(key) === settled) managedOperations.delete(key)
-    })
-    return result
+    return serializePathOperation(this.filePath, operation, managedOperations)
   }
 
   async list(): Promise<WorkBuddyCredentials[]> {
@@ -786,9 +702,8 @@ export class ManagedCredentialStore {
       // the name-only key instead of replacing the one it has.
       const normalized: WorkBuddyCredentials = withResolvedIdentity({ ...credentials, source: 'managed', sourceFile: '', sourceMtimeMs: 0 })
       const id = workBuddyAccountId(normalized)
-      // The stored rows are healed before they are compared, not just the
-      // incoming one: a row the old code keyed by display name would otherwise
-      // not match the healed id and a second copy of one account would remain.
+      // The stored rows are healed before they are compared, not just the incoming one; an
+      // unhealed id would not match and a second copy of the account would remain.
       const accounts = [
         ...current.map((candidate) => withResolvedIdentity(candidate)).filter((candidate) => workBuddyAccountId(candidate) !== id),
         normalized,

@@ -25,6 +25,7 @@
 import { createHash } from 'node:crypto'
 import type { MinimaxCodeRegion } from '../../shared/minimax-code-contracts.ts'
 import { USER_AGENT } from './types.ts'
+import { isRecord } from '../common/json-utils.ts'
 
 /** Activity status surface; answers whether today is claimable or claimed. */
 export const SIGNIN_STATUS_PATH = '/minimax-cloud/api/v1/signin/status'
@@ -209,10 +210,6 @@ export function currentSigninStreak(days: readonly SigninDayItem[]): number {
     streak += 1
   }
   return streak
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function readString(record: Record<string, unknown> | undefined, ...keys: string[]): string | undefined {

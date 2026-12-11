@@ -50,7 +50,7 @@
 | `cacheAffinity` | `boolean` | `true` | **热生效（volatile）** | 轮换时优先选择该前缀缓存仍热且剩余额度 ≥20% 的账号 |
 | `promptCacheOverrides` | `Record<string, object>` | `{}` | **重载插件** | 覆盖线路缓存 TTL、账号作用域、冷启动、亲和与提示；未知证据默认关闭 |
 | `skipSessionTitle` | `boolean` | `true` | **热生效（volatile）** | 在本插件自有线路上短路 DSH 的自动会话标题请求（不触达适配器、零消耗） |
-| `deepseekV41FlashReasoningSeed` | `boolean` | `false` | **热生效（volatile）** | 实验性：在 DeepSeek V4.1 Flash 的带工具对话请求最前面插入固定精简思考示范 |
+| `reasoningSeed` | `boolean` | `false` | **热生效（volatile）** | 实验性：在带工具的对话请求最前面插入固定精简思考（所有线路与模型） |
 
 #### `promptCacheOverrides` 示例
 
@@ -67,15 +67,22 @@ promptCacheOverrides:
 
 **策略 id 与路由 id**：Claude 订阅线路自身代码按 `claude` 读策略，宿主路由 id 则是 `claude-subscription`。策略表因此带一份别名，把路由 id `claude-subscription` 指向 `claude`，两个 id 解析到同一份事实。
 
-#### `deepseekV41FlashReasoningSeed`（实验，默认关闭）
+#### `reasoningSeed`（实验，默认关闭）
 
-开启后在 DeepSeek V4.1 Flash 的**带工具**对话请求最前面插入 10 组固定的示范对话：每组是一句 `Practice round N, unrelated to the real request: plan the next move.` 加一段真实的笔记式思考，让模型把这种简短写法当作自己的先例。示范里的可见回复从不发送。
+开启后在**带工具**的对话请求最前面插入 10 组固定的示范对话：每组是一句 `Practice round N, unrelated to the real request: plan the next move.` 加一段真实的笔记式思考，让模型把这种简短写法当作自己的先例。示范里的可见回复从不发送。
+
+**对所有线路、所有模型生效。** 插入不按线路或模型筛选，没有阻断名单，也不看模型是不是签名族。
 
 它只改本次请求的 `messages` 副本——不写会话记录、不进系统提示、不 append 任何事件，所以界面上看不到这些示范，压缩也不会把它当历史。插入位置只由原始消息序号决定，历史增长不会移动旧示范，前缀缓存每步照常命中。
 
-门控：只对能回传历史思考的线路生效（`cline-pass`、`opendesign` 原生；`volcengine-ark`、`tencent-tokenhub`、`qianfan-token-plan`、`alibaba-token-plan`、`qianwen-token-plan`、`qoder` 走信封；`opencode-zen`、`opencode-go`、`relayone`、`command-code` 走标记）；`purpose` 存在（压缩、标题这类辅助请求）时不插；不带工具时不插；思考被显式关闭时不插；Command Code 只在 ZDR 路由开启时插。WorkBuddy 实测会丢弃历史 `reasoning_content`，因此不在任何一档里。
+示范的思考装在一个 `reasoning` 块里，**能不能真正送到模型取决于该线路的 mapper 回不回放历史思考**：
 
-设置入口在插件管理页该包的页首（整包开关，不属于任何一条线路）。
+- 会回放的线路（`cline-pass`、`opendesign` 原生；`volcengine-ark`、`tencent-tokenhub`、`qianfan-token-plan`、`alibaba-token-plan`、`qianwen-token-plan`、`qoder` 走信封；`opencode-zen`、`opencode-go`、`relayone`、`command-code`、`codearts` 走标记）把示范送达模型；
+- 不回放的线路（需要上游签名的 Anthropic / Responses 面，以及直接丢弃思考块的 Chat 面）会静默丢掉这个块，示范在那里等于不插入。这是承载能力的事实，不是开关。
+
+仍然保留的四条判断都是"发出去有没有意义"：`purpose` 存在（压缩、标题这类辅助请求）时不插；不带工具时不插（模型只保留最后一轮思考，示范看不见）；思考被显式关闭时不插；Command Code 只在 ZDR 路由开启时插。
+
+设置入口在 **composer 的模型菜单**里，模型与推理等级两行下方的那一行（平台的 `conversation.input.model.options` 接缝，与「启用智能体团队协作」同一个位子）。它是整包一个值、对所有会话生效，不是会话选择——菜单里其余控件都属于当前 Session，这一点写在该行的提示里。字段在 1.24.0 之前叫 `deepseekV41FlashReasoningSeed`，已改名且不做旧值兼容；同一版本里它也从插件管理页的页首移到了模型菜单。
 
 ---
 

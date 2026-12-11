@@ -27,6 +27,7 @@
  * See https://www.kimi.com/code/docs/en/kimi-code/error-reference.html
  */
 
+import { asString, isRecord, safeJsonParse } from '../common/json-utils.ts'
 import { CONTEXT_OVERFLOW_CODE, isContextOverflow } from '../common/context-overflow.ts'
 import {
   extractSystemText,
@@ -138,40 +139,8 @@ import {
   type KimiToolGuardViolation,
 } from './tool-argument-guard.ts'
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function asString(value: unknown): string | undefined {
-  return typeof value === 'string' ? value : undefined
-}
-
-function safeJsonParse(text: string): unknown {
-  try {
-    return JSON.parse(text) as unknown
-  } catch {
-    return undefined
-  }
-}
-
 function sanitizeText(text: string): string {
   return text.replace(/\0/g, '')
-}
-
-/**
- * Whether one failure is a cancellation rather than a real read failure.
- *
- * The name check is deliberately structural rather than `instanceof Error`:
- * DSH's own `LlmError` is not an Error subclass, so an `instanceof` test fails
- * on precisely the errors the harness itself throws when a caller cancels. A
- * misjudged abort would be converted into a model-visible placeholder, turning
- * a cancelled read into a wrong answer instead of a cancelled turn.
- */
-function isAbort(error: unknown, signal?: AbortSignal): boolean {
-  if (signal?.aborted === true) return true
-  if (typeof error !== 'object' || error === null) return false
-  const name = (error as { name?: unknown }).name
-  return name === 'AbortError'
 }
 
 /**
@@ -832,7 +801,16 @@ function leadingSystemText(options: GenerateOptions): string | undefined {
   return parts.length === 0 ? undefined : parts.join('\n\n')
 }
 
-function nonSystemMessages(options: GenerateOptions): Message[] {
+/**
+ * The conversation as the wire sees it, with the system contributions folded
+ * away and the leading bootstrap run put in prefix-stable order.
+ *
+ * Readonly on purpose: the ordering pass hands back the caller's own array
+ * whenever it found nothing to move, so a caller that mutated the result would
+ * be editing the harness's message history in place — and the next step's prefix
+ * cache would be keyed on a conversation the user never had.
+ */
+function nonSystemMessages(options: GenerateOptions): readonly Message[] {
   const leadingEnd = leadingSystemEndIndex(options.messages)
   const raw: Message[] = []
   for (let index = leadingEnd; index < options.messages.length; index += 1) {
@@ -880,7 +858,7 @@ export function classifyBootstrapUserMessage(message: Message): 2 | 3 | 4 | null
  *    of `compact-checkpoint` so the ~21k static prefix stays intact across
  *    compaction boundaries and every step after compaction.
  */
-export function orderStaticPrefixMessages(messages: readonly Message[]): Message[] {
+export function orderStaticPrefixMessages(messages: readonly Message[]): readonly Message[] {
   return orderSharedStaticPrefixMessages(messages)
 }
 

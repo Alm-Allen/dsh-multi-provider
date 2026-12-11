@@ -486,6 +486,41 @@ describe('Prompt-cache breakpoints', () => {
     expect(countClaudeCacheBreakpoints(next)).toBeLessThanOrEqual(MAX_CACHE_BREAKPOINTS)
   })
 
+  it('applies the 1h tier to every system block that already carries a marker, and stays within four', () => {
+    // The system array is the head of the cached prefix and a first-party request
+    // writes markers into it itself. Those blocks keep their markers, so the TTL
+    // this request asked for has to reach them too: a '5m' marker left behind in
+    // a 1h request is a cache tier the request never asked for.
+    const built = buildClaudeRequestBody(options({
+      model: 'claude-opus-5-5',
+      tools: TOOLS,
+      messages: busyMessages(),
+    }) as unknown as GenerateOptions, undefined, {
+      cacheTtl: '1h',
+      firstParty: {
+        version: '2.1.330',
+        deviceId: 'device',
+        accountUuid: 'uuid',
+        context: {
+          sessionUuid: '00000000-0000-4000-8000-000000000000',
+          promptUuid: '11111111-1111-4111-8111-111111111111',
+          requestUuid: '22222222-2222-4222-8222-222222222222',
+          promptIndex: 0,
+          turnIndex: 1,
+        },
+      },
+    })
+
+    expect(countClaudeCacheBreakpoints(built)).toBeLessThanOrEqual(MAX_CACHE_BREAKPOINTS)
+    const system = built.system as Array<Record<string, unknown>>
+    expect(system.at(-1)!.cache_control).toEqual({ type: 'ephemeral', ttl: '1h' })
+    const marked = system.filter(block => block.cache_control !== undefined)
+    for (const block of marked) expect(block.cache_control).toMatchObject({ ttl: '1h' })
+    // The active tail still carries the tier the request asked for.
+    const messages = messagesOf(built)
+    expect(messages.at(-1)!.content.at(-1)!.cache_control).toEqual({ type: 'ephemeral', ttl: '1h' })
+  })
+
   it('leaves the request uncached with no marker anywhere when a caller opts out', () => {
     const built = buildClaudeRequestBody(options({ model: 'claude-opus-5-5', tools: TOOLS }) as unknown as GenerateOptions, undefined, { cacheControl: false })
     expect(countClaudeCacheBreakpoints(built)).toBe(0)
@@ -980,7 +1015,9 @@ describe('Thinking-block replay across a tool loop', () => {
           source: {
             kind: 'model',
             provider: PROVIDER_ID,
-            model: 'm',
+            // The envelope's model must match the request's: a signature is only
+            // valid for the model that issued it (see isSameClaudeSubscriptionReplay).
+            model: 'claude-sonnet-4-6',
             replayState: {
               response: { provider: PROVIDER_ID },
               blocks: [
@@ -1000,6 +1037,41 @@ describe('Thinking-block replay across a tool loop', () => {
     })
   })
 
+  it('refuses a signature from another line or another model', () => {
+    // A thinking signature is only valid for the pair that produced it. Replaying
+    // one issued by `claude-api` (or a relay) into the subscription route, or one
+    // issued for a different model, is a 400 on every turn carrying that history.
+    const fromOtherLine = {
+      role: 'assistant',
+      source: {
+        kind: 'model',
+        provider: 'claude-api',
+        model: 'claude-sonnet-4-6',
+        replayState: {
+          response: { provider: 'claude-api' },
+          blocks: [{ type: 'thinking', thinking: 'elsewhere', signature: 'sig-api' }],
+        },
+      },
+      content: [{ type: 'reasoning', text: 'elsewhere' }],
+    }
+    expect(messagesOf(buildClaudeRequestBody(options({ messages: [fromOtherLine] }) as unknown as GenerateOptions))).toHaveLength(0)
+
+    const otherModel = {
+      role: 'assistant',
+      source: {
+        kind: 'model',
+        provider: PROVIDER_ID,
+        model: 'claude-opus-5',
+        replayState: {
+          response: { provider: PROVIDER_ID },
+          blocks: [{ type: 'thinking', thinking: 'other model', signature: 'sig-opus' }],
+        },
+      },
+      content: [{ type: 'reasoning', text: 'other model' }],
+    }
+    expect(messagesOf(buildClaudeRequestBody(options({ messages: [otherModel] }) as unknown as GenerateOptions))).toHaveLength(0)
+  })
+
   it('replays a redacted_thinking block too, and drops one with no payload', () => {
     const redacted = buildClaudeRequestBody(options({
       messages: [
@@ -1008,7 +1080,7 @@ describe('Thinking-block replay across a tool loop', () => {
           source: {
             kind: 'model',
             provider: PROVIDER_ID,
-            model: 'm',
+            model: 'claude-sonnet-4-6',
             replayState: { response: {}, blocks: [{ type: 'redacted_thinking', data: 'ENCRYPTED_BLOB', signature: 'sig-r' }] },
           },
           content: [{ type: 'reasoning', text: '' }],

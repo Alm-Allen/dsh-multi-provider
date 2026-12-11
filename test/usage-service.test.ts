@@ -118,6 +118,70 @@ describe('Codex usage mapping', () => {
     oauth.dispose()
   })
 
+  it('reports which quota tier an account is in, for pool ordering', async () => {
+    let now = 1_000_000
+    const store = new MemoryTokenStore()
+    await store.save({ accessToken: 'a', refreshToken: 'r', expiresAt: now + 3_600_000 })
+    const oauth = new OAuthService(store, { now: () => now })
+    // 令牌在下面会被"时间前进"逼近过期；先把凭据取出来，免得每次断言都触发一次真实刷新。
+    const credentials = await oauth.credentials()
+
+    const spendable = new UsageService(oauth, {
+      now: () => now,
+      fetchFn: (async () => Response.json({
+        rate_limit: { primary_window: { used_percent: 100, reset_at: 2_000_000_000 } },
+        credits: { has_credits: true, unlimited: false, balance: '12.50' },
+      })) as typeof fetch,
+    })
+    await spendable.status(true)
+    expect(spendable.modelQuotaFor(undefined, credentials, now)).toBe('credits')
+
+    const spent = new UsageService(oauth, {
+      now: () => now,
+      fetchFn: (async () => Response.json({
+        rate_limit: { primary_window: { used_percent: 100, reset_at: 2_000_000_000 } },
+        credits: { has_credits: false, unlimited: false, balance: '0' },
+      })) as typeof fetch,
+    })
+    await spent.status(true)
+    // 没有可花的 credits 时，这一档退化成"窗口何时重开"的时间戳。
+    expect(spent.modelQuotaFor(undefined, credentials, now)).toBe(2_000_000_000 * 1000)
+
+    const included = new UsageService(oauth, {
+      now: () => now,
+      fetchFn: (async () => Response.json({
+        rate_limit: { primary_window: { used_percent: 40, reset_at: 2_000_000_000 } },
+      })) as typeof fetch,
+    })
+    await included.status(true)
+    expect(included.modelQuotaFor(undefined, credentials, now)).toBe('included')
+
+    // 快照过期之后，"还有已含额度"不再是证据。
+    now += 86_400_000
+    expect(included.modelQuotaFor(undefined, credentials, now)).toBeUndefined()
+    oauth.dispose()
+  })
+
+  it('does not treat an old window as included usage, and a spend cap beats the wallet', async () => {
+    let now = 1_000_000
+    const store = new MemoryTokenStore()
+    await store.save({ accessToken: 'a', refreshToken: 'r', expiresAt: now + 3_600_000 })
+    const oauth = new OAuthService(store, { now: () => now })
+
+    const capped = new UsageService(oauth, {
+      now: () => now,
+      fetchFn: (async () => Response.json({
+        rate_limit: { primary_window: { used_percent: 100, reset_at: 2_000_000_000 } },
+        credits: { has_credits: true, unlimited: true, balance: null },
+        spend_control: { reached: true },
+      })) as typeof fetch,
+    })
+    await capped.status(true)
+    // 用户按住了花费：余额再多也不能继续扣，只能等窗口重开。
+    expect(capped.modelQuotaFor(undefined, await oauth.credentials(), now)).toBe(2_000_000_000 * 1000)
+    oauth.dispose()
+  })
+
   it('names the underlying credential failure instead of a bare "could not be refreshed"', async () => {
     const now = 1_000_000
     const store = new MemoryTokenStore()

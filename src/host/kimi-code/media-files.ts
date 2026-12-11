@@ -33,6 +33,7 @@
 import { createHash } from 'node:crypto'
 import { kimiIdentityHeaders } from './oauth.ts'
 import { HostedMediaUploadCoordinator } from '../common/hosted-media.ts'
+import { isRecord } from '../common/json-utils.ts'
 
 /** Upload route, relative to a base URL that may already carry `/v1`. */
 export const FILES_UPLOAD_PATH = '/v1/files'
@@ -393,10 +394,6 @@ export function mediaFileCacheKey(input: {
 // ---------------------------------------------------------------------------
 // Uploader
 // ---------------------------------------------------------------------------
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 function firstString(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined

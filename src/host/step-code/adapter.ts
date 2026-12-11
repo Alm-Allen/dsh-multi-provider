@@ -37,6 +37,7 @@ import {
   type StreamChunk,
 } from '@deepseek-ai/dsh-llm'
 import { localizedProviderName, t } from '../common/i18n/index.ts'
+import { readStreamLines } from '../common/sse-reader.ts'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { fetchWithContextBudgetRecovery } from '../common/context-budget-fetch.ts'
 import {
@@ -580,34 +581,16 @@ export class StepCodeAdapter extends LlmAdapter {
     if (response === undefined) throw new LlmError(t('sc.noResponse', { provider: PROVIDER_NAME }), 'PROVIDER_ERROR')
     if (response.body === null) throw new LlmError(t('sc.emptyBody', { provider: PROVIDER_NAME }), 'PROVIDER_ERROR')
 
-    const reader = response.body.getReader()
-    const decoder = new TextDecoder()
     const state = createStreamState()
-    let buffer = ''
 
     try {
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) break
-        // 传输层收到字节就是连接还活着的证据：心跳帧不产生任何可展示 chunk，
-        // 计时判据因此下沉到传输层，而不是解析器是否产出。
-        if (value !== undefined && value.byteLength > 0) activity?.pulse()
-        buffer += decoder.decode(value, { stream: true })
-        const lines = buffer.split('\n')
-        buffer = lines.pop() ?? ''
-        for (const line of lines) {
-          // 每个完整帧各上报一次；纯注释帧（": ping" / ": keep-alive"）正是
-          // 展示层计时会误判成静默的那种。
-          activity?.pulse()
-          for (const chunk of processStreamLine(line, state)) yield chunk
-          if (state.finished) return
-        }
-      }
-      buffer += decoder.decode()
-      if (buffer.trim() !== '') {
-        for (const line of buffer.split('\n')) {
-          for (const chunk of processStreamLine(line, state)) yield chunk
-        }
+      // 按行读取器同时承担三件事：流式 UTF-8 解码（多字节字符被切在两个 chunk
+      // 之间时不产生替换符）、逐帧与逐字节上报存活（心跳帧不产出 chunk，但连接
+      // 确实还活着），以及调用方中途 return 时释放 body。原先那份手写循环三件
+      // 都做了，只是每改一处判据就要在三条线路里重复一遍。
+      for await (const line of readStreamLines(response.body, { activity, cancelOnEarlyReturn: true })) {
+        for (const chunk of processStreamLine(line, state)) yield chunk
+        if (state.finished) return
       }
       if (state.finished) return
       // 没有终止事件的流是被截断的回复，不是一份完整答案。
@@ -630,7 +613,6 @@ export class StepCodeAdapter extends LlmAdapter {
           cacheWriteTokens: state.cacheWriteTokens,
         }))
       }
-      void reader.cancel().catch(() => undefined)
     }
   }
 }

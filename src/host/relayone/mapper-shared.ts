@@ -67,21 +67,65 @@ export function relayOneSystemText(options: GenerateOptions): string {
   }
   return parts.filter(Boolean).join('\n\n')
 }
-export function relayOneReplayOutputItems(message: Message): Record<string, unknown>[] | null {
+/**
+ * 回放一条 assistant 消息原本的输出项。
+ *
+ * 为什么还要比对 provider / model：历史里可能混着换过线路或换过模型的回合，
+ * 把别家模型的 function_call 原样回放给当前上游，轻则被拒，重则让模型
+ * 把上一次的形状当成自己的输出继续照抄。拿不准（来源没记录）时按兼容放行。
+ */
+function originModelMatches(
+  message: Message,
+  response: Record<string, unknown> | undefined,
+  expectedModel?: string,
+): boolean {
+  if (expectedModel === undefined || expectedModel.trim() === '') return true
+  const origin = relayOneString(response?.model)
+    ?? relayOneString((message.source as { model?: unknown } | undefined)?.model)
+  return origin === undefined || origin.trim().toLowerCase() === expectedModel.trim().toLowerCase()
+}
+
+export function relayOneReplayOutputItems(
+  message: Message,
+  expected?: { readonly provider?: string; readonly model?: string },
+): Record<string, unknown>[] | null {
   if (message.source?.kind !== 'model') return null
   const replay = message.source.replayState
   if (!isRelayOneRecord(replay)) return null
   const response = isRelayOneRecord(replay.response) ? replay.response : undefined
+  if (expected?.provider !== undefined && expected.provider.trim() !== '') {
+    const want = expected.provider.trim()
+    const sourceProvider = relayOneString((message.source as { provider?: unknown }).provider)
+    const replayProvider = relayOneString(response?.provider)
+    if (sourceProvider !== undefined && sourceProvider !== want) return null
+    if (replayProvider !== undefined && replayProvider !== want) return null
+  }
+  if (!originModelMatches(message, response, expected?.model)) return null
   const items = Array.isArray(replay.outputItems) ? replay.outputItems
     : response !== undefined && Array.isArray(response.outputItems) ? response.outputItems : null
   if (items === null) return null
   return structuredClone(items.filter(isRelayOneRecord))
 }
-export function relayOneReplayBlocks(message: Message): (Record<string, unknown> | null)[] | null {
+
+/**
+ * 回放本线路自己写下的 Messages 块。
+ *
+ * 同一条 assistant 消息在两条 OpenCode 线路上都会被复用，所以 provider 与模型的比对
+ * 必须在这里落下：只按 `blocks` 的形状回放，会把另一条线路（或同一线路换过的模型）
+ * 的 tool_use 原样当成这次对话的历史。
+ */
+export function relayOneReplayBlocks(
+  message: Message,
+  expectedProvider = 'relayone',
+  expectedModel?: string,
+): (Record<string, unknown> | null)[] | null {
   if (message.source?.kind !== 'model' || !isRelayOneRecord(message.source.replayState)) return null
+  const sourceProvider = relayOneString((message.source as { provider?: unknown }).provider)
+  if (sourceProvider !== undefined && sourceProvider !== expectedProvider) return null
   const replay = message.source.replayState
   const response = isRelayOneRecord(replay.response) ? replay.response : undefined
-  if (response?.provider !== 'relayone' || !Array.isArray(replay.blocks)) return null
+  if (response?.provider !== expectedProvider || !Array.isArray(replay.blocks)) return null
+  if (!originModelMatches(message, response, expectedModel)) return null
   return replay.blocks.map(block => isRelayOneRecord(block) ? structuredClone(block) : null)
 }
 export function relayOneImageParts(

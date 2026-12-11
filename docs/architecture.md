@@ -104,7 +104,7 @@
 - **诊断与错误（`request-diagnostics.ts` + `failure-classification.ts` + `stream-error.ts`）**：脱敏耗时与 token 统计、跨线路错误分类与流内错误解析。
 - **工具声明（`tool-schema.ts`）**：各 mapper 共用同一套工具 schema 归一逻辑，避免同一条线路上两个协议面声明不一致。
 - **思考档位记忆（`session-effort-memory.ts`）**：压缩摘要、时间线报告这类辅助请求沿用本会话主轮次用过的 `reasoningEffort`。档位本身就是上游缓存前缀的一部分，辅助请求换档等于把整段对话冷读一遍；自动会话标题不参与（它是另一条被短路的请求）。
-- **思考回放判定（`reasoning-seed-replay.ts` + `llm-compat.ts`）**：Chat 协议面的 `reasoning_content` 只回放同一线路、同一模型自己的历史思考；别人的思考会被模型当成自己的风格学走。工具增删产生的同轮消息统一渲染成 `<system-reminder>` 回合，避免网关不认 `developer` 角色时丢缓存。
+- **思考回放判定（`reasoning-seed-replay.ts` + `llm-compat.ts`）**：Chat 协议面的 `reasoning_content` 只回放同一线路、同一模型自己的历史思考；别人的思考会被模型当成自己的风格学走。精简思考是例外，它靠 `source.kind = 'reasoning-seed'` 的标记被各家 mapper 认出来。工具增删产生的同轮消息统一渲染成 `<system-reminder>` 回合，避免网关不认 `developer` 角色时丢缓存。
 - **三语运行时（`i18n/`）**：宿主侧文案集中在这里，`en` 与 `ru` 以 `keyof typeof zh` 做编译期校验。
 
 ---
@@ -136,7 +136,8 @@
 
 客户端入口 `src/client/index.tsx` 挂载以下界面能力：
 
-- **插件管理页上的配置页（`plugins.bundle.config`）**：`ProviderHubSection` 以总览页为首页，一卡一条线路，展示启用开关、账号数与额度；点开卡片进入该线路的设置卡（`src/client/hub/providers.tsx` 是唯一的线路注册表，加线路只改这张表）。注册在 bundle 级而非 row 级：包页面上它排在组件行之前，少一次点击，且页首那一个开关（`src/client/hub/HubGlobalSettings.tsx` 的精简思考示范）跟着模型走、不属于任何一条线路。这个开关的值不在任一条线路的 HTTP 路由里，而是本插件 `Config` 的 `deepseekV41FlashReasoningSeed`，浏览器侧通过 `configForms.get('dsh-multi-provider')`（loader 条目 id，不是包名）读写。
+- **插件管理页上的配置页（`plugins.bundle.config`）**：`ProviderHubSection` 以总览页为首页，一卡一条线路，展示启用开关、账号数与额度；点开卡片进入该线路的设置卡（`src/client/hub/providers.tsx` 是唯一的线路注册表，加线路只改这张表）。注册在 bundle 级而非 row 级：包页面上它排在组件行之前，少一次点击。
+- **模型菜单里的整包开关**（`src/client/hub/SeedMenuSwitch.tsx`）：精简思考注册到 `conversation.input.model.options`——composer 模型菜单中模型与推理等级下方的那个 list slot（`ui-model-selection` 的 `slots.ts` 声明，平台自己的「启用智能体团队协作」也挂在这里）。它写的是整包一个值而不是会话选择，所以提示文案要说明这一点。值不在任一条线路的 HTTP 路由里，而是本插件 `Config` 的 `reasoningSeed`，浏览器侧通过 `configForms.get('dsh-multi-provider')`（loader 条目 id，不是包名）读写；服务经 `ctx.reflect.get` 读成 thunk，缺服务时只少这一行，不会拖垮整页。
 - **共享号池 UI（`src/client/common/AccountPoolSection.tsx`）**：轮转策略、主账号、别名、冷却清理与存储后端切换在各线路卡片里复用同一份实现。
 - **全栈三语国际化（`zh` / `en` / `ru`）**：
   - 客户端共 29 个强类型 `LocaleNamespaceMap` 命名空间（一个主命名空间加 28 条线路的命名空间）；

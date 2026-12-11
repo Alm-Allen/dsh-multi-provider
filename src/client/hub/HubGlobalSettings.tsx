@@ -1,14 +1,23 @@
 /**
- * The hub's one bundle-wide switch, drawn above the provider cards.
+ * The condensed-reasoning-seed switch, drawn inside the composer's model menu.
  *
- * It is not a line's setting: it governs DeepSeek V4.1 Flash wherever that model
- * is served, so it belongs to the page rather than to any card. The value lives
- * in this plugin's own Config entry, which the Plugins page hands the browser as
- * a shared form (`configForms`) keyed by the loader entry id — the row id from
- * `cordis.patch.yml`, not the package name.
+ * Which menu: the platform appends this slot below the model and reasoning rows
+ * (`conversation.input.model.options`, a session-scoped list owned by
+ * `ui-model-selection`). It is the same seat the Agent Team toggle uses, so the
+ * new row inherits the menu's keyboard navigation and its open/close plumbing.
+ *
+ * What it governs: one plugin-wide value, not a per-session choice. Everything
+ * else in that menu belongs to the Session (the model, the effort, the Team
+ * mode), so the row says so in its own hint rather than pretending otherwise.
+ * DSH exposes no session-scoped settings seam, and the seed is decided per
+ * request anyway.
+ *
+ * Where the value lives: this plugin's own Config entry, handed to the browser
+ * as a shared form (`configForms`) keyed by the loader entry id — the row id
+ * from `cordis.patch.yml`, not the package name.
  *
  * The switch writes and then reads the value back from the Host: a field the
- * accepted document does not echo never happened, and the card says so instead
+ * accepted document does not echo never happened, and the row says so instead
  * of leaving a switch flipped that no request will honour.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -17,14 +26,14 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 export const SETTINGS_ENTRY_ID = 'dsh-multi-provider'
 
 /** Field name shared with the Host schema in `src/index.ts`. */
-export const REASONING_SEED_FIELD = 'deepseekV41FlashReasoningSeed'
+export const REASONING_SEED_FIELD = 'reasoningSeed'
 
-/** The slice of the plugin's config this card reads. */
-export interface HubSettingsSection {
-  deepseekV41FlashReasoningSeed?: boolean
+/** The slice of the plugin's config this control reads. */
+export interface SeedSettingsSection {
+  reasoningSeed?: boolean
 }
 
-/** The shared form the settings service hands out, narrowed to what this card uses. */
+/** The shared form the settings service hands out, narrowed to what this control uses. */
 export interface ConfigFormSnapshotLike<T> {
   status: 'loading' | 'ready' | 'unavailable'
   value: T | undefined
@@ -41,80 +50,93 @@ export interface ConfigFormsLike {
   get<T>(entryId: string): ConfigFormLike<T>
 }
 
-export interface HubGlobalSettingsProps {
-  /** Absent on a host whose settings service never arrived; the card then renders nothing. */
-  readonly configForms: ConfigFormsLike | undefined
-  readonly t: (key: 'seedTitle' | 'seedHint' | 'seedFailed' | 'seedUnavailable') => string
+/** What the settings service looks like through `ctx.reflect.get`: possibly absent. */
+export type ConfigFormsGetter = () => ConfigFormsLike | undefined
+
+/** Copy this control needs; supplied by the registration, which resolves the namespace. */
+export interface SeedSwitchCopy {
+  readonly title: string
+  /** The tooltip behind the row's info mark: what the switch does and does not do. */
+  readonly description: string
+  /** Shown only after a write the Host did not absorb. */
+  readonly failed: string
+  /** Shown only when this host cannot read the plugin's configuration at all. */
+  readonly unavailable: string
+}
+
+/** Running state of one shared form, as React values. */
+export interface SeedFormState {
+  readonly enabled: boolean
+  readonly disabled: boolean
+  /**
+   * Status message to draw under the title, or `undefined` for the normal state.
+   *
+   * The row carries no standing description: it sits among the model and effort
+   * rows, which are one line each, and a sentence under a switch there reads as
+   * clutter. Only something that needs saying — a refused write, a host with no
+   * settings service — gets a line of its own.
+   */
+  readonly message: string | undefined
+  readonly toggle: () => void
+  readonly saving: boolean
+  readonly failed: boolean
+  readonly unavailable: boolean
 }
 
 /**
- * Subscribe to one shared form as a React value.
+ * Subscribe to one shared form and expose the seed switch's state.
  *
  * Written here rather than shared because it is the only place in this bundle
  * that reads a form: the lines' own settings are HTTP routes, not Config fields.
+ * @param configForms - Read the settings service; absent on a host without one.
+ * @param copy - Localized text for the hint line.
+ * @returns the switch state, or `undefined` when the host has no settings service.
  */
-function useFormSnapshot<T>(form: ConfigFormLike<T>): ConfigFormSnapshotLike<T> {
-  const snapshot = useCallback(() => form.getSnapshot(), [form])
-  const [value, setValue] = useState<ConfigFormSnapshotLike<T>>(snapshot)
-  useEffect(() => {
-    setValue(snapshot())
-    return form.subscribe(() => setValue(snapshot()))
-  }, [form, snapshot])
-  return value
-}
-
-export function HubGlobalSettings({ configForms, t }: HubGlobalSettingsProps): React.JSX.Element | null {
+export function useSeedSwitch(configForms: ConfigFormsGetter, copy: SeedSwitchCopy): SeedFormState | undefined {
   // One form per service instance: the service itself caches by entry id, and
   // deriving it keeps the subscription and the write queue shared with every
   // other reader of this entry instead of opening a second one per render.
   const form = useMemo(
-    () => configForms?.get<HubSettingsSection>(SETTINGS_ENTRY_ID),
+    () => configForms()?.get<SeedSettingsSection>(SETTINGS_ENTRY_ID),
     [configForms],
   )
+  const [snapshot, setSnapshot] = useState<ConfigFormSnapshotLike<SeedSettingsSection> | undefined>(() => form?.getSnapshot())
   const [saving, setSaving] = useState(false)
   const [failed, setFailed] = useState(false)
-  // A host whose settings service never arrived shows no switch at all: a control
-  // that cannot write is worse than no control.
-  if (form === undefined) return null
-  return <HubGlobalSettingsBody form={form} t={t} saving={saving} setSaving={setSaving} failed={failed} setFailed={setFailed} />
-}
+  useEffect(() => {
+    if (form === undefined) {
+      setSnapshot(undefined)
+      return
+    }
+    setSnapshot(form.getSnapshot())
+    return form.subscribe(() => setSnapshot(form.getSnapshot()))
+  }, [form])
 
-function HubGlobalSettingsBody({ form, t, saving, setSaving, failed, setFailed }: {
-  readonly form: ConfigFormLike<HubSettingsSection>
-  readonly t: HubGlobalSettingsProps['t']
-  readonly saving: boolean
-  readonly setSaving: (value: boolean) => void
-  readonly failed: boolean
-  readonly setFailed: (value: boolean) => void
-}): React.JSX.Element {
-  const snapshot = useFormSnapshot(form)
-  const enabled = snapshot.value?.deepseekV41FlashReasoningSeed === true
-  const unavailable = snapshot.status === 'unavailable'
-  const disabled = saving || unavailable || snapshot.writable === false
-
-  const toggle = async (next: boolean): Promise<void> => {
+  const enabled = snapshot?.value?.reasoningSeed === true
+  const unavailable = snapshot?.status === 'unavailable'
+  const toggle = useCallback((): void => {
+    if (form === undefined) return
     setSaving(true)
     setFailed(false)
-    const accepted = await form.set(REASONING_SEED_FIELD, next)
-    // The accepted value has to come back from the Host: a write the document did
-    // not absorb leaves the switch where the reader last saw it and says so.
-    setFailed(!accepted || form.getSnapshot().value?.deepseekV41FlashReasoningSeed === !next)
-    setSaving(false)
-  }
+    const next = !enabled
+    void form.set(REASONING_SEED_FIELD, next).then((accepted) => {
+      // The accepted value has to come back from the Host: a write the document
+      // did not absorb leaves the switch where the reader last saw it and says so.
+      setFailed(!accepted || form.getSnapshot().value?.reasoningSeed !== next)
+    }, (error: unknown) => {
+      setFailed(true)
+      if (error !== undefined) return
+    }).finally(() => { setSaving(false) })
+  }, [form, enabled])
 
-  return <div className="dsh-hub-global" data-unavailable={unavailable}>
-    <span className="dsh-hub-global-copy">
-      <span className="dsh-hub-global-name">{t('seedTitle')}</span>
-      <span className="dsh-hub-global-hint">{unavailable ? t('seedUnavailable') : failed ? t('seedFailed') : t('seedHint')}</span>
-    </span>
-    <button
-      type="button"
-      role="switch"
-      aria-checked={enabled}
-      aria-label={t('seedTitle')}
-      className="dsh-hub-switch"
-      disabled={disabled}
-      onClick={() => { void toggle(!enabled) }}
-    />
-  </div>
+  if (form === undefined) return undefined
+  return {
+    enabled,
+    disabled: saving || unavailable || snapshot?.writable === false,
+    message: unavailable ? copy.unavailable : failed ? copy.failed : undefined,
+    toggle,
+    saving,
+    failed,
+    unavailable,
+  }
 }

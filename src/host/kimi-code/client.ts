@@ -31,6 +31,7 @@ import type {
   KimiCodeWire,
 } from '../../shared/kimi-code-contracts.ts'
 import { catalogSnapshotName, rehydrateCatalogCache, writeCatalogSnapshot } from '../common/catalog-snapshot.ts'
+import { asRecord, isRecord } from '../common/json-utils.ts'
 
 /** Endpoint suffixes on the coding API base. */
 export const MODELS_PATH = '/models'
@@ -39,14 +40,6 @@ export const ME_PATH = '/me'
 
 /** The service reports money in fixed-point units of 1e-6 cents. */
 const FIXED_POINT_CENTS = 1_000_000
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return isRecord(value) ? value : undefined
-}
 
 function asString(value: unknown): string | undefined {
   if (typeof value === 'string' && value.trim() !== '') return value

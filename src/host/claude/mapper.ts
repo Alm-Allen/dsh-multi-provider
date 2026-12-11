@@ -188,6 +188,7 @@
  * marker in the request that caches nothing the next turn can reuse.
  */
 
+import { asString, isRecord, safeJsonParse } from '../common/json-utils.ts'
 import { CONTEXT_OVERFLOW_CODE, isContextOverflow } from '../common/context-overflow.ts'
 import {
   buildClaudeCodeSystemBlocks,
@@ -237,24 +238,8 @@ import {
 // caller cannot see it.
 // ---------------------------------------------------------------------------
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function asString(value: unknown): string | undefined {
-  return typeof value === 'string' ? value : undefined
-}
-
 function numberOr(value: unknown, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback
-}
-
-function safeJsonParse(text: string): unknown {
-  try {
-    return JSON.parse(text) as unknown
-  } catch {
-    return undefined
-  }
 }
 
 /**
@@ -1390,6 +1375,38 @@ function messagesForTheWire(options: GenerateOptions, catalog?: readonly ClaudeM
 // ---------------------------------------------------------------------------
 
 /**
+ * Whether one assistant message's reasoning came from THIS line and THIS model.
+ *
+ * A thinking signature is only valid for the pair that produced it: replaying a
+ * `claude-api` or relay signature into the subscription route, or a signature
+ * issued for one model into another, is a 400 on every turn that carries that
+ * history. The line id and the model id therefore have to match before any
+ * replay is attempted, and the envelope records both (see ClaudeStreamState.model).
+ *
+ * A message with no source at all is a hand-built one-shot request: it carries no
+ * claim about origin, so it is left to the signature check downstream.
+ */
+function isSameClaudeSubscriptionReplay(message: Message, targetModel?: string): boolean {
+  const source = message.source
+  if (source === undefined) return true
+  if (source.kind !== 'model') return false
+  const sourceProvider = asString((source as { provider?: unknown }).provider)
+  if (sourceProvider !== undefined && sourceProvider !== PROVIDER_ID && sourceProvider !== 'claude') return false
+  const state = isRecord(source.replayState) ? source.replayState : undefined
+  const response = state !== undefined && isRecord(state.response) ? state.response : undefined
+  const replayProvider = asString(response?.provider)
+  if (replayProvider !== undefined && replayProvider !== PROVIDER_ID && replayProvider !== 'claude') return false
+  if (targetModel !== undefined && targetModel.trim() !== '') {
+    const want = targetModel.trim().toLowerCase()
+    // The envelope records the model that produced the stream; older envelopes do
+    // not, and then the message's own source model is the only claim available.
+    const originModel = asString(response?.model) ?? asString((source as { model?: unknown }).model)
+    if (originModel !== undefined && originModel.trim().toLowerCase() !== want) return false
+  }
+  return true
+}
+
+/**
  * The verbatim wire block one assistant message's reasoning block replays as.
  *
  * Reads two carriers, in this order: the stream's own replay envelope (what the
@@ -1397,8 +1414,17 @@ function messagesForTheWire(options: GenerateOptions, catalog?: readonly ClaudeM
  * because it is the byte-for-byte original - a payload re-encoded from the DSH
  * block could differ in key order or in fields this layer does not model, and
  * the signature is validated against the payload it was issued for.
+ *
+ * Rejects cross-line (`claude-api`, relays) and cross-model signatures outright:
+ * see {@link isSameClaudeSubscriptionReplay}.
  */
-function replayedThinkingBlock(message: Message, index: number, block: Record<string, unknown>): AnthropicBlock | undefined {
+function replayedThinkingBlock(
+  message: Message,
+  index: number,
+  block: Record<string, unknown>,
+  targetModel?: string,
+): AnthropicBlock | undefined {
+  if (!isSameClaudeSubscriptionReplay(message, targetModel)) return undefined
   const replay = replayBlockFor(message, index)
   const type = asString(replay?.type) === 'redacted_thinking' ? 'redacted_thinking' : 'thinking'
   const signature = asString(replay?.signature) || asString(block.signature)
@@ -1580,19 +1606,28 @@ function markClaudeCacheBreakpoints(body: Record<string, unknown>, ttl: ClaudeCa
 
   const system = body.system
   if (Array.isArray(system)) {
-    const last = system[system.length - 1] as AnthropicBlock | undefined
-    if (last !== undefined) {
-      const scope = isRecord(last.cache_control) && last.cache_control.scope === 'global' ? 'global' : undefined
-      last.cache_control = { ...marker, ...(scope === undefined ? {} : { scope }) }
+    // The last system block is the one the prefix must reach. Any earlier block
+    // that ALREADY carries a marker (the identity block built by
+    // buildClaudeCodeSystemBlocks, which writes its own) keeps it, so the TTL
+    // this request asked for is applied to both writes rather than one.
+    for (let index = 0; index < system.length; index += 1) {
+      const entry = system[index] as AnthropicBlock | undefined
+      if (entry === undefined || !isRecord(entry)) continue
+      const isLast = index === system.length - 1
+      if (!isLast && !isRecord(entry.cache_control)) continue
+      const scope = isRecord(entry.cache_control) && entry.cache_control.scope === 'global' ? 'global' : undefined
+      entry.cache_control = { ...marker, ...(scope === undefined ? {} : { scope }) }
       marked += 1
     }
   }
 
   const messages = body.messages as ClaudeWireEntry[] | undefined
+  const userTargets: AnthropicBlock[] = []
   if (Array.isArray(messages)) {
     const targets = lastCacheableUserBlocks(messages)
     for (const target of targets) {
       target.cache_control = { ...marker }
+      userTargets.push(target)
       marked += 1
     }
   }
@@ -1621,6 +1656,17 @@ function markClaudeCacheBreakpoints(body: Record<string, unknown>, ttl: ClaudeCa
       last.cache_control = { ...marker }
       marked += 1
     }
+  }
+
+  // Anthropic accepts at most four cache_control breakpoints per request, and a
+  // fifth turns the whole request into a 400. The system and tool markers are the
+  // static prefix - the part every turn resends - so the older of the two user
+  // history markers is what gets dropped first; the active tail stays.
+  while (marked > 4 && userTargets.length > 1) {
+    const oldest = userTargets.pop()
+    if (oldest === undefined) break
+    delete oldest.cache_control
+    marked -= 1
   }
 
   return marked
@@ -1936,7 +1982,7 @@ function toolResultContent(blocks: unknown, images: ResolvedRequestImages): Anth
 }
 
 /** One assistant-role turn's blocks. */
-function claudeAssistantContent(message: Message, names: ClaudeToolNames): AnthropicBlock[] {
+function claudeAssistantContent(message: Message, names: ClaudeToolNames, targetModel?: string): AnthropicBlock[] {
   const blocks: AnthropicBlock[] = []
   if (!Array.isArray(message.content)) return blocks
   for (let index = 0; index < message.content.length; index++) {
@@ -1959,7 +2005,7 @@ function claudeAssistantContent(message: Message, names: ClaudeToolNames): Anthr
       continue
     }
     if (block.type === 'reasoning') {
-      const replay = replayedThinkingBlock(message, index, block)
+      const replay = replayedThinkingBlock(message, index, block, targetModel)
       if (replay !== undefined) blocks.push(replay)
     }
   }
@@ -2157,7 +2203,7 @@ export function buildClaudeRequestBody(
     entries.push({
       role: message.role === 'assistant' ? 'assistant' : 'user',
       content: message.role === 'assistant'
-        ? claudeAssistantContent(message, names)
+        ? claudeAssistantContent(message, names, options.model)
         : claudeUserContent(message, images),
     })
   }
@@ -2265,6 +2311,14 @@ interface PendingThinking {
 
 /** Accumulated state of one Anthropic SSE stream. */
 export interface ClaudeStreamState {
+  /**
+   * Model id that produced this stream, written into replayState.
+   *
+   * The replay guard reads it back to refuse a thinking signature issued for a
+   * different model: the signature is bound to the model that produced it, so
+   * replaying it under another id is a 400 on every turn carrying that history.
+   */
+  model?: string
   /** Emitted blocks by DSH index; a slot exists from the moment its block opens. */
   blocks: ContentBlock[]
   /** Anthropic content index -> the DSH index of the open text block. */
@@ -2326,9 +2380,12 @@ export interface ClaudeStreamState {
  * @param toolNames - the SAME ClaudeToolNames the request was built with, so a
  * returned canonical tool name maps back to the spelling the caller declared.
  * Omitted means names pass through unchanged.
+ * @param model - the model id the request named; recorded so this envelope's
+ * thinking signatures cannot be replayed under a different model.
  */
-export function createStreamState(toolNames?: ClaudeToolNames): ClaudeStreamState {
+export function createStreamState(toolNames?: ClaudeToolNames, model?: string): ClaudeStreamState {
   return {
+    ...(model !== undefined && model.trim() !== '' ? { model: model.trim() } : {}),
     blocks: [],
     openText: new Map(),
     toolCalls: new Map(),
@@ -2593,7 +2650,10 @@ export function closeStream(state: ClaudeStreamState): StreamChunk[] {
     type: 'finish',
     reason: finishReasonFor(state),
     replayState: {
-      response: { provider: PROVIDER_ID },
+      response: {
+        provider: PROVIDER_ID,
+        ...(state.model === undefined ? {} : { model: state.model }),
+      },
       // Runs through jsonSafeValue on the way out as well as at the point each
       // slot is filled, so a future slot this file forgets to initialize costs
       // one replay entry - not the caller's whole turn. A `null` entry means

@@ -8,6 +8,7 @@
  * is the whole persistence contract and is tested as a pair through the production writer.
  */
 
+import { asString, isRecord } from '../common/json-utils.ts'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
@@ -34,13 +35,6 @@ export function claudeApiCompactionBlocksPath(): string {
 /** The storage key of one summary: SHA-256 of the trimmed content, hex. */
 export function compactionBlockKey(summary: string): string {
   return createHash('sha256').update(summary.trim()).digest('hex')
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-function asString(value: unknown): string | undefined {
-  return typeof value === 'string' ? value : undefined
 }
 
 /** Writer half: the on-disk document for one key->block table. */

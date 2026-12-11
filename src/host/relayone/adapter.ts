@@ -1,7 +1,5 @@
 import {
   LlmAdapter,
-  ReasoningEffortId,
-  resolveRetryPolicy,
   type GenerateOptions,
   type LlmModelInfo,
   type LlmProviderInfo,
@@ -10,6 +8,8 @@ import {
   type ResolvedRetryPolicy,
   type StreamChunk,
 } from '@deepseek-ai/dsh-llm'
+import { createPooledKeyRetryPolicy } from '../common/pooled-key-adapter.ts'
+import { buildResolvedRegionalModelInfo, consumeSseStream, toRegionalModelInfo } from '../common/regional-adapter.ts'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { localizedProviderName } from '../common/i18n/index.ts'
 import { LlmError, normalizeGenerateOptions } from '../common/llm-compat.ts'
@@ -85,22 +85,20 @@ import {
   type RelayOneRemoteCompactionCheckpoint,
 } from './remote-compaction.ts'
 
-const RETRY_POLICY = resolveRetryPolicy({
-  mode: 'normal', maxRetries: 3, retryableCodes: ['RATE_LIMIT', 'SERVER_ERROR', 'SERVER', 'NETWORK', 'TIMEOUT', 'TRANSPORT', 'INVALID_TOOL_ARGUMENTS'],
-  backoff: { initialDelayMs: 1500, maxDelayMs: 15000, jitterRatio: 0.2 },
-}, 'dsh-multi-provider.relayone.retry')
+const RETRY_POLICY = createPooledKeyRetryPolicy(
+  ['RATE_LIMIT', 'SERVER_ERROR', 'SERVER', 'NETWORK', 'TIMEOUT', 'TRANSPORT', 'INVALID_TOOL_ARGUMENTS'],
+  'dsh-multi-provider.relayone.retry',
+)
 
 export interface RelayOneAdapterOptions {
   fetchFn?: typeof fetch
   attachments?: AttachmentImageReader
   promptCache?: PromptCacheOverride
   /**
-   * The multi-key pool, when this line has one.
-   *
-   * Absent keeps the pre-pool behaviour exactly: one key from `store`, no
-   * switching. Present makes every chat request resolve its key through the pool
-   * and record what an upstream refusal means for that key.
-   */
+ * Multi-key pool. Without one, requests use the single stored key. With one,
+ * requests always use the user's selected key; a refusal marks it but never
+ * switches accounts silently.
+ */
   accountPool?: RelayOneAccountPool | null
 }
 
@@ -117,7 +115,6 @@ function protocolUrl(protocol: RelayOneProtocol): string {
     : protocol === 'anthropic' ? RELAYONE_MESSAGES_URL : RELAYONE_CHAT_URL
 }
 
-/** 部分网关的 Claude 路由要显式开思考才收，只有 400 里点名这一句才值得重发一次 */
 function requiresRelayOneAdaptiveThinking(error: ClassifiedError): boolean {
   return (error.relayOneStatus ?? error.status ?? 0) === 400
     && /requires\s+adaptive\s+thinking/i.test(error.relayOneDetail ?? '')
@@ -143,7 +140,7 @@ export class RelayOneAdapter extends LlmAdapter {
   private readonly fallbacks = new Map<string, RelayOneProtocol>()
   /** Endpoint/model pairs that definitively refused remote compaction. */
   private readonly unsupportedRemoteCompaction = new Set<string>()
-  /** 上游已接受强制思考形状的 key 与模型组合，命中后后续请求直接按该形状发送 */
+  /** Key/model pairs whose upstream accepted a forced adaptive thinking shape. */
   private readonly forcedAdaptiveThinking = new Set<string>()
   /** The pool, when this line runs several keys; null means the single-key path. */
   private readonly pool: RelayOneAccountPool | null
@@ -165,10 +162,8 @@ export class RelayOneAdapter extends LlmAdapter {
   }
 
   /**
-   * Whether the line has any key at all.
-   *
-   * Through the pool this asks the pool, so an install that migrated its single
-   * key into the pool is not reported as unconfigured by a `store` that the
+   * Whether the line has any key at all. Through the pool this asks the pool, so an install that
+   * migrated its single key into the pool is not reported as unconfigured by a `store` that the
    * mirror has not written yet.
    */
   private async hasCredential(): Promise<boolean> {
@@ -190,14 +185,10 @@ export class RelayOneAdapter extends LlmAdapter {
     const configured = await this.hasCredential()
     await this.catalog.warm()
     if (!settings.enabled || !configured) return []
+    const prov = provider || PROVIDER_ID
     return relayOneModelOptions(this.catalog.snapshot().entries, settings)
       .filter(model => model.kind === 'chat' && model.enabled)
-      .map(model => ({
-        provider: provider || PROVIDER_ID,
-        id: model.id,
-        name: model.name,
-        inputModalities: model.supportsImages ? ['text', 'image'] : ['text'],
-      }))
+      .map(model => toRegionalModelInfo(prov, model))
   }
 
   async resolveModel(provider: string, model: string, signal?: AbortSignal): Promise<LlmResolvedModelInfo> {
@@ -207,22 +198,12 @@ export class RelayOneAdapter extends LlmAdapter {
     if (entry === undefined || entry.kind !== 'chat') {
       throw new LlmError('RelayOne model "' + model + '" is not in the current key catalog. Refresh the line settings.', 'NOT_FOUND')
     }
-    const contextWindow = settings.contextWindowOverrides[model] ?? entry.contextWindow
-    const configured = settings.defaultReasoningEffort
-    const defaultEffort = configured !== null && entry.reasoningEfforts.includes(configured)
-      ? ReasoningEffortId(configured) : undefined
-    return {
-      provider, id: entry.id, name: entry.name,
-      inputModalities: entry.supportsImages ? ['text', 'image'] : ['text'],
-      context: { contextWindow },
-      ...outputReservation(contextWindow, entry.maxOutputTokens),
-      ...(entry.reasoningEfforts.length === 0 ? {} : {
-        reasoning: {
-          efforts: entry.reasoningEfforts.map(effort => ({ id: ReasoningEffortId(effort), name: effort })),
-          ...(defaultEffort === undefined ? {} : { defaultEffort }),
-        },
-      }),
-    }
+    return buildResolvedRegionalModelInfo({
+      provider, model: entry.id, name: entry.name, supportsImages: entry.supportsImages,
+      contextWindowOverride: settings.contextWindowOverrides[model], defaultContextWindow: entry.contextWindow,
+      declaredMaxOutputTokens: entry.maxOutputTokens, efforts: entry.reasoningEfforts,
+      configuredEffort: settings.defaultReasoningEffort, toolUpdate: null,
+    })
   }
 
   async prepareCall(provider: string, model: string, signal?: AbortSignal): Promise<PreparedAdapterCall> {
@@ -246,8 +227,9 @@ export class RelayOneAdapter extends LlmAdapter {
   }
 
   private async *streamWithEntry(rawOptions: GenerateOptions, entry: RelayOneModelEntry): AsyncIterable<StreamChunk> {
-    // DSH 一般会在调用前把 defaultMaxTokens 填好，但本适配器的 stream 也能被直接调用。
-    // 缺这个兜底就会整个省掉该字段，DeepSeek 于是用它自己的 8K/64K/128K 默认值截断
+    // DSH normally materializes defaultMaxTokens before calling us, but the
+    // adapter's public stream is also callable directly. Without this fallback
+    // the field is omitted and DeepSeek applies its own 8K/64K/128K defaults.
     const settings = await this.settingsStore.read()
     const contextWindow = settings.contextWindowOverrides[entry.id] ?? entry.contextWindow
     const defaultMaxTokens = outputReservation(contextWindow, entry.maxOutputTokens).defaultMaxTokens
@@ -312,14 +294,10 @@ export class RelayOneAdapter extends LlmAdapter {
     return response
   }
 
-  /**
-   * Resolve the key that serves this request.
-   *
-   * The pool answers with the key the user selected — there is no rotation, so
-   * this is stable across requests until the selection changes. A refusal still
-   * marks the account, so the card can show which key is bad and offer the next
-   * one, but it never retries on a different key behind the user's back.
-   */
+  /** Resolve the key that serves this request. The pool answers with the key the user selected —
+   * there is no rotation, so this is stable across requests until the selection changes. A
+   * refusal still marks the account, so the card can show which key is bad and offer the next
+   * one, but it never retries on a different key behind the user's back. */
   private async resolveKey(): Promise<{ apiKey: string; accountId: string | null }> {
     if (this.pool === null) {
       const credentials = await this.store.read()
@@ -331,12 +309,9 @@ export class RelayOneAdapter extends LlmAdapter {
   }
 
   /**
-   * Record what an upstream refusal means for the key that got it.
-   *
-   * Only a status that names this key is a verdict about this key: 401 and 403
-   * mean it is refused, 429 means its allowance is spent for now. Every other
-   * status is about the request and would fail identically on any key, so it is
-   * left to the harness retry policy.
+   * Record what an upstream refusal means for the key that got it. Every other status is about
+   * the request and would fail identically on any key, so it is left to the harness retry
+   * policy.
    */
   private async noteAccountVerdict(accountId: string | null, error: ClassifiedError): Promise<void> {
     if (this.pool === null || accountId === null) return
@@ -348,6 +323,36 @@ export class RelayOneAdapter extends LlmAdapter {
     }
     if (status === 429) {
       await this.pool.markCooldown(accountId, RELAYONE_COOLDOWN_MS, 'RelayOne 429').catch(() => undefined)
+    }
+  }
+
+  private async remoteCompact(
+    body: Record<string, unknown>,
+    model: string,
+    scope: string,
+    key: string,
+    signal: AbortSignal,
+    activity?: StreamActivity,
+  ): Promise<RelayOneRemoteCompactionCheckpoint> {
+    const response = await this.openRequest('openai-responses', withRelayOneCompactionTrigger(body), key, signal, true)
+    let checkpoint: RelayOneRemoteCompactionCheckpoint | null = null
+    try {
+      for await (const chunk of parseResponsesStream(response, signal, undefined, activity)) {
+        if (chunk.type !== 'finish') continue
+        if (chunk.reason.kind === 'error' || chunk.reason.kind === 'aborted') {
+          checkpoint = null
+          continue
+        }
+        const replay = chunk.replayState as { response?: { outputItems?: unknown } } | undefined
+        const items = replay?.response?.outputItems
+        if (Array.isArray(items)) checkpoint = relayOneCheckpointFromOutputItems(items, model, scope)
+      }
+      if (checkpoint === null) {
+        throw new LlmError('RelayOne remote compaction did not return exactly one encrypted compaction item.', 'PROTOCOL_ERROR')
+      }
+      return checkpoint
+    } finally {
+      await response.body?.cancel().catch(() => undefined)
     }
   }
 
@@ -381,7 +386,7 @@ export class RelayOneAdapter extends LlmAdapter {
     const storedCompaction = protocol === 'openai-responses'
       ? latestRelayOneCompaction(requestOptions.messages, entry.id, scope) : null
     let nativeCompaction = storedCompaction?.checkpoint ?? null
-    // 复用的 checkpoint 已经有持久来源，只有这次新压出来的那份才该记进回复
+    // Reused checkpoints already have a durable origin; only a fresh one may be recorded again.
     let freshCompaction: RelayOneRemoteCompactionCheckpoint | null = null
     if (protocol !== 'openai-responses') {
       this.unsupportedRemoteCompaction.add(remotePair)
@@ -408,7 +413,7 @@ export class RelayOneAdapter extends LlmAdapter {
         // full window; DSH pressure/overflow compaction remains the fallback.
       }
     }
-    // 每次调用最多多发一个请求，且都在吐出任何 chunk 之前；成功的形状按 key 与模型记住
+    // At most one extra request per call, before any chunk is yielded; a successful shape is remembered by key/model.
     const open = async (): Promise<Response> => {
       try {
         return await this.openRequest(protocol, body, key, signal)
@@ -462,74 +467,17 @@ export class RelayOneAdapter extends LlmAdapter {
       return
     }
     if (response.body === null) throw new LlmError('RelayOne returned no response stream.', 'PROVIDER_ERROR')
-    const reader = response.body.getReader()
-    const decoder = new TextDecoder()
-    const state = protocol === 'openai-chat' ? createRelayOneChatStreamState() : createRelayOneAnthropicStreamState()
-    let buffer = ''
-    const process = (line: string): StreamChunk[] => protocol === 'openai-chat'
-      ? processRelayOneChatLine(line, state as ReturnType<typeof createRelayOneChatStreamState>)
-      : processRelayOneAnthropicLine(line, state as ReturnType<typeof createRelayOneAnthropicStreamState>)
-    const finished = (): boolean => state.finished
-    try {
-      while (!finished()) {
-        const { done, value } = await reader.read()
-        if (done) break
-        if (value !== undefined && value.byteLength > 0) activity?.pulse()
-        buffer += decoder.decode(value, { stream: true })
-        const lines = buffer.split('\n')
-        buffer = lines.pop() ?? ''
-        for (const line of lines) {
-          activity?.pulse()
-          for (const chunk of process(line)) yield chunk
-          if (finished()) break
-        }
-      }
-      if (!finished()) {
-        buffer += decoder.decode()
-        if (buffer.trim() !== '') for (const line of buffer.split('\n')) for (const chunk of process(line)) yield chunk
-      }
-      if (!finished()) {
-        if (protocol === 'openai-chat') assertRelayOneChatStreamComplete(state as ReturnType<typeof createRelayOneChatStreamState>)
-        else assertRelayOneAnthropicStreamComplete(state as ReturnType<typeof createRelayOneAnthropicStreamState>)
-        const chunks = protocol === 'openai-chat'
-          ? closeRelayOneChatStream(state as ReturnType<typeof createRelayOneChatStreamState>)
-          : closeRelayOneAnthropicStream(state as ReturnType<typeof createRelayOneAnthropicStreamState>)
-        for (const chunk of chunks) yield chunk
-      }
-    } finally {
-      await reader.cancel().catch(() => undefined)
+    if (protocol === 'openai-chat') {
+      yield* consumeSseStream({
+        body: response.body, state: createRelayOneChatStreamState(), activity,
+        processLine: processRelayOneChatLine, assertComplete: assertRelayOneChatStreamComplete, closeStream: closeRelayOneChatStream,
+      })
+      return
     }
-  }
-
-  /** Run the side request without emitting its chunks into the user-visible turn. */
-  private async remoteCompact(
-    body: Record<string, unknown>,
-    model: string,
-    scope: string,
-    key: string,
-    signal: AbortSignal,
-    activity?: StreamActivity,
-  ): Promise<RelayOneRemoteCompactionCheckpoint> {
-    const response = await this.openRequest('openai-responses', withRelayOneCompactionTrigger(body), key, signal, true)
-    let checkpoint: RelayOneRemoteCompactionCheckpoint | null = null
-    try {
-      for await (const chunk of parseResponsesStream(response, signal, undefined, activity)) {
-        if (chunk.type !== 'finish') continue
-        if (chunk.reason.kind === 'error' || chunk.reason.kind === 'aborted') {
-          checkpoint = null
-          continue
-        }
-        const replay = chunk.replayState as { response?: { outputItems?: unknown } } | undefined
-        const items = replay?.response?.outputItems
-        if (Array.isArray(items)) checkpoint = relayOneCheckpointFromOutputItems(items, model, scope)
-      }
-      if (checkpoint === null) {
-        throw new LlmError('RelayOne remote compaction did not return exactly one encrypted compaction item.', 'PROTOCOL_ERROR')
-      }
-      return checkpoint
-    } finally {
-      await response.body?.cancel().catch(() => undefined)
-    }
+    yield* consumeSseStream({
+      body: response.body, state: createRelayOneAnthropicStreamState(), activity,
+      processLine: processRelayOneAnthropicLine, assertComplete: assertRelayOneAnthropicStreamComplete, closeStream: closeRelayOneAnthropicStream,
+    })
   }
 
   private async *pumpResponses(

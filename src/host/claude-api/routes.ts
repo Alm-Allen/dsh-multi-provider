@@ -1,6 +1,13 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { isSameOriginMutation } from '../common/same-origin.ts'
+import {
+  readRequestJsonRawError,
+  readRouteOption as readOption,
+  rejectCrossOrigin,
+  sendJson,
+  sendMethodNotAllowed,
+} from '../common/route-http.ts'
 import type { ContextWindowOverridePatch } from '../common/context-window-overrides.ts'
 import {
   CLAUDE_API_DEFAULT_BASE_URL,
@@ -23,33 +30,9 @@ import type {
   ClaudeApiSettingsStore,
 } from './token-store.ts'
 
-const MAX_BODY_BYTES = 64 * 1024
-function sendJson(response: ServerResponse, status: number, body: unknown): void {
-  response.writeHead(status, { 'Content-Type': 'application/json' })
-  response.end(JSON.stringify(body))
-}
-function methodNotAllowed(response: ServerResponse): void { sendJson(response, 405, { ok: false, error: 'Method Not Allowed' }) }
-function crossOrigin(response: ServerResponse): void { sendJson(response, 403, { ok: false, error: 'Cross-origin request rejected.' }) }
-async function readJson(request: IncomingMessage): Promise<Record<string, unknown>> {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = []
-    let total = 0
-    request.on('data', (chunk: Buffer) => {
-      total += chunk.length
-      if (total > MAX_BODY_BYTES) { reject(new Error('Request body too large')); request.destroy(); return }
-      chunks.push(chunk)
-    })
-    request.on('end', () => {
-      const raw = Buffer.concat(chunks).toString('utf8')
-      try { resolve(raw === '' ? {} : JSON.parse(raw) as Record<string, unknown>) }
-      catch { reject(new Error('Malformed JSON request')) }
-    })
-    request.on('error', reject)
-  })
-}
-function readOption<T>(value: T | (() => T) | undefined, fallback: T): T {
-  return typeof value === 'function' ? (value as () => T)() : value ?? fallback
-}
+const methodNotAllowed = sendMethodNotAllowed
+const crossOrigin = rejectCrossOrigin
+const readJson = readRequestJsonRawError
 
 export interface ClaudeApiRouteDeps {
   version: ClaudeApiClientVersionResolver

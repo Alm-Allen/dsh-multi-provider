@@ -1125,6 +1125,25 @@ export function modelsForRegion(
   return groupWorkBuddyModelsByVendor(catalog.filter((model) => model.regions.includes(region)))
 }
 
+/**
+ * 目录表为某个确切 id 声明的区域；表里没有这个 id 时返回 undefined。
+ *
+ * 未知就保持未知：替它认下一个区域，会让本可以在另一区服务的账号被排开。
+ * @param id - 模型 id。
+ * @param catalog - 用来查表的目录，默认是随包发出的那张表。
+ * @returns 该 id 的区域集合；目录没有描述它时返回 undefined。
+ */
+export function workBuddyModelRegions(
+  id: string,
+  catalog: readonly WorkBuddyModelEntry[] = FALLBACK_MODELS,
+): readonly WorkBuddyRegion[] | undefined {
+  const regions = new Set<WorkBuddyRegion>()
+  for (const model of catalog) {
+    if (model.id === id) for (const region of model.regions) regions.add(region)
+  }
+  return regions.size === 0 ? undefined : [...regions]
+}
+
 /** Whether one model accepts image input. */
 export function workBuddyModelSupportsImage(
   id: string,

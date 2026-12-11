@@ -30,6 +30,7 @@ import {
 import { poolQuota, quotaWindow } from '../common/account-quota.ts'
 import type { CredentialStore } from '../token-store.ts'
 import { dshHomeDir } from '../common/home.ts'
+import { isRecord } from '../common/json-utils.ts'
 import {
   GlmCodingPlanCredentialStore,
   credentialsFromAdopt,
@@ -52,10 +53,6 @@ import type {
   PoolAccountQuotaDto,
   PoolAccountQuotaWindowDto,
 } from '../../shared/account-pool-contracts.ts'
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 /** 一个池内账号行。凭据整个随行存放；其余是卡片渲染用的非机密事实。 */
 export interface GlmCodingPlanPoolAccount extends PoolAccountShape<GlmCodingPlanCredentials> {

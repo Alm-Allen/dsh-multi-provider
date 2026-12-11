@@ -134,6 +134,10 @@ export const zh = {
   'sc.quotaCredentialNoDeviceId': '{provider} 额度凭据缺少 Oasis-Webid',
   'sc.quotaCredentialWriteVerifyFailed': '{provider} 额度凭据写入校验失败',
   'sc.modelSettingsWriteFailed': '{provider} 模型设置写入失败：落盘的选择与刚写入的不一致',
+  'sc.credentialsServiceUnavailable': '所选凭据存储当前不可用。请在「凭据存储位置」切换为桌面密钥环，或启用 DSH 凭据库后重试。',
+  'sc.credentialRecordInvalid': '已保存的 API Key 记录无法读取，请在当前凭据存储中重新保存。',
+  'sc.credentialRecordPayloadInvalid': '已保存的 API Key 无效，请在当前凭据存储中重新保存。',
+  'sc.concurrencyLimit': '{provider} 账号的并发会话数已达上限（每账号 3 个），请关闭其他会话或稍后重试。',
   // GLM line: quota failures, 429 cooldowns, the sign-in flow and route answers.
   'glm.quotaNeedsKey': '{provider} 的配额接口需要一把 Coding Plan Key（裸值，不加 Bearer）；空凭据不会变成一个能通过鉴权的请求。',
   'glm.catalogNotJson': '{provider} 返回的模型目录不是可读的 JSON：{url}',

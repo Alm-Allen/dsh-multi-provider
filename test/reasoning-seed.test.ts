@@ -6,12 +6,9 @@ import {
   REASONING_SEED_INITIAL_EXCHANGES,
   buildReasoningSeedMessages,
   insertReasoningSeed,
-  installDeepSeekV41FlashReasoningSeed,
+  installReasoningSeed,
   reasoningSeedCarriage,
-  reasoningSeedFamilyOf,
-  reasoningSeedProviderSupported,
-  reasoningSeedSupport,
-  resolveDeepSeekV41FlashReasoningSeedEnabled,
+  resolveReasoningSeedEnabled,
   shouldSeedRequest,
   type ReasoningSeedChunk,
   type ReasoningSeedStreamListener,
@@ -19,7 +16,7 @@ import {
   type SeedMessage,
 } from '../src/host/common/reasoning-seed.ts'
 import { isDeepSeekV41Flash } from '../src/host/common/deepseek-v41-flash.ts'
-import { reasoningSeedReplayText } from '../src/host/common/reasoning-seed-replay.ts'
+import { chatReasoningReplayText, reasoningSeedReplayText } from '../src/host/common/reasoning-seed-replay.ts'
 import { buildArkChatRequest } from '../src/host/volcengine-ark/mapper.ts'
 import { buildQianwenChatRequest } from '../src/host/qianwen-token-plan/mapper.ts'
 import { buildOpenCodeZenChatRequest } from '../src/host/opencode-zen/mapper.ts'
@@ -48,7 +45,7 @@ async function* once(): AsyncIterable<ReasoningSeedChunk> {
 
 function harness(enabled: () => boolean, services: Record<string, unknown> = {}): () => ReasoningSeedStreamListener {
   let listener: ReasoningSeedStreamListener | undefined
-  installDeepSeekV41FlashReasoningSeed({
+  installReasoningSeed({
     on: (_event: string, registered: ReasoningSeedStreamListener) => {
       listener = registered
       return () => { listener = undefined }
@@ -101,16 +98,16 @@ describe('V4.1 Flash model matching', () => {
 
 describe('reasoning seed gating', () => {
   it('is off unless the setting is explicitly true', () => {
-    expect(resolveDeepSeekV41FlashReasoningSeedEnabled()).toBe(false)
-    expect(resolveDeepSeekV41FlashReasoningSeedEnabled({ deepseekV41FlashReasoningSeed: true })).toBe(true)
+    expect(resolveReasoningSeedEnabled()).toBe(false)
+    expect(resolveReasoningSeedEnabled({ reasoningSeed: true })).toBe(true)
     let live: boolean | undefined
-    const config = { deepseekV41FlashReasoningSeed: { get: () => live } }
-    expect(resolveDeepSeekV41FlashReasoningSeedEnabled(config)).toBe(false)
+    const config = { reasoningSeed: { get: () => live } }
+    expect(resolveReasoningSeedEnabled(config)).toBe(false)
     live = true
-    expect(resolveDeepSeekV41FlashReasoningSeedEnabled(config)).toBe(true)
+    expect(resolveReasoningSeedEnabled(config)).toBe(true)
   })
 
-  it('covers V4.1 Flash on every line that can carry the seed reasoning', () => {
+  it('seeds every line and every model, not just the ones measured to carry reasoning', () => {
     for (const [provider, model] of [
       ['volcengine-ark', 'deepseek-v4.1-flash'],
       ['tencent-tokenhub', 'deepseek-v4.1-flash-1017'],
@@ -124,13 +121,40 @@ describe('reasoning seed gating', () => {
       ['qoder', 'DeepSeek-Flash'],
       ['cline-pass', 'cline-pass/deepseek-v4.1-flash-1017'],
       ['opendesign', 'deepseek-v4.1-flash-eco'],
+      ['deepseek-official', 'deepseek-flash'],
+      ['deepseek-account', 'deepseek-flash'],
+      // 其余线路与模型同样插入：示范发不发得出去是 mapper 的事，不是这里的事。
+      ['claude-subscription', 'claude-sonnet-5'],
+      ['claude-api', 'claude-opus-4'],
+      ['kimi-code', 'k3.1-pro'],
+      ['minimax-code', 'MiniMax-M4'],
+      ['glm-coding-plan', 'glm-5.4'],
+      ['step-code', 'step-5'],
+      ['copilot', 'gpt-5'],
+      ['grok', 'grok-4'],
+      ['sub2api', 'some-relay-model'],
+      ['chatgpt-api', 'gpt-5-codex'],
+      ['ollama', 'llama-4'],
+      ['workbuddy-subscription', 'default-model'],
+      ['qianwen-token-plan', 'qwen4-max'],
+      ['volcengine-ark', 'deepseek-v4-pro'],
+      ['some-pi-ai-route', 'unknown-model'],
     ]) expect(shouldSeedRequest(request({ provider, model })), `${provider}/${model}`).toBe(true)
   })
 
-  it('skips lines measured or expected to drop historical reasoning', () => {
-    for (const provider of ['workbuddy-subscription', 'kimi-code', 'minimax-code', 'some-pi-ai-route']) {
-      expect(reasoningSeedCarriage(provider)).toBeUndefined()
-      expect(shouldSeedRequest(request({ provider, model: 'deepseek-v4.1-flash' }))).toBe(false)
+  it('treats the envelope shape as metadata, not as a licence to seed', () => {
+    for (const provider of ['volcengine-ark', 'tencent-tokenhub', 'qianfan-token-plan', 'alibaba-token-plan', 'qianwen-token-plan', 'qoder']) {
+      expect(reasoningSeedCarriage(provider), provider).toBe('envelope')
+    }
+    for (const provider of ['opencode-zen', 'opencode-go', 'relayone', 'command-code', 'codearts']) {
+      expect(reasoningSeedCarriage(provider), provider).toBe('marker')
+    }
+    for (const provider of ['cline-pass', 'opendesign', 'kimi-code', 'claude-subscription', 'workbuddy-subscription', 'no-such-line']) {
+      expect(reasoningSeedCarriage(provider), provider).toBe('native')
+    }
+    // 任何线路都能造出示范消息：不再有"这条线不承载"这个结果。
+    for (const provider of ['claude-subscription', 'ollama', 'workbuddy-subscription', 'no-such-line']) {
+      expect(buildReasoningSeedMessages(provider, 'any-model'), provider).toHaveLength(REASONING_SEED_EXCHANGES.length * 2)
     }
   })
 
@@ -140,9 +164,7 @@ describe('reasoning seed gating', () => {
     expect(shouldSeedRequest(request({ provider: 'opencode-zen', model: 'deepseek-v4.1-flash' }), zdrOff)).toBe(true)
   })
 
-  it('skips other models, auxiliary calls, tool-less requests and disabled thinking', () => {
-    expect(shouldSeedRequest(request({ model: 'deepseek-v4-pro' }))).toBe(false)
-    expect(shouldSeedRequest(request({ provider: 'kimi-code', model: 'k3.1-pro' }))).toBe(false)
+  it('skips auxiliary calls, tool-less requests and disabled thinking', () => {
     expect(shouldSeedRequest(request({ purpose: 'compaction' }))).toBe(false)
     expect(shouldSeedRequest(request({ purpose: 'session-title' }))).toBe(false)
     expect(shouldSeedRequest(request({ tools: [] }))).toBe(false)
@@ -238,6 +260,11 @@ describe('reasoning seed placement', () => {
   it('omits the replay envelope on native lines and adds a matching one on envelope lines', () => {
     const native = buildReasoningSeedMessages('cline-pass', 'cline-pass/deepseek-v4.1-flash-1017').find(message => message.role === 'assistant')
     expect(native?.source).toEqual({ kind: 'model', provider: 'cline-pass', model: 'cline-pass/deepseek-v4.1-flash-1017' })
+    // 官方 Messages 适配器自己序列化历史 thinking；带任何本地信封都会触发它的降级诊断。
+    for (const provider of ['deepseek-official', 'deepseek-account']) {
+      const official = buildReasoningSeedMessages(provider, 'deepseek-flash').find(message => message.role === 'assistant')
+      expect(official?.source).toEqual({ kind: 'model', provider, model: 'deepseek-flash' })
+    }
     const ark = buildReasoningSeedMessages('volcengine-ark', 'deepseek-v4.1-flash').find(message => message.role === 'assistant')
     const state = (ark?.source as { replayState: { response: Record<string, unknown>, blocks: unknown[] } }).replayState
     expect(state.response).toMatchObject({ provider: 'volcengine-ark', model: 'deepseek-v4.1-flash', form: 'full' })
@@ -252,43 +279,47 @@ describe('reasoning seed placement', () => {
     }
     expect(reasoningSeedReplayText({ role: 'assistant', content: [{ type: 'reasoning', text: 'own' }], source: { kind: 'model' } })).toBeNull()
   })
+
+  it('replays own reasoning only for the measured chat families, and for codearts on any model', () => {
+    const own = (provider: string, model: string) => ({
+      role: 'assistant',
+      content: [{ type: 'reasoning', text: 'own' }],
+      source: { kind: 'model', provider, model },
+    })
+    // 只有实测会保留历史思考的家族回放；别的模型的思考会被当成自己的风格学走。
+    expect(chatReasoningReplayText(own('opencode-zen', 'deepseek-v4.1-flash'), 'opencode-zen', 'deepseek-v4.1-flash')).toBe('own')
+    expect(chatReasoningReplayText(own('opencode-go', 'minimax-m4'), 'opencode-go', 'minimax-m4')).toBe('own')
+    expect(chatReasoningReplayText(own('relayone', 'glm-5.4'), 'relayone', 'glm-5.4')).toBeNull()
+    // CodeArts 转发整个 assistant 消息，任何模型自己的思考都能回放。
+    expect(chatReasoningReplayText(own('codearts', 'glm-5.4'), 'codearts', 'glm-5.4')).toBe('own')
+    // 换线路或换模型的思考一律拒绝。
+    expect(chatReasoningReplayText(own('codearts', 'glm-5.4'), 'codearts', 'glm-5.3')).toBeNull()
+    expect(chatReasoningReplayText(own('opencode-zen', 'deepseek-v4.1-flash'), 'opencode-go', 'deepseek-v4.1-flash')).toBeNull()
+  })
 })
 
-describe('reasoning seed carriers and model gates', () => {
-  it('carries WorkBuddy by model: reasoning fields for chat models, visible content for DeepSeek, nothing else', () => {
-    expect(reasoningSeedCarriage('workbuddy-subscription', 'glm-5.4')).toBe('chat-reasoning')
-    expect(reasoningSeedCarriage('workbuddy-subscription', 'deepseek-v3.2')).toBe('visible')
-    // 可见内容承载在 V4.1 Flash 上实测没有改善，两个区域 id 都关掉。
-    expect(reasoningSeedCarriage('workbuddy-subscription', 'deepseek-v4.1-flash')).toBeUndefined()
-    expect(reasoningSeedCarriage('workbuddy-subscription', 'deepseek-v4.1-flash-sg')).toBeUndefined()
-    // 签名/密文族与动态路由不承载。
-    expect(reasoningSeedCarriage('workbuddy-subscription', 'kimi-k3')).toBeUndefined()
-    expect(reasoningSeedCarriage('workbuddy-subscription', 'claude-sonnet-5')).toBeUndefined()
-    expect(reasoningSeedCarriage('workbuddy-subscription', 'gpt-5')).toBeUndefined()
-    expect(reasoningSeedCarriage('workbuddy-subscription', 'default-model')).toBeUndefined()
-    expect(reasoningSeedCarriage('workbuddy-subscription')).toBeUndefined()
-  })
-
+describe('reasoning seed envelopes and placement edge cases', () => {
   it('marks codearts like the other chat-wire lines', () => {
     expect(reasoningSeedCarriage('codearts')).toBe('marker')
-    expect(reasoningSeedProviderSupported('codearts')).toBe(true)
     const seed = buildReasoningSeedMessages('codearts', 'deepseek-v4.1-flash').find(message => message.role === 'assistant')
     expect((seed?.source as { replayState: unknown }).replayState).toEqual({ response: { kind: 'reasoning-seed' } })
   })
 
-  it('recognises the registered families and refuses signatures it cannot fake', () => {
-    expect(reasoningSeedFamilyOf('deepseek-v4.1-flash')).toBe('deepseek-v41-flash')
-    expect(reasoningSeedFamilyOf('MiniMax-M4')).toBe('minimax-m4')
-    expect(reasoningSeedFamilyOf('zai/GLM-5.4')).toBe('glm-5.4')
-    expect(reasoningSeedSupport('qoder', 'glm-5.4')).toEqual({ family: 'glm-5.4' })
-    // 未登记但线路能承载的模型也允许，只是没有家族证据。
-    expect(reasoningSeedSupport('qoder', 'some-new-model')).toEqual({})
-    expect(reasoningSeedSupport('qoder', 'deepseek-v4-pro')).toBeUndefined()
-    expect(reasoningSeedSupport('qoder', 'kimi-k3.1-pro')).toBeUndefined()
-    expect(reasoningSeedSupport('qoder', 'step-5')).toBeUndefined()
-    expect(reasoningSeedSupport('qoder', 'claude-sonnet-5')).toBeUndefined()
-    // 线路本身没有承载方式时，模型再好也不注入。
-    expect(reasoningSeedSupport('claude-subscription', 'glm-5.4')).toBeUndefined()
+  it('gives every line a seed turn, including the ones whose mapper will drop it', () => {
+    // 示范不再按模型或线路筛选；签名族模型同样拿到示范回合，发不发得出去由各自的
+    // mapper 决定。这里锁定的是"造得出来、位置对"。
+    for (const [provider, model] of [
+      ['claude-subscription', 'claude-sonnet-5'],
+      ['kimi-code', 'k3.1-pro'],
+      ['step-code', 'step-5'],
+      ['qianwen-token-plan', 'qwen4-max'],
+      ['volcengine-ark', 'deepseek-v4-pro'],
+    ]) {
+      const messages = insertReasoningSeed(conversation(), provider, model)
+      expect(messages.length, `${provider}/${model}`).toBeGreaterThan(conversation().length)
+      expect(messages[1]?.role).toBe('user')
+      expect(messages[2]?.role).toBe('assistant')
+    }
   })
 
   it('keeps seeding after a compaction checkpoint replaced the history', () => {
@@ -388,7 +419,7 @@ describe('reasoning seed listener', () => {
   })
 
   it('does nothing on a host that exposes no event bus', () => {
-    expect(() => installDeepSeekV41FlashReasoningSeed({}, { enabled: () => true })).not.toThrow()
-    expect(installDeepSeekV41FlashReasoningSeed({}, { enabled: () => true })()).toBeUndefined()
+    expect(() => installReasoningSeed({}, { enabled: () => true })).not.toThrow()
+    expect(installReasoningSeed({}, { enabled: () => true })()).toBeUndefined()
   })
 })

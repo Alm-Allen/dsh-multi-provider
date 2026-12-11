@@ -28,6 +28,7 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { dshHomeDir } from '../common/home.ts'
+import { isRecord } from '../common/json-utils.ts'
 import type { MinimaxCodeRegion } from '../../shared/minimax-code-contracts.ts'
 import type { MinimaxCodeCheckinSummary } from '../../shared/minimax-code-contracts.ts'
 import type { MinimaxCodeAccountPool, MinimaxCodeAccountSummaryDto } from './account-pool.ts'
@@ -131,10 +132,6 @@ export class MinimaxCodeCheckinAccountMismatchError extends Error {
     )
     this.name = 'MinimaxCodeCheckinAccountMismatchError'
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function asCount(value: unknown): number | undefined {

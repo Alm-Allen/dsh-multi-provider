@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createAssistantMessage, createToolResultMessage, createUserMessage, type GenerateOptions } from '@deepseek-ai/dsh-llm'
 import { ToolCallId } from '@deepseek-ai/dsh-llm/brand'
 import { LlmError } from '@deepseek-ai/dsh-llm'
-import { WorkBuddyAdapter, type WorkBuddyAccountPool } from '../src/host/workbuddy/adapter.ts'
+import { WorkBuddyAdapter, isAccountRestriction, type WorkBuddyAccountPool } from '../src/host/workbuddy/adapter.ts'
 import { FileCredentialStore, FileModelSettingsStore, type WorkBuddyCredentials } from '../src/host/workbuddy/token-store.ts'
 import { backendForDomain, isIntlDomain } from '../src/host/workbuddy/types.ts'
 import type { WorkBuddyModelEntry } from '../src/host/workbuddy/model-catalog.ts'
@@ -397,7 +397,7 @@ describe('request identity on the wire', () => {
 })
 
 describe('account-scoped refusals', () => {
-  it('freezes the account on 11140 and serves the request from another one', async () => {
+  it('freezes the account on 11140 and stops the request instead of replaying it elsewhere', async () => {
     const { store } = await makeStore()
     const accounts = [
       { id: 'acct-1', credentials: await credentialsFor(store, 'uid-1') },
@@ -416,17 +416,27 @@ describe('account-scoped refusals', () => {
       return chatOk()
     }
     const adapter = makeAdapter(store, fetchFn, pool)
-    await drain(adapter, options({ model: 'glm-5.3' }))
+    await expect(drain(adapter, options({ model: 'glm-5.3' }))).rejects.toMatchObject({ code: 'ACCOUNT_RESTRICTED' })
 
     // The pool's frozen restriction seam is what records it: an account verdict,
     // not a model park and not a usage window.
     expect(calls.restriction).toHaveLength(1)
     expect(calls.restriction[0]!.id).toBe('acct-1')
     expect(calls.restriction[0]!.restriction.code).toBe(11140)
-    expect(seen[1]).toBe('Bearer token-uid-2')
+    // Replaying a risk-flagged request on the next account spreads the flag.
+    expect(seen).toHaveLength(1)
   })
 
-  it('waits for restriction persistence before rotating to another account', async () => {
+  it('does not bar an account on a bare 11140 without the restriction wording', async () => {
+    const { store } = await makeStore()
+    const accounts = [{ id: 'acct-1', credentials: await credentialsFor(store, 'uid-1') }]
+    const { pool, calls } = makePool(accounts)
+    const adapter = makeAdapter(store, async () => new Response(JSON.stringify({ code: 11140, msg: 'bad request' }), { status: 400 }), pool)
+    await expect(drain(adapter, options({ model: 'glm-5.3' }))).rejects.toMatchObject({ code: 'PROVIDER_ERROR' })
+    expect(calls.restriction).toHaveLength(0)
+  })
+
+  it('waits for restriction persistence before failing the request', async () => {
     const { store } = await makeStore()
     const accounts = [
       { id: 'acct-1', credentials: await credentialsFor(store, 'uid-1') },
@@ -447,16 +457,26 @@ describe('account-scoped refusals', () => {
         : chatOk()
     }, pool)
 
-    const pending = drain(adapter, options({ model: 'glm-5.3' }))
+    let settled = false
+    const pending = drain(adapter, options({ model: 'glm-5.3' })).then(
+      () => { settled = true },
+      (error: unknown) => { settled = true; throw error },
+    )
     try {
       await vi.waitFor(() => expect(calls.restriction).toHaveLength(1))
-      // The write is still pending: a second upstream request must not start.
-      expect(seen).toHaveLength(1)
+      // The write is still pending: the request must not settle before it lands.
+      expect(settled).toBe(false)
     } finally {
       release()
     }
-    await pending
-    expect(seen[1]).toBe('Bearer token-uid-2')
+    await expect(pending).rejects.toMatchObject({ code: 'ACCOUNT_RESTRICTED' })
+    expect(seen).toHaveLength(1)
+  })
+
+  it('requires account wording on 11140 so a content-policy refusal does not bar the account', () => {
+    expect(isAccountRestriction(JSON.stringify({ code: 11140, msg: 'request restricted by content policy' }))).toBe(false)
+    expect(isAccountRestriction(JSON.stringify({ code: 11140, msg: 'your account has been restricted' }))).toBe(true)
+    expect(isAccountRestriction(JSON.stringify({ code: 11140, msg: '账号存在异常行为' }))).toBe(true)
   })
 
   it('presents a whole-pool pause as it is, without rotating or retrying', async () => {

@@ -277,7 +277,7 @@ const GLM_MODEL_FACTS: readonly GlmModelFacts[] = [
     supportsImages: true,
     defaultContextWindow: 1_000_000,
     defaultMaxTokens: GLM5_MAX_OUTPUT,
-    description: '旗舰模型，1M 上下文，强制思考。',
+    description: '旗舰模型，1M 上下文，Coding Plan 端点支持图片输入，强制思考。',
   },
   {
     id: 'GLM-5.3-Flash',
@@ -308,7 +308,7 @@ const GLM_MODEL_FACTS: readonly GlmModelFacts[] = [
     supportsImages: true,
     defaultContextWindow: 1_000_000,
     defaultMaxTokens: GLM5_MAX_OUTPUT,
-    description: '上一代旗舰，1M 上下文（新套餐会把请求路由到 GLM-5.3）。',
+    description: '上一代旗舰，1M 上下文，Coding Plan 端点支持图片输入（新套餐会路由到 GLM-5.3）。',
   },
   {
     id: 'GLM-5.1',

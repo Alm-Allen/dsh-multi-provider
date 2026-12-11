@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ContentBlock, GenerateOptions, Message } from '../src/host/common/llm-compat.ts'
 import { NO_RESOLVED_IMAGES } from '../src/host/common/request-images.ts'
+import { CLAUDE_CODE_BETA_EXTENDED_CACHE_TTL } from '../src/host/common/claude-code-first-party.ts'
 import { toToolCallId } from '../src/host/common/brand-compat.ts'
 import { TEST_FIRST_PARTY_CONTEXT } from './claude-api-fixtures.ts'
 import { resolveClaudeApiModel, type ClaudeApiModelEntry } from '../src/host/claude-api/model-catalog.ts'
@@ -275,6 +276,32 @@ describe('claude-api replay', () => {
     expect(messagesOf(body)[1]?.content).toEqual([{ type: 'text', text: 'right' }])
   })
 
+  it('does not replay an envelope or a signature issued for another model', () => {
+    // A thinking signature is bound to the model that issued it: replayed under a
+    // different id it is a 400 on every turn carrying that history.
+    const otherModel = msg('assistant', [{ type: 'reasoning', text: '' }, { type: 'text', text: 'right' }], {
+      kind: 'model',
+      provider: 'claude-api',
+      replayState: {
+        response: { provider: 'claude-api', protocol: 'anthropic', model: 'claude-fable-5' },
+        blocks: [
+          { type: 'thinking', thinking: 'old', signature: 'sig-old' },
+          { type: 'text', text: 'WRONG' },
+        ],
+      },
+    })
+    expect(messagesOf(build(options([userText('u'), otherModel])))[1]?.content).toEqual([{ type: 'text', text: 'right' }])
+
+    // The signed-reasoning fallback (no envelope) takes the same verdict.
+    const signedElsewhere = {
+      kind: 'model',
+      provider: 'claude-api',
+      replayState: { response: { provider: 'claude-api', protocol: 'anthropic', model: 'claude-fable-5' } },
+    }
+    const signed = { type: 'reasoning', text: 'thought', signature: 'sig' } as unknown as ContentBlock
+    expect(messagesOf(build(options([msg('assistant', [signed], signedElsewhere)])))).toHaveLength(0)
+  })
+
   it('drops unsigned reasoning without an envelope', () => {
     const body = build(options([msg('assistant', [{ type: 'reasoning', text: 'unsigned' }])]))
     expect(messagesOf(body)).toHaveLength(0)
@@ -478,6 +505,18 @@ describe('claude-api beta derivation', () => {
     expect(deriveClaudeApiBetas(compactWithChanges, fable())).toContain(CLAUDE_API_BETA_INLINE_TOOLS)
     const referenceOnly = { messages: [{ role: 'system', content: [{ type: 'tool_addition', tool: { type: 'tool_reference', name: 'X' } }] }] }
     expect(deriveClaudeApiBetas(referenceOnly, fable())).not.toContain(CLAUDE_API_BETA_INLINE_TOOLS)
+  })
+  it('extended-cache-ttl beta follows a 1h marker wherever it landed on the body', () => {
+    const entry = fable()
+    const systemMarker = { system: [{ type: 'text', text: 'prompt', cache_control: { type: 'ephemeral', ttl: '1h' } }], messages: [{ role: 'user', content: [{ type: 'text', text: 'u' }] }] }
+    expect(deriveClaudeApiBetas(systemMarker, entry)).toContain(CLAUDE_CODE_BETA_EXTENDED_CACHE_TTL)
+    const toolMarker = { tools: [{ name: 'Bash', description: 'd', input_schema: {}, cache_control: { type: 'ephemeral', ttl: '1h' } }], messages: [{ role: 'user', content: [{ type: 'text', text: 'u' }] }] }
+    expect(deriveClaudeApiBetas(toolMarker, entry)).toContain(CLAUDE_CODE_BETA_EXTENDED_CACHE_TTL)
+    const messageMarker = { messages: [{ role: 'user', content: [{ type: 'text', text: 'u', cache_control: { type: 'ephemeral', ttl: '1h' } }] }] }
+    expect(deriveClaudeApiBetas(messageMarker, entry)).toContain(CLAUDE_CODE_BETA_EXTENDED_CACHE_TTL)
+    // The five-minute tier is the default and needs no beta of its own.
+    const shortTier = { system: [{ type: 'text', text: 'prompt', cache_control: { type: 'ephemeral' } }], messages: [{ role: 'user', content: [{ type: 'text', text: 'u' }] }] }
+    expect(deriveClaudeApiBetas(shortTier, entry)).not.toContain(CLAUDE_CODE_BETA_EXTENDED_CACHE_TTL)
   })
   it('fast-mode beta follows speed on a beta fast-mode model only', () => {
     const betaEntry = resolveClaudeApiModel('claude-opus-5')

@@ -37,6 +37,7 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { t } from '../common/i18n/index.ts'
 import type { GlmLoginFlowStatus, GlmRegion } from '../../shared/glm-coding-plan-contracts.ts'
+import { asRecord } from '../common/json-utils.ts'
 import {
   CLI_INIT_RESPONSE_FIELDS,
   CLI_PROVIDER_BY_REGION,
@@ -77,12 +78,6 @@ export class GlmLoginFatalError extends Error {
 function withTimeout(signal: AbortSignal | undefined, ms: number): AbortSignal {
   const timeout = AbortSignal.timeout(ms)
   return signal === undefined ? timeout : AbortSignal.any([signal, timeout])
-}
-
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : undefined
 }
 
 function asString(value: unknown): string | undefined {

@@ -57,6 +57,7 @@ import { codexAccountIdentity } from './codex-identity.ts'
 import { OAuthServiceError } from './oauth-service.ts'
 import type { AccountRotationStrategy, PoolAccountQuotaDto, PoolAccountSummaryDto } from '../shared/account-pool-contracts.ts'
 import type { QuotaUsageDto } from '../shared/contracts.ts'
+import type { CodexModelQuota } from './usage-service.ts'
 import { poolQuota, quotaWindow } from './common/account-quota.ts'
 import {
   ADOPTED_CODEX_CREDENTIAL_EXPIRED_HINT,
@@ -286,7 +287,7 @@ export class CodexAccountPool extends AccountPoolCore<StoredOAuthCredentials, Co
   private readonly refresherRef: { current?: CodexTokenRefresher }
   private readonly store: TokenStore
   private readonly quotaSnapshotRef: { current?: (account: CodexPoolAccount) => PoolAccountQuotaDto | undefined }
-  private quotaBlockedUntil?: (account: CodexPoolAccount, now: number) => number | undefined
+  private modelQuota?: (account: CodexPoolAccount, now: number) => CodexModelQuota
 
   constructor(options: CodexAccountPoolOptions = {}) {
     const store = options.store ?? createPlatformTokenStore()
@@ -434,15 +435,23 @@ export class CodexAccountPool extends AccountPoolCore<StoredOAuthCredentials, Co
   }
 
   /**
-   * Wire in a cached-quota verdict.
+   * Wire in a cached-quota verdict that only knows the reopen time.
    *
-   * The return value is the time the account's Codex window reopens; a lookup
-   * returning undefined (or a past time) leaves the account routable. This is
-   * how an exhausted window is skipped before a request is even attempted,
-   * instead of discovering it from a 429.
+   * Kept as an alias: a caller that has no prepaid-credit information can still
+   * say "this account's window reopens at T" without inventing a tier.
    */
   setQuotaBlockedUntil(lookup: (account: CodexPoolAccount, now: number) => number | undefined): void {
-    this.quotaBlockedUntil = lookup
+    this.setModelQuota(lookup)
+  }
+
+  /**
+   * Wire in the cached-quota verdict, including the prepaid fallback tier.
+   *
+   * The lookup must be a synchronous memory read: it runs while a route is
+   * being chosen, and selecting a route must never poll the billing service.
+   */
+  setModelQuota(lookup: (account: CodexPoolAccount, now: number) => CodexModelQuota): void {
+    this.modelQuota = lookup
   }
 
   /**
@@ -458,14 +467,30 @@ export class CodexAccountPool extends AccountPoolCore<StoredOAuthCredentials, Co
     this.quotaSnapshotRef.current = lookup
   }
 
-  protected override isEligible(
-    account: CodexPoolAccount,
+  /**
+   * Order the routable accounts by which quota tier serves them.
+   *
+   * 三级优先：已含额度 > 未知 > 自有 credits。上游这一改动让"套餐用完"不再等于
+   * "账号不可用"——只要还有可花的 credits 就继续服务，只是排到最后，免得先花用户
+   * 的钱。未知档排在中间：它可能还有已含额度，但也不能顶掉一个已知还有套餐额度的
+   * 账号。已含额度一个都没有时才退到未知，再没有才用 credits。
+   */
+  protected override modelCandidates(
+    accounts: CodexPoolAccount[],
     now: number,
     triedAccountIds?: ReadonlySet<string>,
-  ): boolean {
-    if (!super.isEligible(account, now, triedAccountIds)) return false
-    const blockedUntil = this.quotaBlockedUntil?.(account, now)
-    return blockedUntil === undefined || blockedUntil <= now
+  ): CodexPoolAccount[] {
+    const included: CodexPoolAccount[] = []
+    const unknown: CodexPoolAccount[] = []
+    const prepaid: CodexPoolAccount[] = []
+    for (const account of super.modelCandidates(accounts, now, triedAccountIds)) {
+      const quota = this.modelQuota?.(account, now)
+      if (quota === 'included') included.push(account)
+      else if (quota === 'credits') prepaid.push(account)
+      else if (quota === undefined || quota <= now) unknown.push(account)
+    }
+    if (included.length > 0) return included
+    return unknown.length > 0 ? unknown : prepaid
   }
 
   /**

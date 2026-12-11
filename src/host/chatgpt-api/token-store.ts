@@ -1,8 +1,12 @@
-import fs from 'node:fs/promises'
 import path from 'node:path'
-import { isDeepStrictEqual } from 'node:util'
+import { isRecord } from '../common/json-utils.ts'
 import { dshHomeDir } from '../common/home.ts'
 import { mergeContextWindowOverrides, type ContextWindowOverridePatch } from '../common/context-window-overrides.ts'
+import {
+  VerifiedJsonSettingsStore,
+  parseNullableModelIdList,
+  parsePositiveContextOverrides,
+} from '../platform-token-store.ts'
 import {
   CHATGPT_API_DEFAULT_BASE_URL,
   isChatGptApiCacheTtl,
@@ -18,20 +22,20 @@ import {
 
 export interface ChatGptApiSettings {
   enabled: boolean
-  /** Normalized endpoint; always a valid http(s) origin with an optional path prefix. */
+  /** 规范化后的端点：始终是带可选路径前缀的合法 http(s) 源。 */
   baseUrl: string
-  /** null = every live model; [] = explicitly none. */
+  /** null 表示全部实时模型；[] 表示用户显式关掉了全部。 */
   enabledModelIds: string[] | null
   contextWindowOverrides: Record<string, number>
   defaultReasoningEffort: ChatGptApiReasoningEffort | null
-  /** null disables reasoning summaries; auto lets the model choose the detail. */
+  /** null 关闭推理摘要；auto 让模型自己选详细程度。 */
   reasoningSummary: ChatGptApiReasoningSummary | null
-  /** null leaves text.verbosity at the model default. */
+  /** null 时 text.verbosity 走模型默认值。 */
   verbosity: ChatGptApiVerbosity | null
-  /** Sends service_tier=priority when the account has priority access. */
+  /** 账号有优先通道时发送 service_tier=priority。 */
   fastMode: boolean
   serverCompaction: boolean
-  /** auto leaves the model default; 30m/12h use prompt_cache_options on 5.6+, 24h uses retention on older models. */
+  /** auto 走模型默认；30m/12h 在 5.6+ 上用 prompt_cache_options，24h 在旧模型上用 retention。 */
   cacheTtl: ChatGptApiCacheTtl
 }
 
@@ -46,10 +50,6 @@ export interface ChatGptApiSettingsPatch {
   fastMode?: boolean
   serverCompaction?: boolean
   cacheTtl?: ChatGptApiCacheTtl
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 export function chatGptApiSettingsPath(): string {
@@ -74,20 +74,12 @@ export function defaultChatGptApiSettings(): ChatGptApiSettings {
 export function parseChatGptApiSettings(value: unknown): ChatGptApiSettings {
   const fallback = defaultChatGptApiSettings()
   if (!isRecord(value)) return fallback
-  const overrides: Record<string, number> = {}
-  if (isRecord(value.contextWindowOverrides)) {
-    for (const [id, raw] of Object.entries(value.contextWindowOverrides)) {
-      if (typeof raw === 'number' && Number.isSafeInteger(raw) && raw > 0 && raw <= 10_000_000) overrides[id] = raw
-    }
-  }
   const baseUrl = normalizeChatGptApiBaseUrl(value.baseUrl)
   return {
     enabled: value.enabled !== false,
     baseUrl: baseUrl.ok ? baseUrl.value : fallback.baseUrl,
-    enabledModelIds: Array.isArray(value.enabledModelIds)
-      ? [...new Set(value.enabledModelIds.filter((id): id is string => typeof id === 'string' && id.trim() !== '').map(id => id.trim()))]
-      : null,
-    contextWindowOverrides: overrides,
+    enabledModelIds: parseNullableModelIdList(value.enabledModelIds),
+    contextWindowOverrides: parsePositiveContextOverrides(value.contextWindowOverrides, 10_000_000),
     defaultReasoningEffort: isChatGptApiReasoningEffort(value.defaultReasoningEffort) ? value.defaultReasoningEffort : null,
     reasoningSummary: value.reasoningSummary === null
       ? null
@@ -115,31 +107,19 @@ export function mergeChatGptApiSettings(current: ChatGptApiSettings, patch: Chat
   })
 }
 
-let writeSequence = 0
-export class ChatGptApiSettingsStore {
-  constructor(private readonly filePath: string = chatGptApiSettingsPath()) {}
-  path(): string { return this.filePath }
-  async read(): Promise<ChatGptApiSettings> {
-    try { return parseChatGptApiSettings(JSON.parse(await fs.readFile(this.filePath, 'utf8')) as unknown) }
-    catch { return defaultChatGptApiSettings() }
+/**
+ * 设置文件的读写交给共享实现：写入走独占权限的临时文件再改名，读回校验不一致
+ * 就报错，同一文件的并发写入串行化。这条线路只提供解析、默认值与合并三件事。
+ */
+export class ChatGptApiSettingsStore extends VerifiedJsonSettingsStore<ChatGptApiSettings, ChatGptApiSettingsPatch> {
+  constructor(filePath: string = chatGptApiSettingsPath()) {
+    super({
+      filePath,
+      defaults: defaultChatGptApiSettings,
+      parse: parseChatGptApiSettings,
+      merge: mergeChatGptApiSettings,
+      verifyFailedMessage: () => 'ChatGPT API settings write verification failed.',
+    })
   }
-  async write(settings: ChatGptApiSettings): Promise<void> {
-    const normalized = parseChatGptApiSettings(settings)
-    await fs.mkdir(path.dirname(this.filePath), { recursive: true })
-    writeSequence += 1
-    const temporary = this.filePath + '.tmp.' + process.pid + '.' + writeSequence
-    try {
-      await fs.writeFile(temporary, JSON.stringify(normalized, null, 2) + '\n', { encoding: 'utf8', mode: 0o600 })
-      await fs.rename(temporary, this.filePath)
-      const restored = parseChatGptApiSettings(JSON.parse(await fs.readFile(this.filePath, 'utf8')) as unknown)
-      if (!isDeepStrictEqual(restored, normalized)) throw new Error('ChatGPT API settings write verification failed.')
-    } finally {
-      await fs.unlink(temporary).catch(() => undefined)
-    }
-  }
-  async update(patch: ChatGptApiSettingsPatch): Promise<ChatGptApiSettings> {
-    const next = mergeChatGptApiSettings(await this.read(), patch)
-    await this.write(next)
-    return next
-  }
+  update(patch: ChatGptApiSettingsPatch): Promise<ChatGptApiSettings> { return this.updateSerialized(patch) }
 }

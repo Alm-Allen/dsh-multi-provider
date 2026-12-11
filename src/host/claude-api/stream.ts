@@ -16,22 +16,14 @@
  *   error (assertClaudeApiStreamComplete), never a success.
  */
 
+import { asString, isRecord, safeJsonParse as safeJson } from '../common/json-utils.ts'
 import { LlmError, type OutboundContentBlock, type StreamChunk, type TokenUsage } from '../common/llm-compat.ts'
 import { toToolCallId } from '../common/brand-compat.ts'
 
 type Block = Record<string, unknown>
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-function asString(value: unknown): string | undefined {
-  return typeof value === 'string' ? value : undefined
-}
 function asCount(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined
-}
-function safeJson(text: string): unknown {
-  try { return JSON.parse(text) as unknown } catch { return undefined }
 }
 function validArguments(text: string): boolean {
   return isRecord(safeJson(text === '' ? '{}' : text))
@@ -46,6 +38,8 @@ interface PendingServerTool { replay: Block; arguments: string }
 export interface ClaudeApiCompactionEvent { content: string; signature: string; toolChanges?: unknown }
 
 export interface ClaudeApiStreamState {
+  /** Model id that produced this stream, recorded in replayState for the replay guard. */
+  model?: string
   blocks: OutboundContentBlock[]
   openText: Map<number, OpenText>
   tools: Map<number, PendingTool>
@@ -72,8 +66,11 @@ export interface ClaudeApiStreamState {
   hasToolCall: boolean
 }
 
-export function createClaudeApiStreamState(): ClaudeApiStreamState {
+export function createClaudeApiStreamState(model?: string): ClaudeApiStreamState {
   return {
+    // Recorded so the replay guard can refuse a signature issued for another
+    // model; omitted rather than stored empty when the caller named none.
+    ...(model !== undefined && model.trim() !== '' ? { model: model.trim() } : {}),
     blocks: [], openText: new Map(), tools: new Map(), thinking: new Map(), serverTools: new Map(),
     replayBlocks: [], compaction: null,
     sawMessageStart: false, sawMessageStop: false, finishReason: null, stopExplanation: null,
@@ -209,7 +206,14 @@ export function closeClaudeApiStream(state: ClaudeApiStreamState): StreamChunk[]
       : state.hasToolCall || state.finishReason === 'tool_use' ? { kind: 'tool-calls' as const } : { kind: 'stop' as const }
   out.push({
     type: 'finish', reason,
-    replayState: { response: { provider: 'claude-api', protocol: 'anthropic' }, blocks: Array.from(state.replayBlocks, block => block ?? null) },
+    replayState: {
+      response: {
+        provider: 'claude-api',
+        protocol: 'anthropic',
+        ...(state.model === undefined ? {} : { model: state.model }),
+      },
+      blocks: Array.from(state.replayBlocks, block => block ?? null),
+    },
   })
   return out
 }

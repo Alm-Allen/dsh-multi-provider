@@ -88,6 +88,21 @@ export interface PoolStorageDefaults {
 let defaults: PoolStorageDefaults = { mode: () => DEFAULT_POOL_STORAGE_MODE }
 
 /**
+ * 等部署级存储选择就位。
+ *
+ * 单 Key / CLI 线路的凭据库要在自己的 resolve 之前等这一步，
+ * 否则会读到进程启动时的默认值，把用户配的 'credentials' 当成没配。
+ */
+export function poolStorageReady(): Promise<void> {
+  return defaults.ready?.() ?? Promise.resolve()
+}
+
+/** 取当前的 DSH 凭据库 seam；宿主没有该服务时返回 undefined（不是抛错）。 */
+export function poolStorageCredentials(): CredentialsRecordSeam | undefined {
+  return defaults.credentials?.()
+}
+
+/**
  * Revision of the deployment-wide choice.
  *
  * Every resolved pool remembers the revision it resolved under and re-resolves
@@ -203,11 +218,22 @@ export function poolStorageEncrypted(backend: PoolStorageBackend): boolean {
  * process is the normal case (one `DSH_HOME`, one host), and it is stated here
  * rather than implied away.
  */
+/** 调用方自定义的错误文案；不传就用 pool 自己的两条通用提示。 */
+export interface CredentialsRecordMessages {
+  invalidRecord: string | (() => string)
+  invalidPayload: string | (() => string)
+}
+
+function messageOf(message: string | (() => string)): string {
+  return typeof message === 'function' ? message() : message
+}
+
 export class CredentialsRecordStore<T> implements CredentialStore<T> {
   constructor(
     private readonly seam: CredentialsRecordSeam,
     private readonly key: string,
     private readonly parse: (value: unknown) => T,
+    private readonly messages?: CredentialsRecordMessages,
   ) {}
 
   /** The `<scope>/<id>` address this pool occupies; a location, never a credential. */
@@ -218,14 +244,21 @@ export class CredentialsRecordStore<T> implements CredentialStore<T> {
   async load(): Promise<T | null> {
     const record = await this.seam.readRecord(this.key)
     if (record === undefined) return null
-    if (record.kind !== 'grant') throw new CorruptStoredDocumentError('pool record is not a grant')
+    // 文案可由调用方覆盖：同一份"记录损坏"在设置卡上要按线路说人话，
+    // 落到日志里的通用句子反而不重要。
+    if (record.kind !== 'grant') {
+      throw new CorruptStoredDocumentError(messageOf(this.messages?.invalidRecord ?? 'pool record is not a grant'))
+    }
     try {
       return this.parse(record.payload)
     } catch (error) {
       // Typed as CORRUPT, not unavailable: a document that does not parse is what
       // the next write repairs, while a seam that did not answer must not be
       // treated as an empty pool.
-      throw new CorruptStoredDocumentError('DSH credential store pool payload is invalid', { cause: error })
+      throw new CorruptStoredDocumentError(
+        messageOf(this.messages?.invalidPayload ?? 'DSH credential store pool payload is invalid'),
+        { cause: error },
+      )
     }
   }
 

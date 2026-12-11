@@ -331,6 +331,33 @@ export class QoderAccountPool extends AccountPoolCore<
   }
 
   /**
+   * 单区域模型：区域偏好与选号共用同一次号池读取。
+   *
+   * 先 `accountIdsInRegions` 再 `getEffectiveCredential` 会把同一份号池读两遍，
+   * 而这两遍之间没有任何东西会变——一个请求为同一份数据付了两次存储往返。
+   */
+  async getEffectiveCredentialForRegions(
+    regions: readonly QoderRegion[],
+    excludeIds?: ReadonlySet<string>,
+    fetchFn: typeof fetch = fetch,
+    selection?: AccountSelectionHint,
+  ): Promise<{ account: QoderPoolAccount; credentials: QoderCredentials }> {
+    if (regions.length === 0) return this.getEffectiveCredential(excludeIds, fetchFn, selection)
+    const data = await this.read()
+    const wanted = new Set(regions)
+    const regionIds = data.accounts.filter((account) => wanted.has(account.region)).map((account) => account.id)
+    const preferred = [...new Set([...regionIds, ...(selection?.preferAccountIds ?? [])])]
+    return this.getEffectiveAccount(
+      excludeIds,
+      fetchFn,
+      false,
+      undefined,
+      preferred.length === 0 ? selection : { preferAccountIds: preferred },
+      data,
+    )
+  }
+
+  /**
    * 此刻仍有可用 SOTA 专属积分的账号。
    *
    * 逐账号读额度而不是只看当前账号：SOTA 请求必须硬过滤整个池。读不到额度、凭据不可用、

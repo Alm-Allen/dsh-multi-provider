@@ -95,6 +95,7 @@ import {
   type QoderPreferenceStore,
   type QoderSettingsPatch,
 } from './token-store.ts'
+import { loadQoderOutputBudget, resolveQoderOutputTokens, type QoderOutputBudget } from './output-budget.ts'
 import { DISCOVERY_TIMEOUT_MS, PROVIDER_NAME, regionSupportsDeviceLogin } from './types.ts'
 
 const MAX_BODY_BYTES = 64 * 1024
@@ -277,6 +278,8 @@ export interface QoderStatusSources {
   quotaError: string | null
   /** 本进程累计的缓存用量；尚无样本时为 undefined（客户端据此渲染占位符）。 */
   cacheStats: QoderCacheStatsDto | undefined
+  /** 当前状态账号的 QCS 输出预算；没有可用账号时不提供。 */
+  outputBudget?: QoderOutputBudget
 }
 
 /**
@@ -327,6 +330,10 @@ export async function getQoderStatus(
     models: catalogModelOptions(sources.catalog, {
       enabledModelIds,
       contextWindowOverrides: settingsValue.contextWindowOverrides,
+      // 卡片与选择器报的是同一个预算：宿主已拿到 QCS 覆盖时按它算，否则按目录声明。
+      ...(sources.outputBudget === undefined
+        ? {}
+        : { outputTokens: (entry: QoderModelEntry) => resolveQoderOutputTokens(entry.upstreamKey, entry.catalogMaxTokens, sources.outputBudget) }),
     }),
     // 三态如实下发：null 也是一个值（客户端据此区分「没挑过」与「全关」）。
     enabledModelIds,
@@ -642,6 +649,22 @@ export function registerQoderRoutes(
   }
 
   /**
+   * 状态账号的 QCS 输出预算。
+   *
+   * 读不到（没有池、账号已拒、配置服务不可用）一律回 undefined：卡片这时按目录声明
+   * 渲染预算，与适配器在同样条件下回默认预算的选择保持一致。
+   */
+  const readOutputBudget = async (accountId: string | undefined): Promise<QoderOutputBudget | undefined> => {
+    if (accountPool === undefined || accountId === undefined) return undefined
+    const credentials = await accountPool.getFreshCredential(accountId, options.fetchFn ?? fetch).catch(() => null)
+    if (credentials === null) return undefined
+    return loadQoderOutputBudget(upstreamCredentialOf(credentials), {
+      ...(options.fetchFn === undefined ? {} : { fetchFn: options.fetchFn }),
+      env: options.env,
+    })
+  }
+
+  /**
    * 组装一次状态，并顺带回答「这一次应答背后该不该拉目录」。
    *
    * 两件事刻意由同一次读决定：判定要用的号池切片与区域只有这里面有，分开再算
@@ -666,6 +689,9 @@ export function registerQoderRoutes(
     // 在读 catalog **之前**判定：cachedQoderModelCatalog 在缓存为空时会回落
     // 随包表，读完之后就再也看不出「空」了。
     const catalogWanted = catalogNeedsRefresh(pool, region)
+    // 输出预算跟着状态账号走：卡片上报的预算必须与适配器实际用的一致，
+    // 否则用户会看到一个选择器说 64K、实际却按 32K 发的自相矛盾状态。
+    const outputBudget = await readOutputBudget(account?.id)
     const status = await getQoderStatus({
       options: accountPool === undefined ? { ...options, accountPool: undefined } : options,
       settings,
@@ -681,6 +707,7 @@ export function registerQoderRoutes(
       // 池里没有账号时不存在「额度读失败」这回事：探活会先报「号池中没有账号」。
       quotaError: pool.accounts.length === 0 ? null : quotaError,
       cacheStats: readQoderCacheStats(),
+      ...(outputBudget === undefined ? {} : { outputBudget }),
     })
     return { status, catalogWanted }
   }

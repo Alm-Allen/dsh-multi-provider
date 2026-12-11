@@ -132,15 +132,22 @@ describe('buildQoderChatRequest', () => {
     )
     expect(withTemp.parameters).toEqual({ max_tokens: 1000, temperature: 0.5 })
     const plain = buildQoderChatRequest(options(), undefined as never, DEFAULT_QODER_WIRE_REQUEST_OPTIONS, CTX)
-    expect(plain.parameters).toEqual({ max_tokens: 32768 })
-    // DSH 的模型元数据仍可能给 131072：发送前必须钳到上游接受的 [1, 32768]。
+    expect(plain.parameters).toEqual({ max_tokens: 32_000 })
+    // DSH 的模型元数据仍可能给 131072：发送前钳到本次解析出的模型预算。
     const oversized = buildQoderChatRequest(
       options({ maxTokens: 131_072 }),
       undefined as never,
-      DEFAULT_QODER_WIRE_REQUEST_OPTIONS,
+      { ...DEFAULT_QODER_WIRE_REQUEST_OPTIONS, defaultMaxTokens: 64_000 },
       CTX,
     )
-    expect(oversized.parameters).toEqual({ max_tokens: 32768 })
+    expect(oversized.parameters).toEqual({ max_tokens: 64_000 })
+    const belowCap = buildQoderChatRequest(
+      options({ maxTokens: 48_000 }),
+      undefined as never,
+      { ...DEFAULT_QODER_WIRE_REQUEST_OPTIONS, defaultMaxTokens: 64_000 },
+      CTX,
+    )
+    expect(belowCap.parameters).toEqual({ max_tokens: 48_000 })
   })
 })
 

@@ -354,6 +354,38 @@ export class KimiCodeAccountPool extends AccountPoolCore<
   }
 
   /**
+   * Pick an account while letting the caller derive its affinity hint from the
+   * SAME pool snapshot.
+   *
+   * The cache-affinity path used to read the pool once for the account scopes
+   * and again for the selection, so every request paid two reads of the same
+   * encrypted document to answer one question. Passing the snapshot down keeps
+   * one read per rotation attempt and still gives every retry a fresh snapshot.
+   *
+   * A snapshot that cannot be read is not this method's problem to report: the
+   * hint is optional, so the plain path runs and lets the rotation report the
+   * pool failure itself rather than this wrapper inventing a second message.
+   *
+   * @param deriveHint - turns the snapshot into this request's preference, or
+   *   undefined when the prefix cache has nothing useful to say.
+   */
+  async getEffectiveCredentialWithHint(
+    excludeIds: ReadonlySet<string> | undefined,
+    fetchFn: typeof fetch,
+    options: AccountPoolRefreshOptions | undefined,
+    deriveHint: (data: PoolData<KimiCodePoolAccount>) => AccountSelectionHint | undefined | Promise<AccountSelectionHint | undefined>,
+  ): Promise<{ account: KimiCodePoolAccount; credentials: KimiCodeCredentials }> {
+    let data: PoolData<KimiCodePoolAccount>
+    try {
+      data = await this.read()
+    } catch {
+      return this.getEffectiveCredential(excludeIds, fetchFn, options)
+    }
+    const selection = await deriveHint(data)
+    return this.getEffectiveAccount(excludeIds, fetchFn, false, options, selection, data)
+  }
+
+  /**
    * Every pooled account's id with the region that decides its prefix group.
    *
    * The cache-affinity routing needs exactly two facts per account — which one

@@ -36,6 +36,7 @@ import type {
   StepCodeProfile,
   StepCodeReasoningEffort,
 } from '../../shared/step-code-contracts.ts'
+import { isRecord, optionalString as nonEmptyString } from '../common/json-utils.ts'
 import {
   DEFAULT_CONTEXT_WINDOW,
   MODEL_DEFAULTS,
@@ -257,18 +258,10 @@ interface UpstreamModelRecord {
   description?: unknown
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
 function positiveInt(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) && value > 0
     ? Math.round(value)
     : undefined
-}
-
-function nonEmptyString(value: unknown): string | undefined {
-  return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined
 }
 
 /**

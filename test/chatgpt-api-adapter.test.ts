@@ -159,4 +159,49 @@ describe('ChatGPT API adapter', () => {
     expect(String(fetchFn.mock.calls[1]?.[0])).toBe('https://second.example/v1/responses')
     expect(new Headers(fetchFn.mock.calls[1]?.[1]?.headers).get('authorization')).toBe('Bearer sk-second')
   })
+
+  it('never fails over across keys for a request-shape refusal such as a context overflow', async () => {
+    await pool.saveAccount({ baseUrl: 'https://first.example', apiKey: 'sk-first' })
+    await pool.saveAccount({ baseUrl: 'https://second.example', apiKey: 'sk-second' })
+    // 两个账号、两次请求机会：如果实现会换号重试，fetchFn 会被调用两次。
+    const fetchFn = vi.fn(async () => new Response(
+      JSON.stringify({ error: { message: "This model's maximum context length is 1050000 tokens. However, your messages resulted in 1200000 tokens." } }),
+      { status: 400 },
+    ))
+    const adapter = new ChatGptApiAdapter(pool, settingsStore, catalog, { fetchFn: fetchFn as unknown as typeof fetch })
+    await expect(collect(adapter.stream(options()))).rejects.toMatchObject({ code: 'CONTEXT_WINDOW_EXCEEDED' })
+    expect(fetchFn).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not fail over once a chunk has already reached the caller', async () => {
+    await pool.saveAccount({ baseUrl: 'https://first.example', apiKey: 'sk-first' })
+    await pool.saveAccount({ baseUrl: 'https://second.example', apiKey: 'sk-second' })
+    let attempt = 0
+    const fetchFn = vi.fn(async () => {
+      attempt += 1
+      if (attempt > 1) return sse('second-account')
+      // 第一段已经吐给调用方，随后流断在半路。
+      const body = 'data: ' + JSON.stringify({ type: 'response.output_text.delta', delta: 'partial' }) + '\n\n'
+      return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } })
+    })
+    const adapter = new ChatGptApiAdapter(pool, settingsStore, catalog, { fetchFn: fetchFn as unknown as typeof fetch })
+    const seen: string[] = []
+    await expect((async () => {
+      for await (const chunk of adapter.stream(options())) {
+        if (chunk.type === 'text-delta') seen.push(chunk.text)
+      }
+    })()).rejects.toBeTruthy()
+    // 前半段答案不能被一个新账号的后半段接上。
+    expect(seen).toEqual(['partial'])
+    expect(fetchFn).toHaveBeenCalledTimes(1)
+  })
+
+  it('stamps the provider and the model on the replay envelope', async () => {
+    await pool.saveAccount({ baseUrl: 'https://first.example', apiKey: 'sk-one' })
+    const fetchFn = vi.fn(async () => sse('hello'))
+    const adapter = new ChatGptApiAdapter(pool, settingsStore, catalog, { fetchFn: fetchFn as unknown as typeof fetch })
+    const chunks = await collect(adapter.stream(options()))
+    const finish = chunks.find(chunk => chunk.type === 'finish') as { replayState?: { response?: Record<string, unknown> } }
+    expect(finish.replayState?.response).toMatchObject({ provider: 'chatgpt-api', model: MODEL })
+  })
 })

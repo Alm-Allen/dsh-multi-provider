@@ -17,6 +17,7 @@ import { createHash } from 'node:crypto'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { dshHomeDir } from '../common/home.ts'
+import { isRecord } from '../common/json-utils.ts'
 import type {
   StepCodeCampaignState,
   StepCodeCampaignStatusDto,
@@ -84,10 +85,6 @@ interface CampaignRequestOptions {
   readonly fetchFn?: typeof fetch
   readonly signal?: AbortSignal
   readonly env?: NodeJS.ProcessEnv
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function text(value: unknown): string | undefined {

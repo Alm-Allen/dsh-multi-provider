@@ -74,6 +74,7 @@ import {
   STEP_CODE_PROMPT_CACHE_KEY_MAX_LENGTH,
   type StepCodeReasoningEffort,
 } from '../../shared/step-code-contracts.ts'
+import { asString, isRecord, safeJsonParse } from '../common/json-utils.ts'
 import { CONTEXT_OVERFLOW_CODE, isContextOverflow, isHttpContextOverflow } from '../common/context-overflow.ts'
 import {
   extractSystemText,
@@ -117,22 +118,6 @@ export type { StepCodeReasoningEffort as StepCodeEffort }
 // ---------------------------------------------------------------------------
 // Small readers
 // ---------------------------------------------------------------------------
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function asString(value: unknown): string | undefined {
-  return typeof value === 'string' ? value : undefined
-}
-
-function safeJsonParse(text: string): unknown {
-  try {
-    return JSON.parse(text) as unknown
-  } catch {
-    return undefined
-  }
-}
 
 /** Drop NUL, which several gateways reject inside a prompt or an argument. */
 function sanitizeText(text: string): string {

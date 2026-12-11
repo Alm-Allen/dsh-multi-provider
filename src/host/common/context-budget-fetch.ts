@@ -3,7 +3,18 @@
  * Only explicit wire output controls and provider-confirmed counts qualify.
  * HTTP success/SSE, auth, quota, and byte-limit failures retain their old paths.
  */
-export function fetchWithContextBudgetRecovery(fetchFn: typeof fetch): typeof fetch {
+export interface ContextBudgetRecoveryOptions {
+  /**
+   * 自定义 JSON 序列化器。带请求签名的线路（如 CodeArts 的 SDK-HMAC）在重试前
+   * 必须用新的 body 重算签名，否则重试请求会被上游按签名不符拒绝。
+   */
+  readonly serializeBody?: (body: Record<string, unknown>) => string
+}
+
+export function fetchWithContextBudgetRecovery(
+  fetchFn: typeof fetch,
+  options?: ContextBudgetRecoveryOptions,
+): typeof fetch {
   return async (input, init) => {
     const response = await fetchFn(input, init)
     if (response.status !== 400 && response.status !== 422) return response
@@ -31,7 +42,9 @@ export function fetchWithContextBudgetRecovery(fetchFn: typeof fetch): typeof fe
     }
     init.signal?.throwIfAborted()
     await response.body?.cancel().catch(() => undefined)
-    return fetchFn(input, { ...init, body: JSON.stringify({ ...body, [key]: reduced }) })
+    const nextBody = { ...body, [key]: reduced }
+    const serialized = options?.serializeBody !== undefined ? options.serializeBody(nextBody) : JSON.stringify(nextBody)
+    return fetchFn(input, { ...init, body: serialized })
   }
 }
 
@@ -66,11 +79,29 @@ function reducedOutputBudget(detail: string, requested: number): number | undefi
   let message: string | undefined
   try { message = diagnosticMessage(JSON.parse(detail)) } catch { message = detail }
   if (message === undefined) return undefined
-  const match = /maximum context length is ([\d,]+) tokens[\s\S]*?requested ([\d,]+) tokens[\s\S]*?\(([\d,]+) in the messages, ([\d,]+) in the completion\)/i.exec(message)
-  if (match === null) return undefined
-  const [window, total, prompt, completion] = match.slice(1).map(value => Number(value.replaceAll(',', '')))
-  if (![window, total, prompt, completion].every(value => Number.isSafeInteger(value) && value! > 0)) return undefined
-  if (completion !== requested || prompt! + completion! !== total || total! <= window!) return undefined
+  // 两种上游形状都读：OpenAI 给出 窗口/合计/输入/输出 四段，
+  // Anthropic 只给 "输入 + max_tokens > 窗口" 三段。少认一种就少恢复一条线路。
+  const openAiMatch = /maximum context length is ([\d,]+) tokens[\s\S]*?requested ([\d,]+) tokens[\s\S]*?\(([\d,]+) in the messages, ([\d,]+) in the completion\)/i.exec(message)
+  let window: number | undefined
+  let prompt: number | undefined
+  let completion: number | undefined
+  if (openAiMatch !== null) {
+    const [w, total, p, c] = openAiMatch.slice(1).map(value => Number(value.replaceAll(',', '')))
+    if (![w, total, p, c].every(value => Number.isSafeInteger(value) && value! > 0)) return undefined
+    if (p! + c! !== total) return undefined
+    window = w
+    prompt = p
+    completion = c
+  } else {
+    const anthropicMatch = /input length and `?max_tokens`? exceed context limit:\s*([\d,]+)\s*\+\s*([\d,]+)\s*>\s*([\d,]+)/i.exec(message)
+    if (anthropicMatch === null) return undefined
+    const [p, c, w] = anthropicMatch.slice(1).map(value => Number(value.replaceAll(',', '')))
+    if (![w, p, c].every(value => Number.isSafeInteger(value) && value! > 0)) return undefined
+    window = w
+    prompt = p
+    completion = c
+  }
+  if (completion !== requested || prompt! + completion! <= window!) return undefined
   const available = window! - prompt! - 1024
   // Keep a useful output budget; a nearly full prompt belongs to host compaction.
   return available >= 1024 && available < requested ? available : undefined

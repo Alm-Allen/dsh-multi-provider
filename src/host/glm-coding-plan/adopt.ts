@@ -61,6 +61,7 @@
  */
 
 import { createDecipheriv, createHash } from 'node:crypto'
+import { isRecord } from '../common/json-utils.ts'
 // 绝不要把这一行放宽成 fs 命名空间对象，也不要用 star-import 引入 node:fs/promises：
 // 「按名导入」正是上面「永不写入」那条规则可被一眼看出的形式，而测试正是按这份源码文本断言它。
 import { readFile, stat } from 'node:fs/promises'
@@ -181,10 +182,6 @@ export const ADOPT_REASON_HINTS: Readonly<Record<GlmAdoptReason, string>> = {
 // ---------------------------------------------------------------------------
 // 小工具
 // ---------------------------------------------------------------------------
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 /** 一段去空白后非空的字符串，或 undefined。 */
 function nonEmptyString(value: unknown): string | undefined {

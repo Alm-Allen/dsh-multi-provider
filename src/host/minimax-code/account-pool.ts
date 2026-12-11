@@ -34,10 +34,13 @@ import {
   AccountPoolCore,
   normalizeRotationStrategy,
   type AccountPoolHooks,
+  type AccountPoolRefreshOptions,
+  type AccountSelectionHint,
   type PoolAccountShape,
   type PoolData,
 } from '../common/account-pool.ts'
 import { isSameOriginMutation } from '../common/same-origin.ts'
+import { isRecord } from '../common/json-utils.ts'
 import type { CredentialStore } from '../token-store.ts'
 import {
   MinimaxCodeCredentialStore,
@@ -107,10 +110,6 @@ export interface MinimaxCodeAccountSummaryDto extends PoolAccountSummaryDto {
  */
 export function minimaxCodePoolPath(): string {
   return path.join(dshHomeDir(), 'storages', 'minimax-code-pool.json')
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function optionalString(record: Record<string, unknown>, key: string): string | undefined {
@@ -585,12 +584,20 @@ export class MinimaxCodeAccountPool extends AccountPoolCore<
   override async getEffectiveAccount(
     excludeIds?: ReadonlySet<string>,
     fetchFn: typeof fetch = fetch,
+    forceRefresh = false,
+    options?: AccountPoolRefreshOptions,
+    selection?: AccountSelectionHint,
+    preloaded?: PoolData<MinimaxCodePoolAccount>,
   ): Promise<{ account: MinimaxCodePoolAccount; credentials: MinimaxCodeCredentials }> {
-    const data = await this.read()
+    let data = preloaded ?? await this.read()
     if (data.accounts.some(isMarkedFailed)) {
-      await this.healStaleAuthFailures(data).catch(() => undefined)
+      const healed = await this.healStaleAuthFailures(data).catch(() => false)
+      // The heal commits through its own transaction, so the snapshot this call
+      // was handed is stale the moment it lands. Only that path pays a second
+      // read; the ordinary request still reads the pool exactly once.
+      if (healed) data = await this.read()
     }
-    return await super.getEffectiveAccount(excludeIds, fetchFn)
+    return await super.getEffectiveAccount(excludeIds, fetchFn, forceRefresh, options, selection, data)
   }
 
   /**

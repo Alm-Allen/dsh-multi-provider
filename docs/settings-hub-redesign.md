@@ -3,16 +3,17 @@
 > 状态：已确认的决策基线。任何后续会话改设置页前，先读本文件。
 > 入口变更：本文件写作时这张页面挂在 `settings.section`（设置栏的「订阅服务」），现已迁到插件管理页的 `plugins.bundle.config`，key 为包名 `@alm-allen/dsh-multi-provider`。页面骨架、导航状态机与卡片语言都没变，只是外壳换了；下文凡称「设置页」处，都读作这一页。
 >
-> bundle 级而非 row 级是有意的：包页面上它在组件行之前，少一次点击；页首还多了一行不属于任何线路的整包开关（精简思考示范），它读的是本插件 `Config` 字段，按 loader 条目 id `dsh-multi-provider` 取表单。
+> bundle 级而非 row 级是有意的：包页面上它在组件行之前，少一次点击。整包开关（精简思考）不在这里，见下。
 > 决策来源：2026-10-06 与用户的四轮确认（Logo=复用 claude-style 品牌 SVG；数据=新增 host 聚合路由；范围=Hub 重绘+全部线路的模型列表；导航=替换式+顶部返回条）。
 
 ## 1. 信息架构
 
 ```
 插件管理页（设置 › 插件 › @alm-allen/dsh-multi-provider › 包页面；plugins.bundle.config）
-├── 整包开关 HubGlobalSettings  ← 不属于任何线路的那一个开关（精简思考示范）
 ├── 概览层 HubOverview          ← 开屏页，QQ邮箱式供应商卡片列表
 └── 二级层 ProviderDetail       ← 替换式钻取，顶部返回条 + 现有 Section 原样挂载
+
+> 原先挂在页首的整包开关（精简思考，`HubGlobalSettings`）已移出本页：它现在注册在 composer 模型菜单的 `conversation.input.model.options` 接缝上（`src/client/hub/SeedMenuSwitch.tsx`），与模型、推理等级两行并列。理由是这个开关决定"请求怎么思考"，用户决定这件事时人在模型菜单里，而不是在插件管理页。
 ```
 
 - **概览层只承载两个交互**：卡片上的启用开关（toggle）、点击卡片钻取二级页。其余一切（账号、配额、模型、代理……）都在二级页。

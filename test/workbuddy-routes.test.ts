@@ -318,7 +318,7 @@ describe('WorkBuddy request headers', () => {
       accessToken: 't', domain: 'copilot.tencent.com', uid: 'u1', enterpriseId: 'e1', backend: 'https://copilot.tencent.com',
     })
     // Measured: the IDE identity is rejected by /v3/config with code 12403.
-    expect(headers['user-agent']).toBe('CLI/2.63.2 CodeBuddy/2.63.2')
+    expect(headers['user-agent']).toBe('CLI/2.176.0 CodeBuddy/2.176.0')
     expect(headers.authorization).toBe('Bearer t')
     expect(headers['x-user-id']).toBe('u1')
     expect(headers['x-domain']).toBe('copilot.tencent.com')

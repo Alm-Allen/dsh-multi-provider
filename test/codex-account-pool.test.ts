@@ -707,4 +707,49 @@ describe('Codex pool request paths', () => {
     expect((await pool.read()).accounts.find((entry) => entry.id === second.id)?.lastUsedAt).toBeUndefined()
     oauth.dispose()
   })
+
+  it('serves a spent plan from its own credits, but only after accounts with included quota', async () => {
+    const { pool } = harness()
+    const prepaid = await pool.addAccount(credential(1))
+    const included = await pool.addAccount(credential(2))
+    const unknown = await pool.addAccount(credential(3))
+    await pool.setPrimary(prepaid.id)
+
+    // 账号 1 套餐用完但有可花的 credits；账号 2 还有套餐额度；账号 3 没有快照。
+    pool.setModelQuota((account) => {
+      if (account.id === prepaid.id) return 'credits'
+      if (account.id === included.id) return 'included'
+      return undefined
+    })
+    const firstPick = await pool.getEffectiveAccount()
+    expect(firstPick.account.id).toBe(included.id)
+
+    // 已知套餐额度一个不剩时退到"未知"，而不是直接花用户的钱。
+    pool.setModelQuota((account) => {
+      if (account.id === prepaid.id) return 'credits'
+      if (account.id === included.id) return 9_999_999_999_999
+      return undefined
+    })
+    const secondPick = await pool.getEffectiveAccount()
+    expect(secondPick.account.id).toBe(unknown.id)
+
+    // 未知与已知套餐都不可用时，才用自有 credits 继续。
+    pool.setModelQuota((account) => {
+      if (account.id === prepaid.id) return 'credits'
+      if (account.id === included.id) return 9_999_999_999_999
+      return 9_999_999_999_999
+    })
+    const thirdPick = await pool.getEffectiveAccount()
+    expect(thirdPick.account.id).toBe(prepaid.id)
+  })
+
+  it('keeps setQuotaBlockedUntil as a reset-only alias of setModelQuota', async () => {
+    const { pool } = harness()
+    const spent = await pool.addAccount(credential(1))
+    const open = await pool.addAccount(credential(2))
+    await pool.setPrimary(spent.id)
+    pool.setQuotaBlockedUntil((account) => (account.id === spent.id ? Date.now() + 3_600_000 : undefined))
+    const pick = await pool.getEffectiveAccount()
+    expect(pick.account.id).toBe(open.id)
+  })
 })

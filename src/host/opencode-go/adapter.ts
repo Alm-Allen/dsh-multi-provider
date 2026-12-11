@@ -1,3 +1,4 @@
+import { readStreamLines } from '../common/sse-reader.ts'
 import { LlmAdapter, ReasoningEffortId, resolveRetryPolicy, type GenerateOptions, type LlmModelInfo, type LlmProviderInfo, type LlmResolvedModelInfo, type PreparedAdapterCall, type ResolvedRetryPolicy, type StreamChunk } from '@deepseek-ai/dsh-llm'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { localizedProviderName } from '../common/i18n/index.ts'
@@ -30,10 +31,9 @@ export interface OpenCodeGoAdapterOptions {
 }
 
 /**
- * Body wording that marks a 429 as a shared upstream overload rather than an
- * account's own rate limit. OpenCode Go answers both with 429, so only the body
- * separates them; cooling an account for an overload would take it out of
- * rotation for a condition no local action can change.
+ * 把 429 判成"上游整体过载"而不是"这个账号自己的限流"的正文措辞。
+ * OpenCode Go 两者都回 429，只有正文能分开；为一次过载把账号冷却掉，
+ * 等于因为一个本地动作改不了的情况把它踢出轮换。
  */
 const UPSTREAM_OVERLOAD_PATTERNS = [
   /\binference service is overloaded\b/i,
@@ -61,7 +61,7 @@ export class OpenCodeGoAdapter extends LlmAdapter {
   private readonly settingsStore: OpenCodeGoSettingsStore
   private readonly catalog: OpenCodeGoCatalogManager
   private readonly options: OpenCodeGoAdapterOptions
-  /** An auxiliary request names no effort; this lets it reuse the session's level so the prefix cache still hits. */
+  /** 辅助请求不带思考档位；让它沿用会话里那一档，前缀缓存才继续命中。 */
   private readonly effortMemory = new SessionEffortMemory()
   constructor(settingsStore: OpenCodeGoSettingsStore = new OpenCodeGoSettingsStore(), catalog: OpenCodeGoCatalogManager = new OpenCodeGoCatalogManager(), options: OpenCodeGoAdapterOptions = {}) {
     super()
@@ -167,8 +167,8 @@ export class OpenCodeGoAdapter extends LlmAdapter {
           await this.pool.markAuthFailed(picked.account.id, failure.message).catch(() => undefined)
           if (!produced && await this.pool.hasAnotherAvailableAccount(tried)) continue
         }
-        // A shared upstream overload arrives as 429 too, but it is not this
-        // account's own limit: cooling it down or rotating cannot change it.
+        // 上游整体过载也走 429，但那是所有账号共享的状态：
+        // 冷却这个账号或换一个账号都改变不了它。
         if (failure.code === 'RATE_LIMIT') {
           await this.pool.markCooldown(picked.account.id, retryAfterMs(response.headers) ?? OPENCODE_GO_COOLDOWN_MS, failure.message).catch(() => undefined)
           if (!produced && await this.pool.hasAnotherAvailableAccount(tried)) continue
@@ -196,38 +196,20 @@ export class OpenCodeGoAdapter extends LlmAdapter {
         return
       }
       if (response.body === null) throw new LlmError('OpenCode Go returned an empty response body.', 'PROVIDER_ERROR')
-      const reader = response.body.getReader()
-      const decoder = new TextDecoder()
       const driver = createOpenCodeGoLineDriver(protocol)
-      let buffer = ''
-      try {
-        while (true) {
-          const { done, value } = await reader.read()
-          if (done) break
-          if (value !== undefined && value.byteLength > 0) activity?.pulse()
-          buffer += decoder.decode(value, { stream: true })
-          const lines = buffer.split('\n')
-          buffer = lines.pop() ?? ''
-          for (const line of lines) {
-            activity?.pulse()
-            for (const chunk of driver.process(line)) { produced = true; yield chunk }
-            if (driver.finished()) {
-              await this.finishAccount(picked.account, entry, driver.billingSource(), driver.allowance())
-              return
-            }
-          }
+      for await (const line of readStreamLines(response.body, { activity, cancelOnEarlyReturn: true })) {
+        for (const chunk of driver.process(line)) { produced = true; yield chunk }
+        if (driver.finished()) {
+          await this.finishAccount(picked.account, entry, driver.billingSource(), driver.allowance())
+          return
         }
-        buffer += decoder.decode()
-        if (buffer.trim() !== '') for (const line of buffer.split('\n')) for (const chunk of driver.process(line)) { produced = true; yield chunk }
-        if (!driver.finished()) {
-          driver.assertComplete()
-          for (const chunk of driver.close()) { produced = true; yield chunk }
-        }
-        await this.finishAccount(picked.account, entry, driver.billingSource(), driver.allowance())
-        return
-      } finally {
-        void reader.cancel().catch(() => undefined)
       }
+      if (!driver.finished()) {
+        driver.assertComplete()
+        for (const chunk of driver.close()) { produced = true; yield chunk }
+      }
+      await this.finishAccount(picked.account, entry, driver.billingSource(), driver.allowance())
+      return
     }
   }
 

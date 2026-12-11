@@ -1,3 +1,4 @@
+import { isRecord } from '../common/json-utils.ts'
 import type { ClaudeApiConnectionDto } from '../../shared/claude-api-contracts.ts'
 import { claudeCodeFirstPartyHeaders, type ClaudeCodeFirstPartyContext } from '../common/claude-code-first-party.ts'
 import { parseClaudeApiModelListing, type ClaudeApiModelEntry } from './model-catalog.ts'
@@ -60,9 +61,6 @@ export interface ClaudeApiErrorDetail {
   code: string | null
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 function nonEmpty(value: unknown): string | null {
   return typeof value === 'string' && value.trim() !== '' ? value : null
 }
