@@ -1,7 +1,7 @@
 {
   "name": "@alm-allen/dsh-multi-provider",
-  "version": "1.23.0",
-  "description": "DSH plugin hosting 27 isolated subscription-backed provider lines behind one settings hub.",
+  "version": "1.30.0",
+  "description": "DSH plugin hosting 28 isolated subscription-backed provider lines behind one settings hub.",
   "icon": "./icon.svg",
   "author": {
     "name": "alm-allen",
@@ -100,6 +100,7 @@
     "@deepseek-ai/dsh-client-ui-commands": "^0.2.2-rc.3",
     "@deepseek-ai/dsh-client-ui-conversation": "^0.2.2-rc.3",
     "@deepseek-ai/dsh-client-ui-model-selection": "^0.2.2-rc.3",
+    "@deepseek-ai/dsh-client-ui-primitives": "^0.2.2-rc.3",
     "@deepseek-ai/dsh-client-ui-renderer": "^0.2.2-rc.3",
     "@deepseek-ai/dsh-client-ui-settings": "^0.2.2-rc.3",
     "@deepseek-ai/dsh-client-ui-slots": "^0.2.2-rc.3",

@@ -76,7 +76,7 @@ export const ROUTE_PREFIX = '/api/dsh-multi-provider' as const
  * `test/responses-client.test.ts` asserts the two agree, so a release that
  * forgets this constant fails the suite instead of shipping quietly.
  */
-export const PLUGIN_VERSION = '1.23.0' as const
+export const PLUGIN_VERSION = '1.30.0' as const
 export const CODEX_CHATGPT_PROVIDER_ID = 'codex-chatgpt' as const
 
 //

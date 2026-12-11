@@ -4,6 +4,94 @@ All notable changes to this package are recorded here.
 
 ## Unreleased
 
+## 1.30.0 - 2026-12-11
+
+The version number matches upstream `@eddyskywalker/dsh-chatgpt-subscription`
+1.30.0 for the provider side: everything upstream changed between `v1.23.0`
+and `v1.30.0` on the wire, in model catalogs, credential pools, quota handling
+and protocol tests is in here. The runtime-intervention layer, presets, advisor,
+reverse/automation, Dots tools and media-generation tools stay outside this fork
+by design, as do the `antigravity-acp` and `aws-quick` process lines.
+
+### Added
+
+- **Shared provider foundations.** Regional subscriptions, OpenAI Chat, Claude
+  Messages, key pools, route HTTP/SSE, model facts and capability tiers now sit
+  on shared bases under `src/host/common/`; the seven single-key Token Plan
+  contracts share `src/shared/single-key-contracts.ts`. The line count stays 28.
+- **Codex prepaid credits.** A pool with no included allowance left keeps
+  serving from prepaid credits. Selection prefers included, then unknown, then
+  prepaid; the credential's own model quota feeds the picker.
+- **WorkBuddy own-reasoning replay.** For 13 live-verified models the line
+  writes the same line/model's historical reasoning back as
+  `assistant.reasoning`, marks replayable blocks with `finish.replayState`, and
+  promotes `<think:...>` leakage from content back into reasoning. Region-only
+  models are routed to accounts of a serving region. The condensed-reasoning
+  seed is still not carried on this line.
+- **Qoder output budgets and continuation.** Qoder follows the gateway's
+  `model_max_output_tokens` budget, continues a truncated reply up to twice,
+  stabilizes continuation state, honors config-service overrides, and waits up
+  to 90 s for a queue slot (180 s default total budget,
+  `DSH_QODER_QUEUE_BUDGET_MS`).
+- **Catalog sync.** OpenDesign and RelayOne catalogs, plus the Qoder and
+  WorkBuddy entries, were brought up to the upstream registry.
+- **Protocol coverage.** Mapper and adapter suites gained cases for pools,
+  reasoning replay, cache guards, queue waits and output budgets.
+
+### Changed
+
+- **The condensed reasoning seed now applies to every line and every model.**
+  The per-line carriage whitelist, the blocked-model list (Claude / GPT / Gemini /
+  Codex, Qwen4-Max, DeepSeek V4 Pro, Step-5, Kimi K3.1) and the V4.1-Flash-only
+  restriction on the official DeepSeek routes are all gone. What remains is one
+  question only: whether the line's mapper replays historical reasoning. Lines
+  whose `reasoning` block is replayed deliver the seed to the model; lines that
+  drop unsigned thinking blocks drop the seed with it, and there the seed has no
+  effect — a carriage fact, not a switch in this module.
+- The WorkBuddy seed carriage is removed. `chat-reasoning` and `visible` were never
+  wired into `src/host/workbuddy/mapper.ts`, and the line still has no seed branch:
+  its mapper now replays the model's own historical reasoning (see Added), but a
+  seed block is still dropped there. The two carriage modes only claimed coverage
+  that did not exist.
+- `ReasoningSeedCarriage` is now just the envelope shape (`native` /
+  `envelope` / `marker`). Unknown lines fall back to `native` instead of being
+  rejected.
+- **The switch moved from the Plugins page to the composer's model menu.** It now
+  registers into `conversation.input.model.options` — the platform's own list slot
+  below the model and reasoning rows, the same seat the Agent Team toggle uses —
+  as `src/client/hub/SeedMenuSwitch.tsx` (id `dsh-multi-provider:seed`,
+  `order: 100`). The value is still one package-wide Config field, not a Session
+  selection, but the row keeps the menu's one-line shape: no standing
+  description, and a second line only when there is something to report (a
+  refused write, a host with no settings service). `HubGlobalSettings` keeps only
+  the shared form plumbing (`useSeedSwitch`, the entry id and the field name) and
+  no longer renders anything on the Plugins page. The title drops both the
+  `(experimental)` suffix and the word "seed" in all three languages — it reads
+  精简思考 / Condensed reasoning / Сжатые рассуждения now — and `seedHint` /
+  `seedMenuHint` are gone.
+- **The config field is renamed `deepseekV41FlashReasoningSeed` → `reasoningSeed`**,
+  along with `installDeepSeekV41FlashReasoningSeed` → `installReasoningSeed` and
+  `resolveDeepSeekV41FlashReasoningSeedEnabled` → `resolveReasoningSeedEnabled`.
+  No back-compat read of the old name: a stored `true` under the old field is not
+  carried over, so an install that had the experiment on must flip the switch again.
+- WorkBuddy's gateway alignment (identity fingerprints, system relocation,
+  conversation headers, model routing and cache/messages behavior) follows the
+  current upstream shape. The daily-activity feature is not imported.
+- Pool selection reuses one pool read for hint-based selection, cache prefix
+  group identity is preserved across complete groups, and the cache guards and
+  pool failover were tightened.
+- Claude reasoning signatures are isolated per line and model, the cache
+  breakpoint cap stays at four, and the `cch` signature is recomputed when a
+  context-budget retry rewrites the body.
+- ChatGPT API gets cache affinity and per-line prompt-cache overrides; Copilot
+  gets the same prompt-cache override seam.
+
+### Removed
+
+- `reasoningSeedSupport`, `reasoningSeedProviderSupported`, `reasoningSeedFamilyOf`,
+  `isMinimaxM4SeedModel` and `isGlm54SeedModel`. They existed only to answer
+  "may this model receive the seed", which is no longer a question.
+
 ## 1.23.0 - 2026-12-08
 
 Twenty-eight lines. The version number matches upstream
