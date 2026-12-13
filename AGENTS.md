@@ -81,7 +81,7 @@ DeepSeek Harness 的多订阅接入插件。**一条插件行挂 28 条相互隔
 
 ## 从上游拉改动时的判据
 
-上游是 `@eddyskywalker/dsh-chatgpt-subscription`（本机检出在 `../dsh-chatgpt-subscription`）。本包版本号上次对齐到 `1.30.0`；本轮又吸收了上游 `v1.30.0..v1.36.1` 的 Provider 层改动，但没有跟随上游 bump 包版本。
+上游是 `@eddyskywalker/dsh-chatgpt-subscription`（本机检出在 `../dsh-chatgpt-subscription`）。本包版本号对齐到 `1.36.1`，即吸收了上游 `v1.30.0..v1.36.1` 的 Provider 层改动；persistent/Ultra 行为提示与媒体输入运行时钩子没有纳入。
 
 **拿**：模型适配器与 mapper 的协议形状、新增模型目录条目、凭据/号池/额度的修正、省掉一次上游请求的短路（如会话标题）、上游新增的 provider 线路（若属于订阅反向代理）。
 

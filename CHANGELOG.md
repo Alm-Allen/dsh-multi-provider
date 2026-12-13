@@ -4,6 +4,29 @@ All notable changes to this package are recorded here.
 
 ## Unreleased
 
+## 1.36.1 - 2026-12-13
+
+### Changed
+
+- **Condensed reasoning is now per-Session and on by default.** The model-menu
+  switch reads and writes the current Session's override through
+  `GET/POST /api/dsh-multi-provider/reasoning-seed`; overrides live in
+  `$DSH_HOME/storages/dsh-multi-provider-reasoning-seed.json`, while the plugin
+  Config field remains the default for Sessions that never chose a value. The
+  seed still applies to every line and every model, with no allowlist or
+  blocklist. Sub2API injects it in the adapter only after the wire protocol is
+  known to be Chat.
+- **Provider port from upstream `v1.30.0..v1.36.1`.** Added GPT-6.3 Astra to the
+  Codex / ChatGPT API / Command Code / Sub2API catalogs, moved Codex to
+  `0.177.3`, aligned GPT-6.1 Sol at 500 K, and brought Sub2API to per-model
+  protocol selection with metadata filling, default reasoning effort,
+  cross-model-group keys, DeepSeek-on-Chat routing and `STREAM_CLOSED` retry.
+  Qoder continuation failures now rotate/cool accounts correctly, tool-result
+  images reach OpenCode/Codex, tool additions and removals stay in-history, and
+  Codex remote compaction keeps Lite `additional_tools`. The persistent/Ultra
+  behavior prompts and the media-input runtime hooks remain out of this fork
+  under the same agent-behavior rule.
+
 ## 1.30.0 - 2026-12-11
 
 The version number matches upstream `@eddyskywalker/dsh-chatgpt-subscription`
