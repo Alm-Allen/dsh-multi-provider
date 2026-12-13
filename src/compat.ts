@@ -127,7 +127,7 @@ export const CODEX_USAGE_URL = 'https://chatgpt.com/backend-api/wham/usage' as c
  * upstream release cycle are independent, and the backend compares this
  * number against upstream clients, not against npm.
  */
-export const CODEX_UPSTREAM_VERSION = '0.166.0' as const
+export const CODEX_UPSTREAM_VERSION = '0.177.3' as const
 export const CODEX_CLIENT_VERSION = CODEX_UPSTREAM_VERSION
 export const CODEX_MODELS_URL = `${CODEX_API_BASE}/models?client_version=${CODEX_CLIENT_VERSION}` as const
 /**

@@ -10,15 +10,15 @@ import type { PoolData } from '../src/host/common/account-pool.ts'
 const BASE_URL = 'https://sub2api.example.com'
 
 function credentials(apiKey = 'sk_test', baseUrl = BASE_URL): Sub2ApiPoolCredentials {
-  return { apiKey, authenticatedAt: 1_700_000_000_000, baseUrl, protocol: 'chat', resolvedProtocol: null }
+  return { apiKey, authenticatedAt: 1_700_000_000_000, baseUrl, protocol: 'chat' }
 }
 
 function modelEntry(overrides: Partial<Sub2ApiModelEntry> = {}): Sub2ApiModelEntry {
-  return { id: 'claude-sonnet-5', name: 'Claude Sonnet 5', vendor: 'anthropic', contextWindow: 200_000, maxOutputTokens: 32_000, supportsImages: true, ...overrides }
+  return { id: 'claude-sonnet-5', name: 'Claude Sonnet 5', vendor: 'anthropic', protocol: 'messages', contextWindow: 200_000, maxOutputTokens: 32_000, supportsImages: true, reasoningEfforts: [], defaultReasoningEffort: null, ...overrides }
 }
 
 function settings(overrides: Partial<Sub2ApiSettings> = {}): Sub2ApiSettings {
-  return { enabled: true, enabledModelIds: null, contextWindowOverrides: {}, ...overrides }
+  return { enabled: true, enabledModelIds: null, contextWindowOverrides: {}, defaultReasoningEffort: null, ...overrides }
 }
 
 function memoryBackend(): CredentialStore<PoolData<Sub2ApiPoolAccount>> {
@@ -90,6 +90,32 @@ describe('Sub2ApiAdapter', () => {
     expect(calls[0]?.body).toMatchObject({ model: 'claude-sonnet-5', stream: true, stream_options: { include_usage: true } })
     expect(chunks.some(chunk => (chunk as { type?: string }).type === 'finish')).toBe(true)
     expect(readSub2ApiCacheStats()).toMatchObject({ requests: 1, inputTokens: 5, cacheReadTokens: 4, cacheWriteTokens: 1, outputTokens: 2 })
+  })
+
+  it('seeds only the Chat wire, and only for a Session that has the switch on', async () => {
+    const pool = new Sub2ApiAccountPool({ backend: memoryBackend() })
+    await pool.addAccount(credentials(), '主力账号')
+    const bodies: Array<{ messages: Array<Record<string, unknown>> }> = []
+    const fetchFn: typeof fetch = async (_input, init) => {
+      bodies.push(JSON.parse(String(init?.body)) as { messages: Array<Record<string, unknown>> })
+      return sse([JSON.stringify({ choices: [{ delta: { content: 'OK' }, finish_reason: 'stop' }] })])
+    }
+    const adapter = new Sub2ApiAdapter(pool, store(), catalog(), {
+      accountPool: pool,
+      fetchFn,
+      reasoningSeed: { enabled: sessionId => sessionId !== 'off-session' },
+    })
+    const seededRequest = (sessionId: string) => ({
+      provider: 'sub2api',
+      model: 'claude-sonnet-5',
+      sessionId,
+      tools: [{ name: 'read_file', description: 'Read a file', parameters: { type: 'object', properties: {} } }],
+      messages: [{ role: 'user', content: [{ type: 'text', text: 'Reply OK' }] }],
+    }) as never
+    await collect((await adapter.prepareCall('sub2api', 'claude-sonnet-5')).stream(seededRequest('on-session')))
+    await collect((await adapter.prepareCall('sub2api', 'claude-sonnet-5')).stream(seededRequest('off-session')))
+    expect(bodies[0]?.messages.some(message => typeof message.reasoning_content === 'string')).toBe(true)
+    expect(bodies[1]?.messages.some(message => typeof message.reasoning_content === 'string')).toBe(false)
   })
 
   it('keeps one session on the account that warmed its prefix', async () => {

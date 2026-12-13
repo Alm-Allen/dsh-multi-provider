@@ -3,79 +3,32 @@
  *
  * Which menu: the platform appends this slot below the model and reasoning rows
  * (`conversation.input.model.options`, a session-scoped list owned by
- * `ui-model-selection`). It is the same seat the Agent Team toggle uses, so the
- * new row inherits the menu's keyboard navigation and its open/close plumbing.
+ * `ui-model-selection`). It is the same seat the Agent Team toggle uses.
  *
- * What it governs: one plugin-wide value, not a per-session choice. Everything
- * else in that menu belongs to the Session (the model, the effort, the Team
- * mode), so the row says so in its own hint rather than pretending otherwise.
- * DSH exposes no session-scoped settings seam, and the seed is decided per
- * request anyway.
- *
- * Where the value lives: this plugin's own Config entry, handed to the browser
- * as a shared form (`configForms`) keyed by the loader entry id — the row id
- * from `cordis.patch.yml`, not the package name.
- *
- * The switch writes and then reads the value back from the Host: a field the
- * accepted document does not echo never happened, and the row says so instead
- * of leaving a switch flipped that no request will honour.
+ * What it governs: one Session's value. The slot supplies `sessionId`, and the
+ * Host stores the override keyed by that id; a Session that never chose a value
+ * follows the plugin Config default. The seed is still decided per request, so a
+ * change affects later requests, not one already in flight.
  */
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { ROUTE_PREFIX } from '../../compat.ts'
 
-/** The row id from `cordis.patch.yml` — the settings namespace of this plugin. */
-export const SETTINGS_ENTRY_ID = 'dsh-multi-provider'
-
-/** Field name shared with the Host schema in `src/index.ts`. */
-export const REASONING_SEED_FIELD = 'reasoningSeed'
-
-/** The slice of the plugin's config this control reads. */
-export interface SeedSettingsSection {
-  reasoningSeed?: boolean
-}
-
-/** The shared form the settings service hands out, narrowed to what this control uses. */
-export interface ConfigFormSnapshotLike<T> {
-  status: 'loading' | 'ready' | 'unavailable'
-  value: T | undefined
-  writable: boolean
-}
-
-export interface ConfigFormLike<T> {
-  getSnapshot(): ConfigFormSnapshotLike<T>
-  subscribe(listener: () => void): () => void
-  set(field: string, value: unknown): Promise<boolean>
-}
-
-export interface ConfigFormsLike {
-  get<T>(entryId: string): ConfigFormLike<T>
-}
-
-/** What the settings service looks like through `ctx.reflect.get`: possibly absent. */
-export type ConfigFormsGetter = () => ConfigFormsLike | undefined
-
-/** Copy this control needs; supplied by the registration, which resolves the namespace. */
+/** One row's localized copy. */
 export interface SeedSwitchCopy {
   readonly title: string
   /** The tooltip behind the row's info mark: what the switch does and does not do. */
   readonly description: string
   /** Shown only after a write the Host did not absorb. */
   readonly failed: string
-  /** Shown only when this host cannot read the plugin's configuration at all. */
+  /** Shown only when this host cannot read the Session setting at all. */
   readonly unavailable: string
 }
 
-/** Running state of one shared form, as React values. */
+/** Running state of one Session's switch, as React values. */
 export interface SeedFormState {
   readonly enabled: boolean
   readonly disabled: boolean
-  /**
-   * Status message to draw under the title, or `undefined` for the normal state.
-   *
-   * The row carries no standing description: it sits among the model and effort
-   * rows, which are one line each, and a sentence under a switch there reads as
-   * clutter. Only something that needs saying — a refused write, a host with no
-   * settings service — gets a line of its own.
-   */
+  /** A state message, or `undefined` for the normal one-line row. */
   readonly message: string | undefined
   readonly toggle: () => void
   readonly saving: boolean
@@ -83,56 +36,98 @@ export interface SeedFormState {
   readonly unavailable: boolean
 }
 
+interface SeedStatus {
+  readonly enabled: boolean
+  readonly defaultEnabled: boolean
+}
+
+interface ApiEnvelope<T> {
+  readonly ok: boolean
+  readonly value?: T
+  readonly error?: { readonly message?: string }
+}
+
+async function requestSeed(sessionId: string, init?: RequestInit): Promise<SeedStatus> {
+  const response = await fetch(`${ROUTE_PREFIX}/reasoning-seed?sessionId=${encodeURIComponent(sessionId)}`, {
+    ...init,
+    credentials: 'same-origin',
+  })
+  const envelope = await response.json() as ApiEnvelope<SeedStatus>
+  if (!response.ok || !envelope.ok || envelope.value === undefined) {
+    throw new Error(envelope.error?.message ?? `Request failed (${response.status})`)
+  }
+  return envelope.value
+}
+
 /**
- * Subscribe to one shared form and expose the seed switch's state.
+ * Read and write one Session's seed switch.
  *
- * Written here rather than shared because it is the only place in this bundle
- * that reads a form: the lines' own settings are HTTP routes, not Config fields.
- * @param configForms - Read the settings service; absent on a host without one.
- * @param copy - Localized text for the hint line.
- * @returns the switch state, or `undefined` when the host has no settings service.
+ * The Host route is the source of truth: a write is only accepted after the
+ * response echoes the value, so the row never shows a switch the Store refused.
+ * @param sessionId - the Session whose override this row edits.
+ * @param copy - localized state messages.
+ * @returns the switch state, or `undefined` while the Session id is unavailable.
  */
-export function useSeedSwitch(configForms: ConfigFormsGetter, copy: SeedSwitchCopy): SeedFormState | undefined {
-  // One form per service instance: the service itself caches by entry id, and
-  // deriving it keeps the subscription and the write queue shared with every
-  // other reader of this entry instead of opening a second one per render.
-  const form = useMemo(
-    () => configForms()?.get<SeedSettingsSection>(SETTINGS_ENTRY_ID),
-    [configForms],
-  )
-  const [snapshot, setSnapshot] = useState<ConfigFormSnapshotLike<SeedSettingsSection> | undefined>(() => form?.getSnapshot())
+export function useSeedSwitch(sessionId: string | undefined, copy: SeedSwitchCopy): SeedFormState | undefined {
+  const [enabled, setEnabled] = useState(true)
+  const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [failed, setFailed] = useState(false)
+  const [unavailable, setUnavailable] = useState(false)
+  const mounted = useRef(true)
+
   useEffect(() => {
-    if (form === undefined) {
-      setSnapshot(undefined)
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
+
+  useEffect(() => {
+    if (sessionId === undefined || sessionId === '') {
+      setLoading(false)
+      setUnavailable(true)
       return
     }
-    setSnapshot(form.getSnapshot())
-    return form.subscribe(() => setSnapshot(form.getSnapshot()))
-  }, [form])
+    let cancelled = false
+    setLoading(true)
+    setUnavailable(false)
+    setFailed(false)
+    void requestSeed(sessionId).then((status) => {
+      if (cancelled) return
+      setEnabled(status.enabled)
+      setLoading(false)
+    }, () => {
+      if (cancelled) return
+      setUnavailable(true)
+      setLoading(false)
+    })
+    return () => { cancelled = true }
+  }, [sessionId])
 
-  const enabled = snapshot?.value?.reasoningSeed === true
-  const unavailable = snapshot?.status === 'unavailable'
   const toggle = useCallback((): void => {
-    if (form === undefined) return
+    if (sessionId === undefined || sessionId === '' || saving) return
+    const next = !enabled
     setSaving(true)
     setFailed(false)
-    const next = !enabled
-    void form.set(REASONING_SEED_FIELD, next).then((accepted) => {
-      // The accepted value has to come back from the Host: a write the document
-      // did not absorb leaves the switch where the reader last saw it and says so.
-      setFailed(!accepted || form.getSnapshot().value?.reasoningSeed !== next)
-    }, (error: unknown) => {
+    void requestSeed(sessionId, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ sessionId, enabled: next }),
+    }).then((status) => {
+      if (!mounted.current) return
+      setEnabled(status.enabled)
+      setFailed(status.enabled !== next)
+    }, () => {
+      if (!mounted.current) return
       setFailed(true)
-      if (error !== undefined) return
-    }).finally(() => { setSaving(false) })
-  }, [form, enabled])
+    }).finally(() => {
+      if (mounted.current) setSaving(false)
+    })
+  }, [enabled, saving, sessionId])
 
-  if (form === undefined) return undefined
+  if (sessionId === undefined || sessionId === '') return undefined
   return {
     enabled,
-    disabled: saving || unavailable || snapshot?.writable === false,
+    disabled: loading || saving || unavailable,
     message: unavailable ? copy.unavailable : failed ? copy.failed : undefined,
     toggle,
     saving,

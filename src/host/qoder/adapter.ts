@@ -727,6 +727,7 @@ export class QoderAdapter extends LlmAdapter {
       name: entry.name,
       inputModalities: entry.supportsImages ? ['text', 'image'] : ['text'],
       context: { contextWindow: contextWindow > 0 ? contextWindow : entry.defaultContextWindow },
+      toolUpdate: 'in-history',
       ...outputReservation(
         contextWindow > 0 ? contextWindow : entry.defaultContextWindow,
         resolveQoderOutputTokens(entry.upstreamKey, entry.catalogMaxTokens, outputBudget),
@@ -926,6 +927,32 @@ export class QoderAdapter extends LlmAdapter {
     // 整个循环包一层 try/finally：业务回合与排队租约必须在**任何**出口闭合
     // （正常结束、抛错、取消），否则上游那边会一直挂着一个没有 finish 的回合。
     try {
+    const rotationForFailure = (failure: LlmError, responseHeaders?: Headers):
+      | { kind: 'cooldown', durationMs: number, reason: string }
+      | { kind: 'auth', reason: string }
+      | { kind: 'none' } =>
+      failure.code === 'RATE_LIMIT' || failure.code === 'QUOTA'
+        ? {
+            kind: 'cooldown',
+            durationMs: (responseHeaders === undefined ? undefined : retryAfterMs(responseHeaders)) ?? QODER_POOL_COOLDOWN_MS,
+            reason: failure.code === 'QUOTA'
+              ? PROVIDER_NAME + '：当前账号额度已用尽'
+              : PROVIDER_NAME + ' 429：上游限流或额度用尽',
+          }
+        : failure.code === 'AUTH'
+          ? { kind: 'auth', reason: failure.message }
+          : { kind: 'none' }
+
+    /** A stream that already emitted content cannot be replayed, but its account still has to cool. */
+    const recordPostContentFailure = async (failure: LlmError, responseHeaders?: Headers): Promise<void> => {
+      const rotation = rotationForFailure(failure, responseHeaders)
+      if (rotation.kind === 'none' || picked.accountId === null || this.accountPool === null) return
+      if (rotation.kind === 'cooldown') {
+        await this.accountPool.markCooldown(picked.accountId, rotation.durationMs, rotation.reason).catch(() => undefined)
+      } else {
+        await this.accountPool.markAuthFailed(picked.accountId, rotation.reason).catch(() => undefined)
+      }
+    }
     const handlePreContentFailure = async (
       failure: LlmError,
       responseHeaders?: Headers,
@@ -1002,30 +1029,17 @@ export class QoderAdapter extends LlmAdapter {
       }
 
       // 续写已经拼了两段以上的输出，跨账号或跨模型拼接不是这一段回答的续写。
-      if (outputContinuations > 0) return false
-      if (picked.accountId !== null && this.accountPool !== null) {
-        if (failure.code === 'RATE_LIMIT' || failure.code === 'QUOTA') {
-          const after = responseHeaders === undefined ? undefined : retryAfterMs(responseHeaders)
-          const reason = failure.code === 'QUOTA'
-            ? PROVIDER_NAME + '：当前账号额度已用尽'
-            : PROVIDER_NAME + ' 429：上游限流或额度用尽'
-          await this.accountPool
-            .markCooldown(picked.accountId, after ?? QODER_POOL_COOLDOWN_MS, reason)
-            .catch(() => undefined)
-          if (await this.accountPool.hasAnotherAvailableAccount(triedAccounts)) {
-            picked = await this.credentialFor(triedAccounts, options.sessionId, currentModel, settings)
-            return true
-          }
-        } else if (failure.code === 'AUTH') {
-          // 凭据被拒是**这个账号**的事：保留它（重新授权才恢复），把它移出本次请求。
-          await this.accountPool.markAuthFailed(picked.accountId, failure.message).catch(() => undefined)
-          if (await this.accountPool.hasAnotherAvailableAccount(triedAccounts)) {
-            picked = await this.credentialFor(triedAccounts, options.sessionId, currentModel, settings)
-            return true
-          }
-        }
+      const rotation = rotationForFailure(failure, responseHeaders)
+      if (rotation.kind === 'none' || picked.accountId === null || this.accountPool === null) return false
+      if (rotation.kind === 'cooldown') {
+        await this.accountPool.markCooldown(picked.accountId, rotation.durationMs, rotation.reason).catch(() => undefined)
+      } else {
+        // 凭据被拒是**这个账号**的事：保留它（重新授权才恢复），把它移出本次请求。
+        await this.accountPool.markAuthFailed(picked.accountId, rotation.reason).catch(() => undefined)
       }
-      return false
+      if (!(await this.accountPool.hasAnotherAvailableAccount(triedAccounts))) return false
+      picked = await this.credentialFor(triedAccounts, options.sessionId, currentModel, settings)
+      return true
     }
 
     while (true) {
@@ -1220,6 +1234,8 @@ export class QoderAdapter extends LlmAdapter {
           if (await handlePreContentFailure(error, response.headers)) {
             continue
           }
+        } else if (yielded && error instanceof LlmError) {
+          await recordPostContentFailure(error, response.headers)
         }
         throw error
       } finally {

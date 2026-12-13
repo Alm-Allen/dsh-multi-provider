@@ -13,14 +13,15 @@ function webStatus(overrides: Partial<Sub2ApiStatusDto> = {}): Sub2ApiStatusDto 
     enabled: true,
     authenticated: true,
     storagePath: 'DPAPI: sub2api-pool.json',
-    accounts: [{ id: 'acc_1', alias: '主力账号', isPrimary: true, baseUrl: BASE_URL, protocol: 'chat', protocolMode: 'auto' }],
+    accounts: [{ id: 'acc_1', alias: '主力账号', isPrimary: true, baseUrl: BASE_URL, protocol: 'auto' }],
     activeAccountId: 'acc_1',
     rotationStrategy: 'sticky',
     models: [{
-      id: 'claude-sonnet-5', name: 'Claude Sonnet 5', hint: '200K · text+image · anthropic', enabled: true,
-      contextWindow: 200_000, defaultContextWindow: 200_000, maxOutputTokens: 32_000, supportsImages: true, vendor: 'anthropic',
+      id: 'claude-sonnet-5', name: 'Claude Sonnet 5', protocol: 'messages', hint: '200K · text+image · anthropic', enabled: true,
+      contextWindow: 200_000, defaultContextWindow: 200_000, maxOutputTokens: 32_000, supportsImages: true, reasoningEfforts: [], defaultReasoningEffort: null, vendor: 'anthropic',
     }],
     contextWindowOverrides: {},
+    defaultReasoningEffort: null,
     catalog: { state: 'ready', fetchedAt: 1_700_000_000_000, error: null, count: 1 },
     cacheStats: { requests: 2, inputTokens: 80, cacheReadTokens: 20, cacheWriteTokens: 5, outputTokens: 12, lastAt: 1_700_000_000_000 },
     serving: true,
@@ -60,7 +61,7 @@ describe('Sub2ApiSection', () => {
     expect(container.textContent).toContain('主力账号')
     expect(container.textContent).toContain('https://sub2api.example.com')
     expect(container.textContent).toContain('Claude Sonnet 5')
-    expect(container.textContent).toContain('Chat Completions')
+    expect(container.textContent).toContain('自动识别')
     expect(container.textContent).toContain('19%')
     expect(container.textContent).toContain('缓存读取')
     expect(container.textContent).toContain('缓存写入')

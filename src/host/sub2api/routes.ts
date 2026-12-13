@@ -5,17 +5,18 @@ import type { ContextWindowOverridePatch } from '../common/context-window-overri
 import {
   SUB2API_PROVIDER_ID,
   SUB2API_ROUTE_PREFIX,
+  isSub2ApiReasoningEffort,
   normalizeSub2ApiBaseUrl,
   type Sub2ApiConnectionDto,
   type Sub2ApiStatusDto,
 } from '../../shared/sub2api-contracts.ts'
 import type { Sub2ApiAccountPool } from './account-pool.ts'
 import type { Sub2ApiCatalogManager } from './model-catalog.ts'
-import { detectSub2ApiProtocol, parseSub2ApiModelListing, sub2ApiModelOptions } from './model-catalog.ts'
-import { normalizeSub2ApiProtocol, type Sub2ApiSettingsPatch, type Sub2ApiSettingsStore } from './token-store.ts'
+import { parseSub2ApiModelListing, sub2ApiModelOptions } from './model-catalog.ts'
+import { normalizeSub2ApiProtocol, sub2ApiEffectiveProtocol, type Sub2ApiSettingsPatch, type Sub2ApiSettingsStore } from './token-store.ts'
 import { fetchSub2ApiModels, testSub2ApiConnection } from './client.ts'
 import { readSub2ApiCacheStats, resetSub2ApiCacheStats } from './cache-stats.ts'
-import { noteSub2ApiModelProtocols } from './remote-compaction.ts'
+import { noteSub2ApiModelProtocol } from './remote-compaction.ts'
 
 const MAX_BODY_BYTES = 64 * 1024
 function sendJson(response: ServerResponse, status: number, body: unknown): void {
@@ -70,11 +71,9 @@ export async function getSub2ApiWebStatus(
   const [data, settings] = await Promise.all([pool.read(), settingsStore.read()])
   const activeId = data.activeAccountId ?? data.accounts.find(account => account.isPrimary)?.id ?? data.accounts[0]?.id
   if (activeId !== undefined) await catalog.restore(activeId)
-  const models = sub2ApiModelOptions(catalog.snapshot().entries, settings)
-  if (data.accounts.length > 0 && activeId !== undefined) {
-    const account = data.accounts.find(entry => entry.id === activeId)
-    if (account !== undefined) catalog.startWarm({ accountId: account.id, baseUrl: account.credentials.baseUrl, apiKey: account.credentials.apiKey })
-  }
+  const account = activeId === undefined ? undefined : data.accounts.find(entry => entry.id === activeId)
+  const models = sub2ApiModelOptions(catalog.snapshot().entries, settings, account?.credentials.protocol ?? 'auto')
+  if (account !== undefined) catalog.startWarm({ accountId: account.id, baseUrl: account.credentials.baseUrl, apiKey: account.credentials.apiKey })
   return {
     providerId: SUB2API_PROVIDER_ID,
     enabled: settings.enabled,
@@ -85,6 +84,7 @@ export async function getSub2ApiWebStatus(
     rotationStrategy: data.rotationStrategy,
     models,
     contextWindowOverrides: settings.contextWindowOverrides,
+    defaultReasoningEffort: settings.defaultReasoningEffort,
     catalog: catalog.dto(),
     cacheStats: readSub2ApiCacheStats(),
     serving: readOption(options.serving, true),
@@ -115,6 +115,12 @@ function parseSettingsPatch(body: Record<string, unknown>, catalog: Sub2ApiCatal
       else throw new Error('context window override must be null or a positive safe integer')
     }
     patch.contextWindowOverrides = overrides
+  }
+  if (body.defaultReasoningEffort !== undefined) {
+    if (body.defaultReasoningEffort !== null && !isSub2ApiReasoningEffort(body.defaultReasoningEffort)) {
+      throw new Error('defaultReasoningEffort is not a supported reasoning level')
+    }
+    patch.defaultReasoningEffort = body.defaultReasoningEffort
   }
   return patch
 }
@@ -152,7 +158,7 @@ export function registerSub2ApiRoutes(
           if (!isSameOriginMutation(request)) return crossOrigin(response)
           const patch = parseSettingsPatch(await readJson(request), catalog)
           await settingsStore.update(patch)
-          if (patch.enabled !== undefined || patch.enabledModelIds !== undefined || patch.contextWindowOverrides !== undefined) ctx.emit?.('llm/adapters-updated')
+          if (patch.enabled !== undefined || patch.enabledModelIds !== undefined || patch.contextWindowOverrides !== undefined || patch.defaultReasoningEffort !== undefined) ctx.emit?.('llm/adapters-updated')
           return sendJson(response, 200, { ok: true, value: await status() })
         }
         if (path === 'accounts' && method === 'POST') {
@@ -169,33 +175,16 @@ export function registerSub2ApiRoutes(
             const keyToVerify = apiKey !== '' ? apiKey : existing?.credentials.apiKey
             if (keyToVerify === undefined || keyToVerify === '') throw new Error('A valid Sub2API API key is required.')
             const incoming = await fetchSub2ApiModels(baseUrl.value, keyToVerify, fetchFn)
+            const entries = parseSub2ApiModelListing(incoming)
             const protocol = normalizeSub2ApiProtocol(body.protocol ?? existing?.credentials.protocol ?? 'auto')
-            const resolvedProtocol = protocol === 'auto' ? detectSub2ApiProtocol(incoming) : null
-            // A pool rotates one request to another key without changing the
-            // selected model. Every key must therefore cover the models the
-            // current catalog exposes; a superset is fine, a missing model is not.
-            if (accountId === undefined) {
-              const stable = await pool.stableAccount()
-              if (stable !== null) {
-                const existing = await fetchSub2ApiModels(stable.credentials.baseUrl, stable.credentials.apiKey, fetchFn).catch(() => null)
-                if (existing !== null) {
-                  const incomingIds = new Set(parseSub2ApiModelListing(incoming).map(entry => entry.id))
-                  const missing = parseSub2ApiModelListing(existing).map(entry => entry.id).filter(id => !incomingIds.has(id))
-                  if (missing.length > 0) {
-                    throw new Error('这个 Key 缺少账号池当前可见的模型：' + missing.slice(0, 3).join('、') + (missing.length > 3 ? ' 等' : '') + '。请使用同一模型分组的 Key。')
-                  }
-                }
-              }
-            }
             await pool.saveAccount({
               ...(accountId === undefined ? {} : { accountId }),
               ...(typeof body.alias === 'string' ? { alias: body.alias } : {}),
               baseUrl: baseUrl.value,
               ...(apiKey === '' ? {} : { apiKey }),
               protocol,
-              resolvedProtocol,
             })
-            noteSub2ApiModelProtocols(parseSub2ApiModelListing(incoming).map(entry => entry.id), resolvedProtocol ?? protocol)
+            for (const entry of entries) noteSub2ApiModelProtocol(entry.id, sub2ApiEffectiveProtocol({ protocol }, entry.protocol))
           } else if (action === 'strategy') {
             const strategy = body.strategy
             if (strategy !== 'sequential' && strategy !== 'round-robin' && strategy !== 'sticky') throw new Error('Unsupported rotation strategy.')

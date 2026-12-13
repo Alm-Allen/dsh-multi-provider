@@ -5,52 +5,40 @@
  * reasoning rows; this module is one entry in that session-scoped list. The
  * Agent Team toggle is the other one, and it is also the shape this row copies:
  * a label with an info mark on its right, the platform's own Tooltip behind that
- * mark, and the platform's Switch on the far right. Where it differs is that the
- * explanation is not a standing line under the title — it lives in the tooltip,
- * opened on hover or click, exactly like the neighbour's.
+ * mark, and the platform's Switch on the far right. The explanation lives in the
+ * tooltip, not in a standing line under the title.
  *
- * Unlike its neighbour, this switch is NOT a Session selection: it writes one
- * plugin-wide Config field, which is the first thing the tooltip says. The row
- * grows a second line only when there is something wrong to report (a refused
- * write, a host with no settings service), because that is state, not copy.
+ * This switch is Session-scoped: the slot supplies the Session id, and the Host
+ * stores that one Session's override. A Session that never chose a value follows
+ * the plugin default, which ships on.
  */
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type {} from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import { IconInfoOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
 import { NS } from '../locales.ts'
-import { useSeedSwitch, type ConfigFormsGetter, type SeedSwitchCopy } from './HubGlobalSettings.tsx'
-
-/** Props the registration supplies beyond the slot's own runtime seat. */
-export interface SeedMenuSwitchInjected {
-  /**
-   * Read the settings service.
-   *
-   * Deliberately a thunk rather than the service itself: the registration reads
-   * it through `ctx.reflect.get`, which answers `undefined` instead of throwing
-   * when a host composed no settings service, and reading `ctx.configForms`
-   * without `inject` throws from inside render.
-   */
-  readonly configForms: ConfigFormsGetter
-}
+import { useSeedSwitch, type SeedSwitchCopy } from './HubGlobalSettings.tsx'
 
 /** Full props of the model-menu seed switch. */
 export type SeedMenuSwitchProps = PropsRuntime<'conversation.input.model.options'>
   & PropsLocale<typeof NS>
-  & SeedMenuSwitchInjected
+  // `ui-session` owns the declaration-merged `SessionStandardProps` that adds
+  // `sessionId` at runtime. This bundle does not import that client package, so
+  // state the one field it needs instead of making the whole package a dependency.
+  & { readonly sessionId?: string }
 
 /**
  * Render the seed switch inside the model menu.
- * @param props - Slot runtime seat, menu state, localized copy, and the settings reader.
- * @returns the switch row, or nothing on a host without a settings service.
+ * @param props - Slot runtime seat and localized copy.
+ * @returns the switch row, or nothing when the slot has no Session id.
  */
-export function SeedMenuSwitch({ t, locked, configForms }: SeedMenuSwitchProps): React.JSX.Element | null {
+export function SeedMenuSwitch({ t, sessionId, locked }: SeedMenuSwitchProps): React.JSX.Element | null {
   const copy: SeedSwitchCopy = {
     title: t('seedTitle'),
     description: t('seedDescription'),
     failed: t('seedFailed'),
     unavailable: t('seedUnavailable'),
   }
-  const state = useSeedSwitch(configForms, copy)
+  const state = useSeedSwitch(sessionId, copy)
   if (state === undefined) return null
   return <div className="dsh-seed-row" data-unavailable={state.unavailable}>
     <span className="dsh-seed-label">

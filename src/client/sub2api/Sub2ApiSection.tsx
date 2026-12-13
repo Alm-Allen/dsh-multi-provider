@@ -1,9 +1,10 @@
 import React, { useMemo } from 'react'
 import {
+  SUB2API_REASONING_EFFORTS,
   type Sub2ApiAccountSummaryDto,
   type Sub2ApiConnectionDto,
   type Sub2ApiProtocol,
-  type Sub2ApiResolvedProtocol,
+  type Sub2ApiReasoningEffort,
 } from '../../shared/sub2api-contracts.ts'
 import { AccountPoolSection } from '../common/AccountPoolSection.tsx'
 import { ContextWindowEditor } from '../common/ContextWindowEditor.tsx'
@@ -26,11 +27,20 @@ const PROTOCOL_KEYS: Record<Sub2ApiProtocol, Sub2ApiLocaleKey> = {
   messages: 'protocolMessages',
   gemini: 'protocolGemini',
 }
+const EFFORT_KEYS: Record<Sub2ApiReasoningEffort, Sub2ApiLocaleKey> = {
+  none: 'effortNone',
+  minimal: 'effortMinimal',
+  low: 'effortLow',
+  medium: 'effortMedium',
+  high: 'effortHigh',
+  xhigh: 'effortXhigh',
+  max: 'effortMax',
+}
 const SEPARATOR = ' · '
 const DASH = '—'
 
 /** 账号实际生效的协议；选“自动”时宿主已经把探测结果解析成这四个之一。 */
-function protocolLabel(protocol: Sub2ApiResolvedProtocol, t: Dict): string {
+function protocolLabel(protocol: Sub2ApiProtocol, t: Dict): string {
   return t[PROTOCOL_KEYS[protocol]]
 }
 
@@ -52,6 +62,7 @@ export function Sub2ApiSection(props: Sub2ApiSectionProps = {}): React.JSX.Eleme
   const groups = useMemo(() => new Map(models.map(model => [model.id, modelVendorGroup(model.vendor ?? model.id, t.otherGroup)])), [models, t.otherGroup])
   if (view.loading && status === null) return <div className="dsha-empty">{t.loading}</div>
   const enabledModels = models.filter(model => model.enabled)
+  const offeredEfforts = SUB2API_REASONING_EFFORTS.filter(effort => enabledModels.some(model => model.reasoningEfforts.includes(effort)))
   const cacheRatio = status === null ? null : sub2ApiCacheHitRatio(status.cacheStats)
   const catalog = status?.catalog
   const catalogState = catalog === undefined || catalog.fetchedAt === null
@@ -134,6 +145,22 @@ export function Sub2ApiSection(props: Sub2ApiSectionProps = {}): React.JSX.Eleme
     <section className="dsha-group dshs2-models">
       <div className="dsha-grouphead"><h3>{t.modelsSection}</h3></div>
       <p className="dsha-muted">{t.modelsHint}</p>
+      <div className="dsha-row">
+        <span className="dsha-label">{t.defaultReasoning}</span>
+        <span className="dsha-value">
+          <select
+            className="dsha-select"
+            aria-label={t.defaultReasoning}
+            value={status?.defaultReasoningEffort ?? ''}
+            disabled={busy !== null || offeredEfforts.length === 0}
+            onChange={event => view.setDefaultReasoningEffort(event.currentTarget.value === '' ? null : event.currentTarget.value as Sub2ApiReasoningEffort)}
+          >
+            <option value="">{t.reasoningDefault}</option>
+            {offeredEfforts.map(effort => <option key={effort} value={effort}>{t[EFFORT_KEYS[effort]]}</option>)}
+          </select>
+        </span>
+      </div>
+      <p className="dsha-muted">{t.defaultReasoningHint}</p>
       {models.length === 0
         ? <div className="dsha-empty">{t.catalogIdle}</div>
         : <ModelChecklist

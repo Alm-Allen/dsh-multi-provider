@@ -72,7 +72,7 @@
 | `opencode-zen` | OpenCode Zen | OpenAI Chat / Responses + Anthropic Messages | 可无凭据（免费模型免 Key）；付费模型用 Key | 实时公开 `/models` + 落盘快照 | `/opencode-zen/api` |
 | `chatgpt-api` | ChatGPT API | OpenAI Responses | 加密账号池；每账号独立 API Key + Base URL，主备/轮询/粘性调度 | 实时 `/v1/models` + 凭据/端点隔离快照 + 随包兜底 | `/chatgpt-api/api` |
 | `grok` | Grok | OpenAI Chat Completions / Responses | Grok Build 设备码 OAuth / 只读导入 `~/.grok/auth.json` / xAI API Key；多账号池 | 实时 `/v1/models` + 落盘快照 + 随包 Grok 4.6/4.5 | `/grok/api` |
-| `sub2api` | Sub2API | Responses / Anthropic Messages / Gemini / Chat Completions（按账号协议选择） | 自托管 Base URL + API Key；加密账号池 | 当前 Key 实时 `/v1/models`（OpenAI / Anthropic / Gemini 三形状）+ 账号隔离快照 | `/sub2api/api` |
+| `sub2api` | Sub2API | Responses / Anthropic Messages / Gemini / Chat Completions（默认按模型自动选择） | 自托管 Base URL + API Key；加密账号池 | 当前 Key 实时 `/v1/models`（OpenAI / Anthropic / Gemini 三形状）+ 账号隔离快照 | `/sub2api/api` |
 | `opencode-go` | OpenCode Go（订阅） | 按目录逐模型：Chat Completions / Responses / Messages / Gemini generateContent | OpenCode Console API Key（可多个），独立账号池；`OPENCODE_API_KEY` 作为既有安装的单账号投影 | 当前账号 live `/v1/models` + 按账号隔离快照 | `/opencode-go/api` |
 
 > **合规与风险声明**：
@@ -724,27 +724,28 @@
 
 - **鉴权与凭据**：每个账号绑定一个自托管 Sub2API 部署 URL（默认 `http://127.0.0.1:8080`）与一把 API Key。URL 规范化会丢掉尾部 `/v1`（网关的 `/v1` 由本线路自己拼），拒绝带用户名 / 密码、查询串或 fragment 的地址，允许纯 http（局域网自建是正当场景）。落点：号池 `$DSH_HOME/storages/sub2api-pool.json`、设置 `sub2api-settings.json`、目录快照 `sub2api-catalog.json`；主备 / 轮流 / 固定三种策略复用共享号池内核。
 - **协议与模型目录**：
-  - 账号可显式指定 `responses` / `chat` / `messages` / `gemini`，也可用 `auto` 在保存时按 `/v1/models` 的形状判定：`models[]` → Gemini，`data[]` 带 `display_name` → Anthropic Messages，其余 → Responses。显式设置永远优先于判定结果，认不出的形状回落到所有部署都支持的 Chat。
+  - 默认 `auto` 按**模型**选协议：Claude 系列走 `messages`，GPT / Codex / o 系列走 `responses`，DeepSeek 及其他模型走 `chat`；账号也可显式固定 `responses` / `chat` / `messages` / `gemini`。网关的 `owned_by` 标签只在模型名无法判定时作为辅助，已知模型的本地事实优先。
   - 四个端点是 `/v1/responses`、`/v1/chat/completions`、`/v1/messages` 与 `/v1beta/models/<model>:streamGenerateContent?alt=sse`。原生入口被上游明确拒绝（协议不支持一类的 4xx）时，在产生流输出前回退 Chat 并记住结果；上下文溢出、超限与普通 400 不算协议不支持。
-  - 目录：当前 Key 的 `GET /v1/models`，OpenAI、Anthropic、Gemini 三种 listing 形状都能读；上游显式给出的上下文、输出与图片能力优先，缺失时用 128K 上下文 / 8192 输出保守值；快照按账号隔离。新增账号前会检查新 Key 是否覆盖当前目录，缺模型直接拒绝入池（号池换号不会更换用户选的模型）。
-  - 缓存与压缩：Responses 与 OpenAI 模型的 Chat 面发稳定的 `prompt_cache_key`，Messages 面发 `metadata.user_id`；本地没有可确认的 TTL 或预热契约，因此不发 keepalive、不声称命中率。Responses 面在 GPT / Codex 模型上启用 remote compaction v2（`x-codex-beta-features: remote_compaction_v2`），检查点按 Key 与部署作用域随 assistant 回放；上游拒绝检查点时删掉该轮检查点、按完整历史重试。
+  - 目录：当前 Key 的 `GET /v1/models`，OpenAI、Anthropic、Gemini 三种 listing 形状都能读；上游显式给出的上下文、输出与图片能力优先，缺失时对常见模型用内置事实补全（GPT-6.3 / 6.2 / 5.x、Claude、Gemini、DeepSeek、Kimi、GLM 等），未知模型仍用 128K 上下文 / 8192 输出保守值；快照按账号隔离。设置页可用「默认思考档位」覆盖全局默认，模型不支持时回退自身默认值。
+  - 号池允许不同模型组的 Key 共存：保存新 Key 不再要求覆盖当前目录；请求时先解析该 Key 的目录，不支持当前模型的账号会被跳过，继续尝试下一个账号。
+  - 缓存与压缩：Responses 与 OpenAI 模型的 Chat 面发稳定的 `prompt_cache_key`，Messages 面发 `metadata.user_id`；本地没有可确认的 TTL 或预热契约，因此不发 keepalive、不声称命中率。Responses 面在 GPT / Codex 模型上启用 remote compaction v2（`x-codex-beta-features: remote_compaction_v2`），检查点按 Key 与部署作用域随 assistant 回放；上游拒绝检查点时删掉该轮检查点、按完整历史重试。Anthropic Messages 在 `message_stop` 前断流按 `STREAM_CLOSED` 重试。
 - **额度**：推理网关没有套餐用量接口，状态 DTO 里也没有额度字段，卡片明确说明，不画额度条也不显示 0%。
 
 ### 宿主路由（`/sub2api/api`）
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| `GET` | `/status` | 账号（脱敏）、生效协议、模型目录与本机统计 |
+| `GET` | `/status` | 账号（脱敏）、账号选择模式、按模型协议、模型目录与本机统计 |
 | `GET` | `/settings` | 与 `/status` 同一份只读视图 |
-| `POST` / `PATCH` | `/settings` | 启停、模型勾选、上下文窗口覆盖 |
-| `POST` | `/accounts` | 号池操作：`save`（先验证部署与模型覆盖）/ `strategy` / `set-primary` / `delete` / `clear-cooldown` / `clear-auth` |
+| `POST` / `PATCH` | `/settings` | 启停、模型勾选、上下文窗口覆盖、默认思考档位 |
+| `POST` | `/accounts` | 号池操作：`save`（先验证部署；不要求覆盖其他 Key 的模型）/ `strategy` / `set-primary` / `delete` / `clear-cooldown` / `clear-auth` |
 | `POST` | `/connection/test`（别名 `/test`） | 对指定账号或当前账号做一次连通性探测 |
 | `POST` | `/catalog/refresh` | 立即重拉 `/v1/models` |
 | `POST` | `/cache/reset` | 清零本机缓存统计 |
 
 所有写操作校验 `Origin` 与 `Host` 同源。
 
-- **验证边界**：真实上游调用未在本工作区验证（这里没有可连的 Sub2API 部署）。离线侧截至本次文档更新只有客户端注册、总览与三语文案的通用测试触及本线路，`test/` 下没有导入 `src/host/sub2api/` 的专属 mock 测试；某个部署的转换层是否完整支持原生入口，以那个部署的实际行为为准。
+- **验证边界**：真实上游调用未在本工作区验证（这里没有可连的 Sub2API 部署）。离线侧已有目录、四协议 mapper、按模型协议、默认思考档、跨模型组 Key、会话种子、账号池与设置卡的 mock 测试；某个部署的转换层是否完整支持原生入口，以那个部署的实际行为为准。
 
 ## 30. 华为云 CodeArts（码道）：`codearts`
 
@@ -771,5 +772,4 @@
 所有写操作校验 `Origin` 与 `Host` 同源。
 
 - **验证边界**：登录、签名与聊天端点来自上游 dsh-codearts 1.4.18 与 CodeArts2API 的公开实现；本工作区没有华为云账号，真实登录与聊天未做外网验收。离线侧覆盖 mapper、签名/协议形状、adapter 与设置卡共 30 个用例，外加俄语字典与包完整性检查。
-
 

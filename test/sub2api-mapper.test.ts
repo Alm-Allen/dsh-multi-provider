@@ -9,7 +9,7 @@ import {
 import type { Sub2ApiModelEntry } from '../src/host/sub2api/model-catalog.ts'
 
 function modelEntry(overrides: Partial<Sub2ApiModelEntry> = {}): Sub2ApiModelEntry {
-  return { id: 'claude-sonnet-5', name: 'Claude Sonnet 5', vendor: 'anthropic', contextWindow: 200_000, maxOutputTokens: 32_000, supportsImages: true, ...overrides }
+  return { id: 'claude-sonnet-5', name: 'Claude Sonnet 5', vendor: 'anthropic', protocol: 'messages', contextWindow: 200_000, maxOutputTokens: 32_000, supportsImages: true, reasoningEfforts: [], defaultReasoningEffort: null, ...overrides }
 }
 
 describe('Sub2API Chat mapper', () => {
@@ -30,7 +30,7 @@ describe('Sub2API Chat mapper', () => {
       ],
       tools: [{ name: 'read_file', description: 'Read a file', parameters: { type: 'object', properties: {} } }],
     } as never
-    const body = buildSub2ApiChatRequest(options, new Map(), modelEntry())
+    const body = buildSub2ApiChatRequest(options, new Map(), modelEntry(), { enabled: true, enabledModelIds: null, contextWindowOverrides: {}, defaultReasoningEffort: null })
     expect(body).toMatchObject({
       model: 'claude-sonnet-5',
       stream: true,
@@ -47,6 +47,29 @@ describe('Sub2API Chat mapper', () => {
     expect(body.tools).toHaveLength(1)
     expect(body).not.toHaveProperty('prompt_cache_key')
     expect(body).not.toHaveProperty('cache_control')
+  })
+
+  it('turns mid-conversation tool changes into an instruction notice', () => {
+    const options = {
+      provider: 'sub2api',
+      model: 'claude-sonnet-5',
+      messages: [{
+        role: 'system',
+        content: [
+          { type: 'text', text: 'Keep the prefix.' },
+          { type: 'tool-addition', toolName: 'read_file' },
+          { type: 'tool-removal', toolName: 'write_file' },
+        ],
+      }],
+    } as never
+    const body = buildSub2ApiChatRequest(options, new Map(), modelEntry(), {
+      enabled: true, enabledModelIds: null, contextWindowOverrides: {}, defaultReasoningEffort: null,
+    })
+    const system = (body.messages as Array<{ role: string, content: string }>)[0]
+    expect(system?.role).toBe('system')
+    expect(system?.content).toContain('The tool "read_file" is now available.')
+    expect(system?.content).toContain('"write_file" is no longer available.')
+    expect(system?.content).toContain('Keep the prefix.')
   })
 
   it('parses text, reasoning, tool calls, cache usage and terminal state', () => {

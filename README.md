@@ -58,7 +58,7 @@
 | `opencode-zen` | OpenCode Zen（免费模型 + 付费模型） | Chat Completions / Responses / Anthropic Messages（按目录声明） | 可无凭据：免费模型免 Key，付费模型粘 API Key（主机加密存储，无账号池） | 实时公开 `/models` + 落盘快照 |
 | `chatgpt-api` | OpenAI API（原生 Responses） | OpenAI Responses | 加密账号池：每账号独立 API Key 与 Base URL，主备 / 轮询 / 粘性调度 | 实时 `/v1/models` + 凭据与端点隔离快照 + 随包兜底 |
 | `grok` | Grok（Grok Build 订阅与 xAI API） | Responses / Chat Completions（按目录 `apiBackend`，不含 Imagine 媒体） | Grok Build 设备码 OAuth / 只读导入 `~/.grok/auth.json` / xAI API Key；加密账号池 | 实时 `/v1/models` + 落盘快照 + 随包 Grok 4.6 / 4.5 |
-| `sub2api` | Sub2API（自托管中转网关） | Responses / Chat Completions / Anthropic Messages / Gemini（按账号协议） | 自托管部署 URL + API Key；加密账号池 | 当前 Key 的 `/v1/models`（三种 listing 形状）+ 账号隔离快照 |
+| `sub2api` | Sub2API（自托管中转网关） | Responses / Chat Completions / Anthropic Messages / Gemini（默认按模型自动选择） | 自托管部署 URL + API Key；加密账号池 | 当前 Key 的 `/v1/models`（三种 listing 形状）+ 账号隔离快照 |
 
 > **合规与风险提示**：
 > - `claude-subscription` 通过订阅 OAuth 凭据模拟官方 CLI 身份转发请求，与 Anthropic 现行服务条款存在冲突，未获官方授权，存在账号被限制或封禁的风险。

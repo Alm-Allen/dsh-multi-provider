@@ -14,11 +14,12 @@ import { localizedProviderName, t } from '../common/i18n/index.ts'
 import { fetchWithContextBudgetRecovery } from '../common/context-budget-fetch.ts'
 import { STREAM_IDLE_TIMEOUT_CODE, STREAM_IDLE_TIMEOUT_MS, wrapStreamWithWatchdog, type StreamActivity } from '../common/idle-watchdog.ts'
 import { LlmError, normalizeGenerateOptions, type GenerateOptions as NormalizedGenerateOptions, type TokenUsage } from '../common/llm-compat.ts'
-import { outputReservation } from '../common/output-reservation.ts'
 import { sharedPrefixGroupKey, withStaticPrefixOrdering } from '../common/prefix-stability.ts'
 import { promptCachePolicyOf, type PromptCacheOverride } from '../common/prompt-cache-policy.ts'
 import { fetchWithPrefixCoordination, isAuxiliaryRequest, PrefixRequestCoordinator } from '../common/prefix-request-coordinator.ts'
 import { requestImageTargetOrOriginal, offloadOldestRequestImages, resolveRequestImages, type AttachmentImageReader } from '../common/request-images.ts'
+import { insertReasoningSeed, shouldSeedLocalRequest, type ReasoningSeedOptions, type SeedMessage } from '../common/reasoning-seed.ts'
+import { buildResolvedRegionalModelInfo } from '../common/regional-adapter.ts'
 import { CONTEXT_OVERFLOW_CODE, isHttpContextOverflow } from '../common/context-overflow.ts'
 import { stableSessionId } from '../wire-auth.ts'
 import { parseResponsesStream } from '../responses-client.ts'
@@ -26,7 +27,7 @@ import { SUB2API_CHAT_PATH, SUB2API_COOLDOWN_MS, SUB2API_MAX_REQUEST_IMAGE_BYTES
 import { sub2ApiUrl, type Sub2ApiResolvedProtocol } from '../../shared/sub2api-contracts.ts'
 import type { Sub2ApiAccountPool } from './account-pool.ts'
 import { sub2ApiCredentialFingerprint, sub2ApiEffectiveProtocol, Sub2ApiSettingsStore } from './token-store.ts'
-import { Sub2ApiCatalogManager, resolveSub2ApiModel, sub2ApiModelOptions, type Sub2ApiModelEntry } from './model-catalog.ts'
+import { Sub2ApiCatalogManager, resolveSub2ApiModel, sub2ApiEffectiveReasoningEffort, sub2ApiModelOptions, type Sub2ApiModelEntry } from './model-catalog.ts'
 import { assertSub2ApiStreamComplete, buildSub2ApiChatRequest, closeSub2ApiChatStream, createSub2ApiChatStreamState, processSub2ApiStreamLine } from './mapper.ts'
 import { buildSub2ApiResponsesRequest } from './mapper-responses.ts'
 import { assertSub2ApiAnthropicStreamComplete, buildSub2ApiMessagesRequest, closeSub2ApiAnthropicStream, createSub2ApiAnthropicStreamState, processSub2ApiAnthropicLine } from './mapper-messages.ts'
@@ -36,7 +37,6 @@ import {
   isDefiniteSub2ApiCompactionFailure,
   latestSub2ApiCompaction,
   noteSub2ApiModelProtocol,
-  noteSub2ApiModelProtocols,
   noteSub2ApiRemoteCompactionResult,
   noteSub2ApiSessionProtocol,
   projectFreshSub2ApiCompaction,
@@ -49,7 +49,7 @@ import {
 
 const RETRY_POLICY = resolveRetryPolicy({
   mode: 'normal', maxRetries: 3,
-  retryableCodes: ['RATE_LIMIT', 'SERVER_ERROR', 'NETWORK', 'TIMEOUT', 'TRANSPORT', 'INVALID_TOOL_ARGUMENTS'],
+  retryableCodes: ['RATE_LIMIT', 'SERVER_ERROR', 'NETWORK', 'TIMEOUT', 'TRANSPORT', 'INVALID_TOOL_ARGUMENTS', 'STREAM_CLOSED'],
   backoff: { initialDelayMs: 1500, maxDelayMs: 15000, jitterRatio: 0.2 },
 }, 'dsh-multi-provider.sub2api.retry')
 const prefixRequests = new PrefixRequestCoordinator({ waitMs: 2500 })
@@ -71,6 +71,8 @@ export interface Sub2ApiAdapterOptions {
   attachments?: AttachmentImageReader
   promptCache?: PromptCacheOverride
   accountPool: Sub2ApiAccountPool
+  /** The Chat-only seed injector; the provider applies it after the wire protocol is known. */
+  reasoningSeed?: ReasoningSeedOptions
 }
 
 export async function classifySub2ApiResponse(response: Response, apiKey?: string): Promise<ClassifiedError> {
@@ -167,8 +169,8 @@ export class Sub2ApiAdapter extends LlmAdapter {
     await this.catalog.warm({ accountId: stable.id, baseUrl: stable.credentials.baseUrl, apiKey: stable.credentials.apiKey }, this.fetchFn)
       .catch(() => this.catalog.snapshot().entries)
     const entries = this.catalog.snapshot().entries
-    noteSub2ApiModelProtocols(entries.map(entry => entry.id), sub2ApiEffectiveProtocol(stable.credentials))
-    return sub2ApiModelOptions(entries, settings)
+    for (const entry of entries) noteSub2ApiModelProtocol(entry.id, sub2ApiEffectiveProtocol(stable.credentials, entry.protocol))
+    return sub2ApiModelOptions(entries, settings, stable.credentials.protocol)
       .filter(model => model.enabled)
       .map(model => ({
         provider: provider || PROVIDER_ID,
@@ -192,15 +194,15 @@ export class Sub2ApiAdapter extends LlmAdapter {
     if (entry === undefined) {
       throw new LlmError('Sub2API model "' + model + '" is not in the current key catalog. Refresh the line settings.', 'NOT_FOUND')
     }
-    noteSub2ApiModelProtocols(this.catalog.snapshot().entries.map(item => item.id), sub2ApiEffectiveProtocol(stable.credentials))
+    for (const item of this.catalog.snapshot().entries) noteSub2ApiModelProtocol(item.id, sub2ApiEffectiveProtocol(stable.credentials, item.protocol))
     const contextWindow = settings.contextWindowOverrides[model] ?? entry.contextWindow
-    return {
-      provider, id: entry.id, name: entry.name,
-      inputModalities: entry.supportsImages ? ['text', 'image'] : ['text'],
-      toolUpdate: 'in-history',
-      context: { contextWindow },
-      ...outputReservation(contextWindow, entry.maxOutputTokens),
-    }
+    return buildResolvedRegionalModelInfo({
+      provider, model: entry.id, name: entry.name, supportsImages: entry.supportsImages,
+      contextWindowOverride: settings.contextWindowOverrides[model], defaultContextWindow: entry.contextWindow,
+      declaredMaxOutputTokens: entry.maxOutputTokens,
+      efforts: entry.reasoningEfforts,
+      configuredEffort: sub2ApiEffectiveReasoningEffort(entry, settings),
+    })
   }
 
   async prepareCall(provider: string, model: string, signal?: AbortSignal): Promise<PreparedAdapterCall> {
@@ -224,6 +226,34 @@ export class Sub2ApiAdapter extends LlmAdapter {
     if (signal.aborted) throw new LlmError('Sub2API request was aborted.', 'ABORTED')
     if (entry === undefined) throw new LlmError('Sub2API model "' + model + '" is not in the current key catalog.', 'NOT_FOUND')
     return entry
+  }
+
+  private async seedChatRequest(
+    options: NormalizedGenerateOptions,
+    entry: Sub2ApiModelEntry,
+  ): Promise<NormalizedGenerateOptions> {
+    const seed = this.options.reasoningSeed
+    if (seed === undefined || options.messages.length === 0) return options
+    let enabled = true
+    try {
+      enabled = seed.enabled === undefined ? true : await seed.enabled(options.sessionId) !== false
+    } catch {
+      return options
+    }
+    if (!enabled) return options
+    const eligible = shouldSeedLocalRequest({
+      provider: PROVIDER_ID,
+      model: entry.id,
+      purpose: options.purpose,
+      reasoningEffort: options.reasoningEffort,
+      tools: options.tools,
+    }, seed.allowProvider)
+    if (!eligible) return options
+    // The seed builder only reads role/content/source; GenerateOptions uses a wider id type.
+    const messages = insertReasoningSeed(options.messages as unknown as SeedMessage[], PROVIDER_ID, entry.id)
+    return messages === options.messages
+      ? options
+      : { ...options, messages: [...messages] as unknown as NormalizedGenerateOptions['messages'] }
   }
 
   private target(credentials: { baseUrl: string; apiKey: string }, protocol: Sub2ApiResolvedProtocol, model: string): string {
@@ -258,7 +288,7 @@ export class Sub2ApiAdapter extends LlmAdapter {
       return body
     }
     if (protocol === 'gemini') return buildSub2ApiGeminiRequest(requestOptions, images, entry, settings)
-    const body = buildSub2ApiChatRequest(requestOptions, images, entry)
+    const body = buildSub2ApiChatRequest(requestOptions, images, entry, settings)
     if (sessionKey !== undefined && isOpenAIModel(entry.id)) body.prompt_cache_key = sessionKey
     return body
   }
@@ -454,17 +484,18 @@ export class Sub2ApiAdapter extends LlmAdapter {
       const settings = await this.settingsStore.read()
       const normalized = withStaticPrefixOrdering(PROVIDER_ID, normalizeGenerateOptions(options) as NormalizedGenerateOptions, this.options.promptCache)
       const images = await resolveRequestImages(normalized, this.options.attachments, signal)
-      const requestOptions = offloadOldestRequestImages(normalized, SUB2API_MAX_REQUEST_IMAGE_BYTES, images)
+      let requestOptions = offloadOldestRequestImages(normalized, SUB2API_MAX_REQUEST_IMAGE_BYTES, images)
       const scope = sub2ApiCredentialFingerprint(credentials)
       const sessionId = requestOptions.sessionId?.trim()
       const sessionKey = sessionId !== undefined && sessionId !== '' && !isAuxiliaryRequest(requestOptions)
         && promptCachePolicyOf(PROVIDER_ID, this.options.promptCache).mode !== 'none'
         ? stableSessionId(JSON.stringify([PROVIDER_ID, scope, entry.id, sessionId])) : undefined
-      const selected = sub2ApiEffectiveProtocol(credentials)
+      const selected = sub2ApiEffectiveProtocol(credentials, entry.protocol)
       const fallbackKey = account.id + ':' + entry.id + ':' + selected
       let protocol = this.fallbacks.get(fallbackKey) ?? selected
       noteSub2ApiModelProtocol(entry.id, protocol)
       noteSub2ApiSessionProtocol(sessionId, entry.id, protocol)
+      if (protocol === 'chat') requestOptions = await this.seedChatRequest(requestOptions, entry)
       const remotePair = account.id + ':' + entry.id
       const storedCompaction = protocol === 'responses' ? latestSub2ApiCompaction(requestOptions.messages, entry.id, scope) : null
       let checkpoint = storedCompaction?.checkpoint ?? null
@@ -517,6 +548,7 @@ export class Sub2ApiAdapter extends LlmAdapter {
           noteSub2ApiRemoteCompactionResult(sessionId, entry.id, false)
           noteSub2ApiModelProtocol(entry.id, 'chat')
           noteSub2ApiSessionProtocol(sessionId, entry.id, 'chat')
+          requestOptions = await this.seedChatRequest(requestOptions, entry)
           body = this.buildBody('chat', requestOptions, images, entry, settings, undefined, sessionKey)
           continue
         }

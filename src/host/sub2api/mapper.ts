@@ -1,5 +1,6 @@
 import type { GenerateOptions, Message, OutboundContentBlock, StreamChunk, TokenUsage } from '../common/llm-compat.ts'
-import { LlmError, extractSystemText, formatMidConversationSystemReminder } from '../common/llm-compat.ts'
+import { reasoningSeedReplayText } from '../common/reasoning-seed-replay.ts'
+import { LlmError, extractSystemText, formatMidConversationSystemReminder, formatToolUpdateNotice } from '../common/llm-compat.ts'
 import { toToolCallId } from '../common/brand-compat.ts'
 import { stripMetaSchema } from '../common/tool-schema.ts'
 import {
@@ -8,7 +9,8 @@ import {
   unavailableImageText,
   type ResolvedRequestImages,
 } from '../common/request-images.ts'
-import type { Sub2ApiModelEntry } from './model-catalog.ts'
+import { sub2ApiEffectiveReasoningEffort, type Sub2ApiModelEntry } from './model-catalog.ts'
+import type { Sub2ApiSettings } from './token-store.ts'
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -36,12 +38,13 @@ function textOf(content: unknown): string {
   }).filter(Boolean).join('\n')
 }
 function instructionText(message: Message): string {
+  const toolNotice = formatToolUpdateNotice(message.content)
   const filtered = message.content.filter(block => block.type !== 'tool-addition' && block.type !== 'tool-removal')
-  if (message.role === 'system') {
-    const text = extractSystemText(filtered, value => value.replace(/\0/g, ''))
-    if (text !== '') return text
-  }
-  return textOf(filtered).trim()
+  const extracted = message.role === 'system'
+    ? extractSystemText(filtered, value => value.replace(/\0/g, ''))
+    : ''
+  const text = extracted !== '' ? extracted : textOf(filtered).trim()
+  return [toolNotice, text].filter(Boolean).join('\n\n')
 }
 function leadingInstructionEnd(messages: readonly Message[]): number {
   let end = 0
@@ -92,6 +95,7 @@ export function buildSub2ApiChatRequest(
   options: GenerateOptions,
   images: ResolvedRequestImages,
   entry: Sub2ApiModelEntry,
+  settings: Sub2ApiSettings,
 ): Record<string, unknown> {
   const messages: Record<string, unknown>[] = []
   const system = systemText(options)
@@ -121,10 +125,15 @@ export function buildSub2ApiChatRequest(
         return [{ id, type: 'function', function: { name: block.name, arguments: argsText(block.arguments) } }]
       })
       const content = contentValue(message, images, false)
-      if (content !== '' || toolCalls.length > 0) messages.push({
+      const seedReasoning = reasoningSeedReplayText(message)
+      if (content !== '' || toolCalls.length > 0 || seedReasoning !== null) messages.push({
         role: 'assistant',
         content,
         ...(toolCalls.length === 0 ? {} : { tool_calls: toolCalls }),
+        // Sub2API's Chat gateway forwards DeepSeek-style historical reasoning as
+        // reasoning_content. Only the marked seed is replayed here; other historical
+        // reasoning stays on its original line.
+        ...(seedReasoning === null ? {} : { reasoning_content: seedReasoning }),
       })
       continue
     }
@@ -134,8 +143,12 @@ export function buildSub2ApiChatRequest(
     type: 'function',
     function: { name: tool.name, description: tool.description, parameters: stripMetaSchema(tool.parameters) },
   }))
-  const effort = typeof options.reasoningEffort === 'string' && options.reasoningEffort.trim() !== ''
-    ? options.reasoningEffort.trim() : undefined
+  const requestedEffort = typeof options.reasoningEffort === 'string' && options.reasoningEffort.trim() !== ''
+    ? options.reasoningEffort.trim() : sub2ApiEffectiveReasoningEffort(entry, settings)
+  const explicitEffort = typeof options.reasoningEffort === 'string' && options.reasoningEffort.trim() !== ''
+  const effort = requestedEffort !== null && requestedEffort !== undefined
+    && (explicitEffort || entry.reasoningEfforts.includes(requestedEffort))
+    ? requestedEffort : undefined
   return {
     model: options.model,
     messages,

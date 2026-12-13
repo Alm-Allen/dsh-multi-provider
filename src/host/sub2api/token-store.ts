@@ -4,16 +4,20 @@ import { createHash } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { dshHomeDir } from '../common/home.ts'
 import { mergeContextWindowOverrides, type ContextWindowOverridePatch } from '../common/context-window-overrides.ts'
-import type { Sub2ApiProtocol, Sub2ApiResolvedProtocol, Sub2ApiSettingsUpdateDto } from '../../shared/sub2api-contracts.ts'
+import {
+  isSub2ApiReasoningEffort,
+  type Sub2ApiProtocol,
+  type Sub2ApiReasoningEffort,
+  type Sub2ApiResolvedProtocol,
+  type Sub2ApiSettingsUpdateDto,
+} from '../../shared/sub2api-contracts.ts'
 import { PROVIDER_NAME } from './types.ts'
 
 export interface Sub2ApiCredentials {
   apiKey: string
   authenticatedAt: number
-  /** Selected mode; old rows default to chat, which is what they were using. */
+  /** Selected mode; a missing legacy value defaults to per-model auto routing. */
   protocol: Sub2ApiProtocol
-  /** Effective native protocol when the selected mode is `auto`. */
-  resolvedProtocol: Sub2ApiResolvedProtocol | null
 }
 
 export interface Sub2ApiPoolCredentials extends Sub2ApiCredentials {
@@ -25,12 +29,15 @@ export interface Sub2ApiSettings {
   /** null = every currently listed model; [] = explicitly none. */
   enabledModelIds: string[] | null
   contextWindowOverrides: Record<string, number>
+  /** Global preference; a model that does not offer it keeps its own default. */
+  defaultReasoningEffort: Sub2ApiReasoningEffort | null
 }
 
 export interface Sub2ApiSettingsPatch {
   enabled?: boolean
   enabledModelIds?: string[]
   contextWindowOverrides?: ContextWindowOverridePatch
+  defaultReasoningEffort?: Sub2ApiReasoningEffort | null
 }
 
 export function parseSub2ApiCredentials(value: unknown): Sub2ApiCredentials {
@@ -43,21 +50,19 @@ export function parseSub2ApiCredentials(value: unknown): Sub2ApiCredentials {
     authenticatedAt: typeof record.authenticatedAt === 'number' && Number.isFinite(record.authenticatedAt)
       ? record.authenticatedAt : Date.now(),
     protocol: normalizeSub2ApiProtocol(record.protocol),
-    resolvedProtocol: normalizeSub2ApiResolvedProtocol(record.resolvedProtocol),
   }
 }
 
 export function normalizeSub2ApiProtocol(value: unknown): Sub2ApiProtocol {
   return value === 'auto' || value === 'responses' || value === 'chat' || value === 'messages' || value === 'gemini'
-    ? value : 'chat'
+    ? value : 'auto'
 }
 
-export function normalizeSub2ApiResolvedProtocol(value: unknown): Sub2ApiResolvedProtocol | null {
-  return value === 'responses' || value === 'chat' || value === 'messages' || value === 'gemini' ? value : null
-}
-
-export function sub2ApiEffectiveProtocol(credentials: Pick<Sub2ApiCredentials, 'protocol' | 'resolvedProtocol'>): Sub2ApiResolvedProtocol {
-  return credentials.protocol === 'auto' ? credentials.resolvedProtocol ?? 'chat' : credentials.protocol
+export function sub2ApiEffectiveProtocol(
+  credentials: Pick<Sub2ApiCredentials, 'protocol'>,
+  modelProtocol: Sub2ApiResolvedProtocol,
+): Sub2ApiResolvedProtocol {
+  return credentials.protocol === 'auto' ? modelProtocol : credentials.protocol
 }
 
 /** Pool identity is the key AND the deployment it is used against. */
@@ -66,7 +71,7 @@ export function sub2ApiCredentialFingerprint(credentials: Sub2ApiPoolCredentials
 }
 
 export function defaultSub2ApiSettings(): Sub2ApiSettings {
-  return { enabled: true, enabledModelIds: null, contextWindowOverrides: {} }
+  return { enabled: true, enabledModelIds: null, contextWindowOverrides: {}, defaultReasoningEffort: null }
 }
 
 export function parseSub2ApiSettings(value: unknown): Sub2ApiSettings {
@@ -85,6 +90,7 @@ export function parseSub2ApiSettings(value: unknown): Sub2ApiSettings {
       ? [...new Set(record.enabledModelIds.filter((id): id is string => typeof id === 'string' && id.trim() !== '').map(id => id.trim()))]
       : null,
     contextWindowOverrides: overrides,
+    defaultReasoningEffort: isSub2ApiReasoningEffort(record.defaultReasoningEffort) ? record.defaultReasoningEffort : null,
   }
 }
 
@@ -96,6 +102,7 @@ export function mergeSub2ApiSettings(current: Sub2ApiSettings, patch: Sub2ApiSet
       ? current.contextWindowOverrides
       : mergeContextWindowOverrides(current.contextWindowOverrides, patch.contextWindowOverrides),
     enabledModelIds: patch.enabledModelIds === undefined ? current.enabledModelIds : patch.enabledModelIds,
+    defaultReasoningEffort: patch.defaultReasoningEffort === undefined ? current.defaultReasoningEffort : patch.defaultReasoningEffort,
   })
 }
 

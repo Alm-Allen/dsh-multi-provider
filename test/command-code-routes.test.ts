@@ -258,8 +258,8 @@ describe('Command Code model options', () => {
   })
 
   it.each([
-    { label: '1.88.2', migrations: 1, size: 94 },
-    { label: '1.88.1', migrations: 2, size: 85 },
+    { label: '1.88.2', migrations: 2, size: 94 },
+    { label: '1.88.1', migrations: 3, size: 85 },
   ])('still reads the unedited $label default after later catalog refreshes', ({ migrations, size }) => {
     const catalog = parseProviderModels(CATALOG)
     let previous = FALLBACK_MODELS.map((model) => model.id)

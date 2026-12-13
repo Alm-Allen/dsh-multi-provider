@@ -4,6 +4,7 @@
 import {
   extractSystemText,
   formatMidConversationSystemReminder,
+  formatToolUpdateNotice,
   LlmError,
   type ContentBlock,
   type GenerateOptions,
@@ -50,13 +51,23 @@ function toolResult(message: Message): (ContentBlock & { type: 'tool-result' }) 
   return message.content.find((block): block is ContentBlock & { type: 'tool-result' } => block.type === 'tool-result')
 }
 
-function instructionText(message: Message): string {
-  const filtered = message.content.filter(block => block.type !== 'tool-addition' && block.type !== 'tool-removal')
-  if (message.role === 'system') {
-    const text = extractSystemText(filtered, stripNul)
-    if (text !== '') return text
+/** Tool results nest content; the cap keeps a malformed or cyclic history from recursing forever. */
+function toolResultImageBlocks(content: readonly ContentBlock[], depth = 0): ContentBlock[] {
+  if (depth >= 64) return []
+  const images: ContentBlock[] = []
+  for (const block of content) {
+    if (block.type === 'image') images.push(block)
+    else if (block.type === 'tool-result') images.push(...toolResultImageBlocks(block.content, depth + 1))
   }
-  return textOf(filtered).trim()
+  return images
+}
+
+function instructionText(message: Message): string {
+  const toolNotice = formatToolUpdateNotice(message.content)
+  const filtered = message.content.filter(block => block.type !== 'tool-addition' && block.type !== 'tool-removal')
+  const extracted = message.role === 'system' ? extractSystemText(filtered, stripNul) : ''
+  const text = extracted !== '' ? extracted : textOf(filtered).trim()
+  return [toolNotice, text].filter(Boolean).join('\n\n')
 }
 
 function leadingInstructionEndIndex(messages: readonly Message[]): number {
@@ -188,8 +199,17 @@ export function buildSharedOpenCodeChatRequest(
   const system = systemText(options)
   if (system !== '') messages.push({ role: 'system', content: system })
   const knownCalls = new Set<string>()
+  // Chat Completions tool messages cannot carry images. Images read by a tool
+  // ride one user message after the contiguous tool-result segment.
+  const pendingToolImages: Record<string, unknown>[] = []
+  const flushToolImages = (): void => {
+    if (pendingToolImages.length === 0) return
+    messages.push({ role: 'user', content: pendingToolImages.splice(0) })
+  }
   for (let index = leadingInstructionEndIndex(options.messages); index < options.messages.length; index += 1) {
     const message = options.messages[index]!
+    const topResult = toolResult(message)
+    if (topResult === undefined) flushToolImages()
     if (message.role === 'system' || message.role === 'developer') {
       const text = instructionText(message)
       if (text !== '') messages.push({ role: 'user', content: formatMidConversationSystemReminder(text) })
@@ -201,6 +221,12 @@ export function buildSharedOpenCodeChatRequest(
       const output = textOf(result.content)
       if (knownCalls.has(callId)) messages.push({ role: 'tool', tool_call_id: callId, content: output })
       else messages.push({ role: 'user', content: 'Tool result for unavailable call ' + callId + ':\n' + output })
+      if (entry.supportsImages) {
+        for (const image of openCodeImageParts(toolResultImageBlocks(result.content), images, true, config.brandLabel)) {
+          if ('unavailable' in image) pendingToolImages.push({ type: 'text', text: image.unavailable })
+          else pendingToolImages.push({ type: 'image_url', image_url: { url: 'data:' + image.mediaType + ';base64,' + image.data } })
+        }
+      }
       continue
     }
     if (message.role === 'assistant') {
@@ -225,6 +251,7 @@ export function buildSharedOpenCodeChatRequest(
     }
     messages.push({ role: 'user', content: chatContent(message, images, entry.supportsImages, config.brandLabel) })
   }
+  flushToolImages()
   const tools = entry.supportsTools
     ? (options.tools ?? []).map(tool => ({ type: 'function', function: { name: tool.name, description: tool.description, parameters: stripMetaSchema(tool.parameters) } }))
     : []

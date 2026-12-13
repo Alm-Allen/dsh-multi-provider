@@ -247,8 +247,17 @@ export async function buildResponsesPayload(
   const knownToolCalls = new Map<string, string | undefined>()
   const localImageStats: LocalRawImageStats = { attempted: 0, resolved: 0, failed: 0 }
   const nativeCompaction = latestCodexCompaction(options.messages, options.model, wire.compHash ?? null)
+  // A Responses function_call_output carries text only. Images returned by a
+  // tool wait here and ride one user item after the contiguous tool outputs.
+  const pendingToolImages: Array<Record<string, unknown>> = []
+  const flushToolImages = (): void => {
+    if (pendingToolImages.length === 0) return
+    input.push({ role: 'user', content: pendingToolImages.splice(0) })
+  }
   for (let messageIndex = leadingEnd; messageIndex < options.messages.length; messageIndex += 1) {
     const message = options.messages[messageIndex]!
+    const topToolResult = message.content.find((block) => block.type === 'tool-result')
+    if (topToolResult?.type !== 'tool-result') flushToolImages()
 
     // The opaque checkpoint replaces earlier wire input only; DSH keeps the
     // original transcript for display, editing and a later local fallback.
@@ -298,6 +307,10 @@ export async function buildResponsesPayload(
           }],
         })
       }
+      if (resolveLocalRawImages) {
+        const refs = toolResultImageRefs(toolResult.content)
+        if (refs.length > 0) pendingToolImages.push(...await toolResultImageParts(refs, attachments, options.signal))
+      }
       continue
     }
     if (message.role === 'developer') {
@@ -324,6 +337,7 @@ export async function buildResponsesPayload(
       appendMissingToolCalls(input, knownToolCalls, message, normalizeCallId)
     }
   }
+  flushToolImages()
 
   // Bound the image payload HERE, on the built input, because this is the only
   // point where every image form is visible: pasted attachments, tool-read
@@ -952,6 +966,46 @@ async function imageDataUrl(
 ): Promise<string> {
   const stored = await attachments.readImage(ref, signal)
   return bytesToDataUrl(stored.ref.mediaType, stored.data)
+}
+
+/** Tool results nest content; the cap prevents a malformed history from recursing forever. */
+const MAX_TOOL_RESULT_IMAGE_DEPTH = 64
+
+function toolResultImageRefs(blocks: readonly ContentBlock[], depth = 0): ImageAttachmentRef[] {
+  if (depth >= MAX_TOOL_RESULT_IMAGE_DEPTH) return []
+  const refs: ImageAttachmentRef[] = []
+  for (const block of blocks) {
+    if (block.type === 'image') refs.push(block.attachment)
+    else if (block.type === 'tool-result') refs.push(...toolResultImageRefs(block.content, depth + 1))
+  }
+  return refs
+}
+
+function isAbortError(error: unknown, signal: AbortSignal | undefined): boolean {
+  if (signal?.aborted === true) return true
+  return typeof error === 'object' && error !== null && (error as { name?: unknown }).name === 'AbortError'
+}
+
+async function toolResultImageParts(
+  refs: readonly ImageAttachmentRef[],
+  attachments: Pick<AttachmentStore, 'readImage'>,
+  signal: AbortSignal | undefined,
+): Promise<Array<Record<string, unknown>>> {
+  const parts: Array<Record<string, unknown>> = []
+  for (const ref of refs) {
+    try {
+      parts.push({ type: 'input_image', image_url: await imageDataUrl(ref, attachments, signal) })
+    } catch (error) {
+      if (isAbortError(error, signal)) throw error
+      // Do not silently drop the image: tell the model the tool result could
+      // not be read instead of leaving it to infer from filename text.
+      parts.push({
+        type: 'input_text',
+        text: `[image unavailable: ${ref.name ?? ref.attachmentId} could not be read; ask the user to attach it again if the image is needed]`,
+      })
+    }
+  }
+  return parts
 }
 
 function bytesToDataUrl(mediaType: ImageMediaType, data: Uint8Array): string {

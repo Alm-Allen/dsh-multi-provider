@@ -4,8 +4,8 @@ import { accountPoolEn, accountPoolZh, type AccountPoolLabels } from '../common/
  * Sub2API 是自托管网关：一个账号就是一套「部署地址 + API Key」，因此本卡片的
  * 全部身份信息都长在账号上，页面级只有模型、上下文与缓存三项。
  *
- * 模型清单以该 Key 在部署侧实际可见的分组为准：宿主每次保存账号都会先取一次目录，
- * 账号池里的每个 Key 必须覆盖当前目录暴露的模型，缺一个就拒绝保存。
+ * 模型清单以该 Key 在部署侧实际可见的分组为准：宿主每次保存账号都会先取一次目录；
+ * 一个 Key 不必覆盖另一个 Key 的模型，请求时会跳过不支持当前模型的账号。
  */
 export const NS_SUB2API = 'dsh-sub2api'
 
@@ -58,6 +58,16 @@ export const zh = {
   catalogFailed: '目录刷新失败，继续使用已有模型。',
   modelsSection: '模型',
   modelsHint: '勾选的模型会出现在 DSH 的模型选择器里。',
+  defaultReasoning: '默认思考档位',
+  defaultReasoningHint: '只对支持该档位的模型生效；不支持时回退到模型自身默认值。',
+  reasoningDefault: '模型默认',
+  effortNone: '关闭',
+  effortMinimal: '最低',
+  effortLow: '低',
+  effortMedium: '中',
+  effortHigh: '高',
+  effortXhigh: '更高',
+  effortMax: '最高',
   selectAll: '全选',
   clearAll: '清空',
   otherGroup: '其它',
@@ -139,6 +149,16 @@ export const en: Record<Sub2ApiLocaleKey, string> = {
   catalogFailed: 'The refresh failed; the existing models remain available.',
   modelsSection: 'Models',
   modelsHint: 'Checked models appear in the DSH model picker.',
+  defaultReasoning: 'Default reasoning effort',
+  defaultReasoningHint: 'Applied only to models that offer the level; otherwise the model keeps its own default.',
+  reasoningDefault: 'Model default',
+  effortNone: 'Off',
+  effortMinimal: 'Minimal',
+  effortLow: 'Low',
+  effortMedium: 'Medium',
+  effortHigh: 'High',
+  effortXhigh: 'Extra high',
+  effortMax: 'Max',
   selectAll: 'Select all',
   clearAll: 'Clear all',
   otherGroup: 'Other',

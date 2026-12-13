@@ -5,6 +5,7 @@ import {
   type Sub2ApiAccountInputDto,
   type Sub2ApiConnectionDto,
   type Sub2ApiProtocol,
+  type Sub2ApiReasoningEffort,
   type Sub2ApiSettingsUpdateDto,
   type Sub2ApiStatusDto,
 } from '../../shared/sub2api-contracts.ts'
@@ -100,7 +101,7 @@ export function useSub2ApiSection({ onModelChange }: Sub2ApiSectionProps = {}) {
   const openEdit = useCallback((accountId: string) => {
     const account = status?.accounts.find(entry => entry.id === accountId)
     if (account === undefined) return
-    setEditor({ accountId, baseUrl: account.baseUrl, alias: account.alias, apiKey: '', protocol: account.protocolMode })
+    setEditor({ accountId, baseUrl: account.baseUrl, alias: account.alias, apiKey: '', protocol: account.protocol })
     setConnection(null)
   }, [status])
 
@@ -160,6 +161,10 @@ export function useSub2ApiSection({ onModelChange }: Sub2ApiSectionProps = {}) {
     if (next !== undefined) adopt(next)
   }, [adopt, commit])
 
+  const setDefaultReasoningEffort = useCallback((effort: Sub2ApiReasoningEffort | null) => {
+    void saveSettings({ defaultReasoningEffort: effort }, 'effort')
+  }, [saveSettings])
+
   const enabledIds = (): string[] => (status?.models ?? []).filter(model => model.enabled).map(model => model.id)
 
   const toggleModel = useCallback((id: string, enabled: boolean) => {
@@ -209,6 +214,7 @@ export function useSub2ApiSection({ onModelChange }: Sub2ApiSectionProps = {}) {
     openAdd, openEdit, cancelEditor, saveAccount,
     setPrimary, removeAccount, clearCooldown, clearAuth, setStrategy, testConnection,
     refreshCatalog, resetCache, toggleModel, setAllModels, toggleGroup,
+    setDefaultReasoningEffort,
     setContextDraft, saveContext, resetContext, resetAllContexts,
   }
 }

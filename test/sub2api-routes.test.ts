@@ -16,7 +16,7 @@ import type { PoolData } from '../src/host/common/account-pool.ts'
 const BASE_URL = 'https://sub2api.example.com'
 
 function modelEntry(overrides: Partial<Sub2ApiModelEntry> = {}): Sub2ApiModelEntry {
-  return { id: 'claude-sonnet-5', name: 'Claude Sonnet 5', vendor: 'anthropic', contextWindow: 200_000, maxOutputTokens: 32_000, supportsImages: true, ...overrides }
+  return { id: 'claude-sonnet-5', name: 'Claude Sonnet 5', vendor: 'anthropic', protocol: 'messages', contextWindow: 200_000, maxOutputTokens: 32_000, supportsImages: true, reasoningEfforts: [], defaultReasoningEffort: null, ...overrides }
 }
 
 function memoryBackend(): CredentialStore<PoolData<Sub2ApiPoolAccount>> {
@@ -81,11 +81,12 @@ describe('Sub2API routes', () => {
     expect(JSON.stringify(added.json)).not.toContain('sk_secret')
     expect(added.json.value.accounts).toHaveLength(1)
     expect(added.json.value.accounts[0].baseUrl).toBe(BASE_URL)
-    expect(added.json.value.accounts[0]).toMatchObject({ protocol: 'responses', protocolMode: 'auto' })
+    expect(added.json.value.accounts[0]).toMatchObject({ protocol: 'auto' })
     expect(added.json.value.models[0].id).toBe('claude-sonnet-5')
+    expect(added.json.value.models[0].protocol).toBe('messages')
     expect(emit).toHaveBeenCalledWith('llm/adapters-updated')
     expect((await pool.read()).accounts[0]?.credentials.baseUrl).toBe(BASE_URL)
-    expect((await pool.read()).accounts[0]?.credentials).toMatchObject({ protocol: 'auto', resolvedProtocol: 'responses' })
+    expect((await pool.read()).accounts[0]?.credentials).toMatchObject({ protocol: 'auto' })
   })
 
   it('applies the tri-state model selection and rejects cross-origin mutation', async () => {
@@ -103,7 +104,7 @@ describe('Sub2API routes', () => {
     expect(status).toBe(403)
   })
 
-  it('refuses a pool key that cannot serve a model the current catalog exposes', async () => {
+  it('accepts keys from different model groups and lets the adapter skip a key that cannot serve the model', async () => {
     setup(async (_url, init) => {
       const authorization = (init?.headers as Record<string, string>).authorization
       const ids = authorization === 'Bearer sk_a' ? ['a'] : authorization === 'Bearer sk_b' ? ['b'] : ['a', 'b']
@@ -111,8 +112,8 @@ describe('Sub2API routes', () => {
     })
     expect((await call('POST', '/sub2api/api/accounts', { baseUrl: BASE_URL, apiKey: 'sk_a' })).status).toBe(200)
     const missing = await call('POST', '/sub2api/api/accounts', { baseUrl: BASE_URL, apiKey: 'sk_b' })
-    expect(missing.status).toBe(400)
-    expect(missing.json.error).toContain('缺少账号池当前可见的模型')
+    expect(missing.status).toBe(200)
+    expect(missing.json.value.accounts).toHaveLength(2)
     expect((await call('POST', '/sub2api/api/accounts', { baseUrl: BASE_URL, apiKey: 'sk_c' })).status).toBe(200)
   })
 })

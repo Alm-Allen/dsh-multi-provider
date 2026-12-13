@@ -11,11 +11,11 @@ import type { Sub2ApiModelEntry } from '../src/host/sub2api/model-catalog.ts'
 import type { Sub2ApiSettings } from '../src/host/sub2api/token-store.ts'
 
 function modelEntry(overrides: Partial<Sub2ApiModelEntry> = {}): Sub2ApiModelEntry {
-  return { id: 'claude-sonnet-5', name: 'Claude Sonnet 5', vendor: 'anthropic', contextWindow: 200_000, maxOutputTokens: 32_000, supportsImages: true, ...overrides }
+  return { id: 'claude-sonnet-5', name: 'Claude Sonnet 5', vendor: 'anthropic', protocol: 'messages', contextWindow: 200_000, maxOutputTokens: 32_000, supportsImages: true, reasoningEfforts: [], defaultReasoningEffort: null, ...overrides }
 }
 
 function settings(overrides: Partial<Sub2ApiSettings> = {}): Sub2ApiSettings {
-  return { enabled: true, enabledModelIds: null, contextWindowOverrides: {}, ...overrides }
+  return { enabled: true, enabledModelIds: null, contextWindowOverrides: {}, defaultReasoningEffort: null, ...overrides }
 }
 
 describe('Sub2API catalog', () => {
@@ -28,7 +28,7 @@ describe('Sub2API catalog', () => {
     expect(sub2ApiUrl('https://example.com/', '/v1/models')).toBe('https://example.com/v1/models')
   })
 
-  it('parses OpenAI, Anthropic and Gemini listing shapes without inventing capabilities', () => {
+  it('parses OpenAI, Anthropic and Gemini listing shapes and fills exact known ids', () => {
     const openai = parseSub2ApiModelListing({
       object: 'list',
       data: [
@@ -37,17 +37,17 @@ describe('Sub2API catalog', () => {
       ],
     })
     expect(openai).toEqual([
-      { id: 'gpt-6.2-astra', name: 'gpt-6.2-astra', vendor: 'openai', contextWindow: 400_000, maxOutputTokens: 128_000, supportsImages: true },
-      { id: 'deepseek-v4.1-flash', name: 'deepseek-v4.1-flash', vendor: null, contextWindow: 128_000, maxOutputTokens: 8_192, supportsImages: false },
+      { id: 'gpt-6.2-astra', name: 'GPT-6.2 Astra', vendor: 'openai', protocol: 'responses', contextWindow: 400_000, maxOutputTokens: 128_000, supportsImages: true, reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'], defaultReasoningEffort: 'medium' },
+      { id: 'deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash', vendor: 'deepseek', protocol: 'chat', contextWindow: 1_000_000, maxOutputTokens: 128_000, supportsImages: true, reasoningEfforts: ['low', 'high', 'max'], defaultReasoningEffort: 'high' },
     ])
     const anthropic = parseSub2ApiModelListing({ data: [{ id: 'claude-opus-5', type: 'model', display_name: 'Claude Opus 5' }] })
-    expect(anthropic[0]).toMatchObject({ id: 'claude-opus-5', name: 'Claude Opus 5', supportsImages: false })
+    expect(anthropic[0]).toMatchObject({ id: 'claude-opus-5', name: 'Claude Opus 5', supportsImages: true })
     const gemini = parseSub2ApiModelListing({ models: [{ name: 'models/gemini-4-argon', displayName: 'Gemini 4 Argon', inputTokenLimit: 1_048_576, outputTokenLimit: 65_536 }] })
     expect(gemini[0]).toMatchObject({ id: 'gemini-4-argon', name: 'Gemini 4 Argon', contextWindow: 1_048_576, maxOutputTokens: 65_536 })
   })
 
   it('round-trips the production snapshot codec', () => {
-    const entries = [modelEntry(), modelEntry({ id: 'gemini-4-argon', name: 'Gemini 4 Argon', vendor: 'google', supportsImages: true })]
+    const entries = [modelEntry(), modelEntry({ id: 'gemini-4-argon', name: 'Gemini 4 Argon', vendor: 'google', protocol: 'chat', supportsImages: true })]
     const restored = parsePersistedSub2ApiModelEntries(persistedSub2ApiModelEntries(entries))
     expect(restored).toEqual(entries)
     expect(resolveSub2ApiModel(restored!, 'gemini-4-argon')?.name).toBe('Gemini 4 Argon')

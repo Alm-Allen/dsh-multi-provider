@@ -12,11 +12,11 @@ import type { AccountRotationStrategy } from '../../shared/account-pool-contract
 import {
   normalizeSub2ApiBaseUrl,
   type Sub2ApiAccountSummaryDto,
+  type Sub2ApiProtocol,
 } from '../../shared/sub2api-contracts.ts'
 import {
   parseSub2ApiCredentials,
   sub2ApiCredentialFingerprint,
-  sub2ApiEffectiveProtocol,
   type Sub2ApiPoolCredentials,
 } from './token-store.ts'
 import { PROVIDER_ID, PROVIDER_NAME } from './types.ts'
@@ -82,8 +82,7 @@ export interface Sub2ApiSaveAccountInput {
   alias?: string
   baseUrl: string
   apiKey?: string
-  protocol?: import('../../shared/sub2api-contracts.ts').Sub2ApiProtocol
-  resolvedProtocol?: import('../../shared/sub2api-contracts.ts').Sub2ApiResolvedProtocol | null
+  protocol?: Sub2ApiProtocol
 }
 
 export interface Sub2ApiAccountPoolOptions {
@@ -111,8 +110,7 @@ export class Sub2ApiAccountPool extends AccountPoolCore<
       emptyMessage: 'Sub2API 尚未配置账号，请先添加部署地址和 API Key。',
       extendSummary: (account, base) => ({
         ...base, baseUrl: account.credentials.baseUrl,
-        protocol: sub2ApiEffectiveProtocol(account.credentials),
-        protocolMode: account.credentials.protocol,
+        protocol: account.credentials.protocol,
       }),
       ...(options.backend === undefined ? {} : { backend: options.backend }),
       ...(options.maxAccounts === undefined ? {} : { maxAccounts: options.maxAccounts }),
@@ -155,7 +153,7 @@ export class Sub2ApiAccountPool extends AccountPoolCore<
       if (apiKey === undefined) throw new Error('A valid Sub2API API key is required.')
       return this.addAccount({
         apiKey, authenticatedAt: Date.now(), baseUrl: normalized.value,
-        protocol: input.protocol ?? 'chat', resolvedProtocol: input.resolvedProtocol ?? null,
+        protocol: input.protocol ?? 'auto',
       }, input.alias)
     }
     const accountId = input.accountId
@@ -167,7 +165,6 @@ export class Sub2ApiAccountPool extends AccountPoolCore<
         authenticatedAt: apiKey === undefined ? target.credentials.authenticatedAt : Date.now(),
         baseUrl: normalized.value,
         protocol: input.protocol ?? target.credentials.protocol,
-        resolvedProtocol: input.resolvedProtocol === undefined ? target.credentials.resolvedProtocol : input.resolvedProtocol,
       }
       const duplicate = data.accounts.some(account => account.id !== accountId && sub2ApiAccountKey(account.credentials) === sub2ApiAccountKey(credentials))
       if (duplicate) throw new Error('This deployment URL and API key are already configured.')

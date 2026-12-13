@@ -9,7 +9,8 @@ import {
   installReasoningSeed,
   reasoningSeedCarriage,
   resolveReasoningSeedEnabled,
-  shouldSeedRequest,
+ shouldSeedRequest,
+  shouldSeedLocalRequest,
   type ReasoningSeedChunk,
   type ReasoningSeedStreamListener,
   type ReasoningSeedStreamOptions,
@@ -43,7 +44,10 @@ async function* once(): AsyncIterable<ReasoningSeedChunk> {
   yield { type: 'finish' }
 }
 
-function harness(enabled: () => boolean, services: Record<string, unknown> = {}): () => ReasoningSeedStreamListener {
+function harness(
+  enabled: (sessionId?: string) => boolean | Promise<boolean>,
+  services: Record<string, unknown> = {},
+): () => ReasoningSeedStreamListener {
   let listener: ReasoningSeedStreamListener | undefined
   installReasoningSeed({
     on: (_event: string, registered: ReasoningSeedStreamListener) => {
@@ -97,11 +101,13 @@ describe('V4.1 Flash model matching', () => {
 })
 
 describe('reasoning seed gating', () => {
-  it('is off unless the setting is explicitly true', () => {
-    expect(resolveReasoningSeedEnabled()).toBe(false)
+  it('is on unless the setting is explicitly false', () => {
+    expect(resolveReasoningSeedEnabled()).toBe(true)
     expect(resolveReasoningSeedEnabled({ reasoningSeed: true })).toBe(true)
     let live: boolean | undefined
     const config = { reasoningSeed: { get: () => live } }
+    expect(resolveReasoningSeedEnabled(config)).toBe(true)
+    live = false
     expect(resolveReasoningSeedEnabled(config)).toBe(false)
     live = true
     expect(resolveReasoningSeedEnabled(config)).toBe(true)
@@ -132,7 +138,6 @@ describe('reasoning seed gating', () => {
       ['step-code', 'step-5'],
       ['copilot', 'gpt-5'],
       ['grok', 'grok-4'],
-      ['sub2api', 'some-relay-model'],
       ['chatgpt-api', 'gpt-5-codex'],
       ['ollama', 'llama-4'],
       ['workbuddy-subscription', 'default-model'],
@@ -149,6 +154,7 @@ describe('reasoning seed gating', () => {
     for (const provider of ['opencode-zen', 'opencode-go', 'relayone', 'command-code', 'codearts']) {
       expect(reasoningSeedCarriage(provider), provider).toBe('marker')
     }
+    expect(reasoningSeedCarriage('sub2api')).toBe('marker')
     for (const provider of ['cline-pass', 'opendesign', 'kimi-code', 'claude-subscription', 'workbuddy-subscription', 'no-such-line']) {
       expect(reasoningSeedCarriage(provider), provider).toBe('native')
     }
@@ -162,6 +168,12 @@ describe('reasoning seed gating', () => {
     const zdrOff = (provider: string) => provider !== 'command-code'
     expect(shouldSeedRequest(request({ provider: 'command-code', model: 'deepseek/deepseek-v4.1-flash' }), zdrOff)).toBe(false)
     expect(shouldSeedRequest(request({ provider: 'opencode-zen', model: 'deepseek-v4.1-flash' }), zdrOff)).toBe(true)
+  })
+
+  it('leaves Sub2API to its adapter gate, which knows the wire protocol', () => {
+    expect(shouldSeedRequest(request({ provider: 'sub2api', model: 'some-relay-model' }))).toBe(false)
+    expect(shouldSeedLocalRequest(request({ provider: 'sub2api', model: 'some-relay-model' }))).toBe(true)
+    expect(shouldSeedLocalRequest(request({ provider: 'volcengine-ark', model: 'deepseek-v4.1-flash' }))).toBe(false)
   })
 
   it('skips auxiliary calls, tool-less requests and disabled thinking', () => {
@@ -272,7 +284,7 @@ describe('reasoning seed placement', () => {
   })
 
   it('marks chat-wire seed turns without a line or blocks that signed replay readers would pick up', () => {
-    for (const provider of ['opencode-zen', 'opencode-go', 'relayone', 'command-code']) {
+    for (const provider of ['opencode-zen', 'opencode-go', 'relayone', 'command-code', 'sub2api']) {
       const seed = buildReasoningSeedMessages(provider, 'deepseek-v4.1-flash').find(message => message.role === 'assistant')
       expect((seed?.source as { replayState: unknown }).replayState).toEqual({ response: { kind: 'reasoning-seed' } })
       expect(reasoningSeedReplayText(seed)).toBe(REASONING_SEED_EXCHANGES[0]!.reasoning)
@@ -388,6 +400,30 @@ describe('reasoning seed listener', () => {
     const before = options.messages
     await drain(listener, options)
     expect(options.messages).toBe(before)
+  })
+
+  it('asks the switch for this request Session, not for a package-wide value', async () => {
+    const asked: Array<string | undefined> = []
+    const listener = harness((sessionId) => {
+      asked.push(sessionId)
+      return sessionId !== 'off-session'
+    })()
+    await drain(listener, request({ sessionId: 'on-session' }))
+    await drain(listener, request({ sessionId: 'off-session' }))
+    expect(asked).toEqual(['on-session', 'off-session'])
+  })
+
+  it('defaults to on when the install has no switch reader', async () => {
+    let listener: ReasoningSeedStreamListener | undefined
+    installReasoningSeed({
+      on: (_event: string, registered: ReasoningSeedStreamListener) => {
+        listener = registered
+        return () => { listener = undefined }
+      },
+    })
+    const options = request({ sessionId: 'no-reader' })
+    await drain(listener!, options)
+    expect((options.messages ?? []).length).toBeGreaterThan(conversation().length)
   })
 
   it('seeds with byte-identical content on every step', async () => {

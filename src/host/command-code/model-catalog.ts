@@ -1056,9 +1056,23 @@ export const COMMAND_CODE_MODELS: readonly CommandCodeModelDef[] = [
   },
 ]
 
+/** Models the public catalog serves that the embedded CLI registry does not yet transcribe. */
+export const COMMAND_CODE_CATALOG_ONLY_MODELS: readonly CommandCodeModelDef[] = [
+  {
+    id: 'gpt-6.3-astra',
+    name: 'GPT-6.3 Astra',
+    inputModalities: ['text', 'image'],
+    reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+    contextWindow: 1_050_000,
+    maxTokens: null,
+    hidden: false,
+  },
+]
+
 /** Registry entry for one model id, or undefined when it describes no such model. */
 export function commandCodeModelDef(modelId: string): CommandCodeModelDef | undefined {
   return COMMAND_CODE_MODELS.find((model) => model.id === modelId)
+    ?? COMMAND_CODE_CATALOG_ONLY_MODELS.find((model) => model.id === modelId)
 }
 
 /**
@@ -1077,6 +1091,13 @@ export interface ShippedDefaultMigration {
 
 /** Default-selection deltas recognized by `resolveEnabledModelIds` in `./routes.ts`. */
 export const SHIPPED_DEFAULT_MIGRATIONS: readonly ShippedDefaultMigration[] = [
+  {
+    version: '1.88.5',
+    added: [
+      'gpt-6.3-astra',
+    ],
+    retired: [],
+  },
   {
     version: '1.88.4',
     added: [

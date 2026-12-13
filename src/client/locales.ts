@@ -165,11 +165,11 @@ export const zh = {
   hubOverviewHint: '拖动手柄可排序；右侧选择线路代理模式，开关控制该供应商是否出现在模型列表中。',
   seedTitle: '精简思考',
   seedDescription:
-    '整包开关，对所有会话生效，不改本会话的模型或推理等级。'
-    + '开启后所有线路、所有模型在带工具的对话请求最前面会插入一段固定的笔记式思考示范，让模型沿用这种简短写法。'
+    '只改当前会话，不影响其他会话，也不改本会话的模型或推理等级。默认开启。'
+    + '开启后所有线路、所有模型在带工具的对话请求最前面会插入一段固定的笔记式思考示范，让模型沿用这种简短写法；没有模型白名单或黑名单。'
     + '示范只在本次请求里存在，不写入会话记录；正文逐字节恒定，前缀缓存照常命中。'
-    + '只有会把历史思考回放给模型的线路能把它真正送达，其余线路会丢弃示范的思考块。'
-    + '它改变的是模型的思考写法，默认关闭；开启后需要新开一轮对话才生效。',
+    + '只有会把历史思考回放给模型的线路能把它真正送达，其余线路会丢弃示范的思考块；由用户自行判断当前模型是否适用。'
+    + '它改变的是模型的思考写法；切换后从下一轮请求开始生效。',
   seedFailed: '保存未生效，请重试。',
   seedUnavailable: '这个页面暂时读不到本插件的配置，开关改不了。请确认插件已在当前环境启用，然后重新打开这一页。',
   hubAccountCount: '{count} 个账号',
@@ -415,11 +415,11 @@ export const en: Record<keyof typeof zh, string> = {
   hubOverviewHint: 'Drag the handles to reorder lines. Choose a proxy mode on the right; the switch controls whether the provider appears in the model picker.',
   seedTitle: 'Condensed reasoning',
   seedDescription:
-    'A package-wide switch: it applies to every session and changes only how the model reasons, not this session\'s model or effort. '
-    + 'When on, every line and every model gets a fixed set of note-style reasoning examples prepended to tool-carrying requests, '
+    'This switch changes only the current session. It does not affect other sessions or this session\'s model or effort, and it is on by default. '
+    + 'When on, every line and every model gets a fixed set of note-style reasoning examples prepended to tool-carrying requests, with no model allowlist or blocklist, '
     + 'so the model continues in that short form. The examples exist only inside that one request and never enter the session log; '
     + 'the text is byte-identical every step, so the prefix cache keeps hitting. They reach the model only on lines that replay '
-    + 'historical reasoning; the rest drop the block. This is off by default.',
+    + 'historical reasoning; the rest drop the block, so whether a model can use it is the user\'s call. The change applies from the next request.',
   seedFailed: 'The change was not saved. Please try again.',
   seedUnavailable: 'This page cannot read the plugin\'s configuration right now, so the switch is disabled. Confirm the plugin is enabled in this environment, then reopen this page.',
   hubAccountCount: '{count} accounts',

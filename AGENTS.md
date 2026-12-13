@@ -26,7 +26,7 @@ DeepSeek Harness 的多订阅接入插件。**一条插件行挂 28 条相互隔
 | `opencode-go` | OpenCode Go（订阅） | Chat / Responses / Messages / Gemini（按模型） | `/opencode-go/api` | 有 |
 | `copilot` | GitHub Copilot（订阅） | OpenAI Chat / Responses | `/copilot/api` | 有 |
 | `grok` | Grok | Chat / Responses（按目录），Imagine 媒体工具不导入 | `/grok/api` | 有 |
-| `sub2api` | Sub2API | Responses / Anthropic / Gemini / Chat（按账号协议） | `/sub2api/api` | 有 |
+| `sub2api` | Sub2API | Responses / Anthropic / Gemini / Chat（默认按模型自动选择） | `/sub2api/api` | 有 |
 | `chatgpt-api` | ChatGPT API | OpenAI Responses | `/chatgpt-api/api` | 有 |
 | `opencode-zen` | OpenCode Zen | Chat / Responses / Messages（按目录声明，可无 Key） | `/opencode-zen/api` | 有 |
 | `longcat` | LongCat | OpenAI Chat | `/longcat/api` | 无 |
@@ -47,7 +47,7 @@ DeepSeek Harness 的多订阅接入插件。**一条插件行挂 28 条相互隔
 - `src/host/kimi-code/warmup-streak.ts` 双轨判据（0.97 比例轨 + 前缀完整延续轨）算缓存命中连击，写进会话记录给设置卡显示。
 - `src/host/glm-coding-plan/mapper-anthropic.ts` 的签名思考块回放：只有上游原发、带有效 `signature` 且 provider/route/model/内容指纹全部匹配时原样回放，否则静默跳过，绝不发无签名 thinking 块。
 - `src/host/session-title-guard/` 在本插件自有线路上短路 DSH 的自动会话标题请求（`llm/stream` 瀑布层直接返回空 `stop`），不触达适配器、零消耗。
-- `src/host/common/reasoning-seed.ts` 的**精简思考**（默认关闭，开关字段 `reasoningSeed`）：在带工具对话请求最前面插入 10 组固定示范，让模型沿用笔记式思考。**对所有线路与所有模型生效**——插入不按线路或模型筛选，没有阻断名单。改动只在本次请求的 `messages` 副本里，不写会话、不进系统提示、不 append 事件；插入位置只由原始消息序号决定，所以历史增长不会移动旧示范，前缀缓存每步命中；压缩检查点算"已有对话"的证据，因此压缩或重连之后的续写仍会带示范。示范的思考装在一个 `reasoning` 块里，**最终能不能到达模型取决于该线路的 mapper 回不回放历史思考**：能回放的就送达，不能回放的会静默丢掉这个块、示范等于不插入。剩下四条门控（有 `purpose`、不带工具、思考被显式关闭、Command Code 非 ZDR）都是"发出去有没有意义"，不是"这个模型配不配"。默认关闭是因为它改的是模型的思考写法。
+- `src/host/common/reasoning-seed.ts` 的**精简思考**（默认开启，按 Session 覆盖）：在带工具对话请求最前面插入 10 组固定示范，让模型沿用笔记式思考。**对所有线路与所有模型生效**——插入不按线路或模型筛选，没有阻断名单。`Config.reasoningSeed` 只是没选过值的 Session 的默认值；每个 Session 的覆盖存在 `$DSH_HOME/storages/dsh-multi-provider-reasoning-seed.json`，由模型菜单的 Session 级开关经 `POST /api/dsh-multi-provider/reasoning-seed` 写入。改动只在本次请求的 `messages` 副本里，不写会话、不进系统提示、不 append 事件；插入位置只由原始消息序号决定，所以历史增长不会移动旧示范，前缀缓存每步命中；压缩检查点算"已有对话"的证据，因此压缩或重连之后的续写仍会带示范。示范的思考装在一个 `reasoning` 块里，**最终能不能到达模型取决于该线路的 mapper 回不回放历史思考**：能回放的就送达，不能回放的会静默丢掉这个块、示范等于不插入。Sub2API 只在协议确定为 Chat 后由适配器自行注入，全局监听器跳过它。剩下四条门控（有 `purpose`、不带工具、思考被显式关闭、Command Code 非 ZDR）都是"发出去有没有意义"，不是"这个模型配不配"。
 
 ## 先读哪里
 
@@ -69,7 +69,7 @@ DeepSeek Harness 的多订阅接入插件。**一条插件行挂 28 条相互隔
 - **存储地址与包名解耦，这是有意的**：`POOL_RECORD_SCOPE`、`DEFAULT_SERVICE`（macOS 钥匙串）、`keychainService`、`$DSH_HOME/storages/dsh-chatgpt-subscription/`、`dsh-chatgpt-subscription-preferences.json`、`PREFERENCES_NAMESPACE` 至今仍是旧名。改成新包名等于换了数据地址，**已登录的 28 条线路与号池会全部读不到**。改名只动包标识（`package.json`、`tsdown` 的 `packageId`、`cordis.patch.yml`、`ROUTE_PREFIX`、日志前缀、User-Agent），不动这些。
 - **线路 id 有两套词汇**：`CONTROLLED_PROVIDERS`（`src/host/common/model-request-control.ts`）用线路 id，`HUB_PROVIDERS`（`src/client/hub/providers.tsx`）用卡片 id，两者不一致是既成事实（`codex-chatgpt` 对 `chatgpt`、`claude-subscription` 对 `claude`、`workbuddy-subscription` 对 `workbuddy`）。新增线路两处都要加，`proxyLine` 必须指回线路 id。
 - **配置页挂在插件管理页，不在设置栏**：`ProviderHubSection` 注册到 `plugins.bundle.config`，key 就是包名 `@alm-allen/dsh-multi-provider`。bundle 级页面在包卡片里比组件行少一次点击。`src/client/index.tsx` 里那条 `SlotMap` 声明是本地复述的平台契约：浏览器侧单文件自包含，不依赖插件管理页自己的包。
-- **整包开关在模型菜单里，不在插件管理页**：精简思考注册到 `conversation.input.model.options`（`src/client/hub/SeedMenuSwitch.tsx`，id `dsh-multi-provider:seed`，`order: 100`），也就是 composer 模型菜单里模型与推理等级两行下方的那个 list slot，平台自己的「启用智能体团队协作」用的正是这个位子。它是**整包一个值**，不是会话选择，但这一行保持菜单的单行形状：没有常驻说明，只有真出问题（写入被拒、宿主读不到配置）时才长第二行。**读的设置表单按 loader 条目 id（`cordis.patch.yml` 的 row id `dsh-multi-provider`）取，不是包名**，两者不同名，改 row id 要同时改 `SETTINGS_ENTRY_ID`；服务通过 `ctx.reflect.get('configForms')` 读成 thunk，缺服务时只少这一行。
+- **Session 级开关在模型菜单里，不在插件管理页**：精简思考注册到 `conversation.input.model.options`（`src/client/hub/SeedMenuSwitch.tsx`，id `dsh-multi-provider:seed`，`order: 100`），也就是 composer 模型菜单里模型与推理等级两行下方的那个 list slot，平台自己的「启用智能体团队协作」用的正是这个位子。它读写**当前 Session** 的覆盖，默认值来自 `Config.reasoningSeed`（默认开启）；slot 自带 `sessionId`，浏览器通过 `GET/POST /api/dsh-multi-provider/reasoning-seed` 读写，宿主把覆盖存在 `$DSH_HOME/storages/dsh-multi-provider-reasoning-seed.json`。这一行保持菜单的单行形状：没有常驻说明，只有真出问题（写入被拒、路由读不到）时才长第二行。**不再使用 `configForms` 或 `SETTINGS_ENTRY_ID` 读这个开关。**
 - **同源校验不许放宽**：会改变状态的宿主路由必须过 `isSameOriginMutation`（校验 `Origin` 与 `Host`）。
 - **凭据只留在宿主**：不打印原始令牌或 Key，不把密钥放进浏览器 DTO。账号列表只带 alias/email/plan/expiry/cooldown 这类元数据。
 - **不写外部客户端的文件**：`codex`、`claude`、`zcode`、`stepcode`、`qodercli`、`minimax`、`codebuddy` 只读导入，绝不写入或删除。
@@ -81,7 +81,7 @@ DeepSeek Harness 的多订阅接入插件。**一条插件行挂 28 条相互隔
 
 ## 从上游拉改动时的判据
 
-上游是 `@eddyskywalker/dsh-chatgpt-subscription`（本机检出在 `../dsh-chatgpt-subscription`）。本包版本号与上游对齐，当前 `1.3.1`，即已吸收上游 `v0.88.0..v1.3.1` 区间内的全部协议层改动；下一次对齐沿用同一条规则。
+上游是 `@eddyskywalker/dsh-chatgpt-subscription`（本机检出在 `../dsh-chatgpt-subscription`）。本包版本号上次对齐到 `1.30.0`；本轮又吸收了上游 `v1.30.0..v1.36.1` 的 Provider 层改动，但没有跟随上游 bump 包版本。
 
 **拿**：模型适配器与 mapper 的协议形状、新增模型目录条目、凭据/号池/额度的修正、省掉一次上游请求的短路（如会话标题）、上游新增的 provider 线路（若属于订阅反向代理）。
 

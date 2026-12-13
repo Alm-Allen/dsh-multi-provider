@@ -8,7 +8,6 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-tool/client'
 import { ProviderHubSection } from './ProviderHubSection.tsx'
 import { SeedMenuSwitch } from './hub/SeedMenuSwitch.tsx'
-import type { ConfigFormsLike } from './hub/HubGlobalSettings.tsx'
 import { SubscriptionApi } from './api.ts'
 import { dictionaries, NS, type LocaleKey } from './locales.ts'
 import { PLUGIN_ID } from './common/plugin-style.ts'
@@ -349,15 +348,12 @@ ctx.effect(() => installHostLocaleMirror(ctx.locale), 'dsh-multi-provider: host 
   // The seed switch rides in the composer's model menu, below the model and
   // reasoning rows: that is where a user is when they decide how a request
   // should think. It is the same seat the platform's own Agent Team toggle
-  // uses. The service is read through the thunk for the same reason as above —
-  // an absent settings service costs this one row, not the whole plugin.
-  const seedConfigForms = (): ConfigFormsLike | undefined =>
-    ctx.reflect.get('configForms') as ConfigFormsLike | undefined
+  // uses. The row is Session-scoped and reads/writes its own Host route, so it
+  // needs no config form and does not require the settings service.
   ctx.slots.inject('conversation.input.model.options', () => ctx.slots.register({
     name: 'conversation.input.model.options',
     id: 'dsh-multi-provider:seed',
     locale: NS,
     order: 100,
-    inject: () => ({ configForms: seedConfigForms }),
   }, SeedMenuSwitch))
 }

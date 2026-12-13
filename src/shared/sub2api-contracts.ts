@@ -11,18 +11,21 @@ export const SUB2API_DEFAULT_BASE_URL = 'http://127.0.0.1:8080'
 export type Sub2ApiProtocol = 'auto' | 'responses' | 'chat' | 'messages' | 'gemini'
 export type Sub2ApiResolvedProtocol = Exclude<Sub2ApiProtocol, 'auto'>
 
+/** Reasoning levels this line can send as a default; `persistent` stays a per-turn mode. */
+export const SUB2API_REASONING_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const
+export type Sub2ApiReasoningEffort = typeof SUB2API_REASONING_EFFORTS[number]
+export function isSub2ApiReasoningEffort(value: unknown): value is Sub2ApiReasoningEffort {
+  return typeof value === 'string' && (SUB2API_REASONING_EFFORTS as readonly string[]).includes(value)
+}
+
 export type Sub2ApiBaseUrlError = 'empty' | 'invalid' | 'scheme' | 'credentials' | 'query'
 export type Sub2ApiBaseUrlResult = { ok: true; value: string } | { ok: false; reason: Sub2ApiBaseUrlError }
 
-/**
- * Normalize a Sub2API deployment URL to an origin plus optional path prefix.
- *
- * Sub2API exposes its OpenAI-compatible gateway under `/v1`, so a user who copies
- * that base URL is accepted and the trailing `/v1` is dropped: every request this
- * line builds appends the documented path itself. Plain HTTP is allowed because a
- * self-hosted LAN deployment is a legitimate setup; credentials, query strings
- * and fragments are refused because they would silently rewrite the request.
- */
+/** Normalize a Sub2API deployment URL to an origin plus optional path prefix. Sub2API exposes its
+ * OpenAI-compatible gateway under `/v1`, so a user who copies that base URL is accepted and the
+ * trailing `/v1` is dropped: every request this line builds appends the documented path itself. Plain
+ * HTTP is allowed because a self-hosted LAN deployment is a legitimate setup; credentials, query
+ * strings and fragments are refused because they would silently rewrite the request. */
 export function normalizeSub2ApiBaseUrl(input: unknown): Sub2ApiBaseUrlResult {
   if (typeof input !== 'string' || input.trim() === '') return { ok: false, reason: 'empty' }
   let url: URL
@@ -44,13 +47,17 @@ export function sub2ApiUrl(baseUrl: string, pathname: string): string {
 export interface Sub2ApiModelDto {
   id: string
   name: string
-  /** One quiet line: context, image support and the serving vendor. */
+  /** Wire protocol this catalog row uses when the account is set to auto. */
+  protocol: Sub2ApiResolvedProtocol
+  /** One quiet line: context, image support and whether a reasoning ladder exists. */
   hint: string
   enabled: boolean
   contextWindow: number
   defaultContextWindow: number
   maxOutputTokens: number
   supportsImages: boolean
+  reasoningEfforts: readonly string[]
+  defaultReasoningEffort: string | null
   vendor: string | null
 }
 
@@ -74,10 +81,8 @@ export interface Sub2ApiCacheStatsDto {
 /** One pooled key and the deployment it belongs to. Never carries the key. */
 export interface Sub2ApiAccountSummaryDto extends PoolAccountSummaryDto {
   baseUrl: string
-  /** Effective protocol after auto resolution. */
-  protocol: Sub2ApiResolvedProtocol
-  /** What the user selected; `auto` keeps the detected protocol visible after a save. */
-  protocolMode: Sub2ApiProtocol
+  /** Selected mode; `auto` routes every catalog model by its own protocol. */
+  protocol: Sub2ApiProtocol
 }
 
 export interface Sub2ApiStatusDto {
@@ -90,6 +95,7 @@ export interface Sub2ApiStatusDto {
   rotationStrategy: AccountRotationStrategy
   models: readonly Sub2ApiModelDto[]
   contextWindowOverrides: Readonly<Record<string, number>>
+  defaultReasoningEffort: Sub2ApiReasoningEffort | null
   catalog: Sub2ApiCatalogDto
   cacheStats: Sub2ApiCacheStatsDto
   serving: boolean
@@ -101,6 +107,7 @@ export interface Sub2ApiSettingsUpdateDto {
   /** An empty array is an explicit all-off selection; null is not accepted by a patch. */
   enabledModelIds?: string[]
   contextWindowOverrides?: Record<string, number | null>
+  defaultReasoningEffort?: Sub2ApiReasoningEffort | null
 }
 
 export interface Sub2ApiConnectionDto {

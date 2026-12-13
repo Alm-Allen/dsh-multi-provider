@@ -101,7 +101,10 @@ export function projectFreshCodexCompaction<T extends Record<string, unknown>>(
   // 压缩点之前的旧回合、工具调用与工具结果都已被 checkpoint 取代，只剩 developer 与 system
   // 消息（系统提示本体）必须继续随请求发出
   const head = firstUser < 0 ? [] : input.slice(0, firstUser).filter(item =>
-    item.type === 'message' && (item.role === 'developer' || item.role === 'system'))
+    // Lite 把工具声明放在 input 的 `additional_tools` 项里，而不是顶层 tools 字段。
+    // 丢掉它会让压缩后的第一条回答没有任何可调用工具。
+    item.type === 'additional_tools'
+    || (item.type === 'message' && (item.role === 'developer' || item.role === 'system')))
   const tail = latestUser < 0 ? [] : input.slice(latestUser)
   return { ...payload, input: [...head, structuredClone(checkpoint.item), ...tail] } as T
 }

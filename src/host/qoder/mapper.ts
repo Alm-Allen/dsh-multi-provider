@@ -31,7 +31,7 @@ import type { QoderReasoningEffort } from '../../shared/qoder-contracts.ts'
 import { CONTEXT_OVERFLOW_CODE, isContextOverflow, isHttpContextOverflow } from '../common/context-overflow.ts'
 import {
   extractSystemText,
-  midConversationSystemToUserMessage,
+  midConversationUpdateToUserMessage,
   LlmError,
   type FinishReason,
   type GenerateOptions,
@@ -293,7 +293,7 @@ function nonSystemMessages(options: GenerateOptions): Message[] {
       out.push(message)
       continue
     }
-    const reminder = midConversationSystemToUserMessage(message, sanitizeText)
+    const reminder = midConversationUpdateToUserMessage(message, sanitizeText)
     if (reminder !== undefined) out.push(reminder)
   }
   return out

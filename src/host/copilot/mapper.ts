@@ -1,5 +1,5 @@
 import type { StreamChunk, TokenUsage, ToolCallId } from '@deepseek-ai/dsh-llm'
-import { LlmError } from '../common/llm-compat.ts'
+import { LlmError, formatToolUpdateNotice, type ContentBlock } from '../common/llm-compat.ts'
 import { CONTEXT_OVERFLOW_CODE, isHttpContextOverflow } from '../common/context-overflow.ts'
 import type { CopilotReasoningEffort } from '../../shared/copilot-contracts.ts'
 import { PROVIDER_NAME, type CopilotQuotaSnapshotWire } from './types.ts'
@@ -157,6 +157,8 @@ export function projectDshMessages(messages: readonly unknown[]): CopilotChatMes
       projected = content
     } else if (Array.isArray(content)) {
       const parts: CopilotContentPart[] = []
+      const toolNotice = formatToolUpdateNotice(content as readonly ContentBlock[])
+      if (toolNotice !== '') parts.push({ type: 'text', text: toolNotice })
       const toolResults: Array<{ toolCallId: string; text: string }> = []
       for (const part of content) {
         if (typeof part === 'string') { parts.push({ type: 'text', text: part }); continue }

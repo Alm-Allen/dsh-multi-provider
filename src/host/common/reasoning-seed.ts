@@ -1,5 +1,5 @@
 /**
- * 实验性推理风格示范（默认关闭）。
+ * 精简推理风格示范（默认开启，按 Session 覆盖）。
  *
  * 带工具的请求会保留历史思考，模型也会延续历史思考的写法。本模块在对话请求的最前面
  * 插入固定的示范对话，让模型把精简的笔记式思考当作自己的先例。示范只改本次请求、
@@ -136,7 +136,9 @@ const ENVELOPE_PROVIDERS: ReadonlySet<string> = new Set([
   'volcengine-ark', 'tencent-tokenhub', 'qianfan-token-plan', 'alibaba-token-plan', 'qianwen-token-plan',
   'qoder',
 ])
-const MARKER_PROVIDERS: ReadonlySet<string> = new Set(['opencode-zen', 'opencode-go', 'relayone', 'command-code', 'codearts'])
+const MARKER_PROVIDERS: ReadonlySet<string> = new Set(['opencode-zen', 'opencode-go', 'relayone', 'command-code', 'codearts', 'sub2api'])
+/** Providers that inject the seed themselves after their real wire protocol is known. */
+const ADAPTER_SEEDED_PROVIDERS: ReadonlySet<string> = new Set(['sub2api'])
 /** 已知会原样回放历史思考的线路；只是查表的可读性分组，行为与兜底一致。 */
 const NATIVE_PROVIDERS: ReadonlySet<string> = new Set([
   'cline-pass', 'opendesign', 'deepseek-official', 'deepseek-account',
@@ -326,23 +328,28 @@ export interface ReasoningSeedConfigFields {
   readonly reasoningSeed?: boolean | { get(): boolean | undefined } | undefined
 }
 
-/** 读取实验开关（兼容 volatile 活引用与普通布尔值）；默认关闭。 */
+/** 读取 Session 默认值（兼容 volatile 活引用与普通布尔值）；默认开启。 */
 export function resolveReasoningSeedEnabled(config?: ReasoningSeedConfigFields): boolean {
   const field = config?.reasoningSeed
   if (field !== null && typeof field === 'object') {
     try {
-      return field.get() === true
+      // The session store supplies the per-Session override; this value is the
+      // default for Sessions that never chose one. An absent live value means
+      // the shipped default, which is on.
+      return field.get() !== false
     } catch {
-      return false
+      return true
     }
   }
-  return field === true
+  return field !== false
 }
 
 /** 监听器读取并改写的 `llm/stream` 请求字段。 */
 export interface ReasoningSeedStreamOptions {
   readonly provider?: string | undefined
   readonly model?: string | undefined
+  /** The Session whose switch decides whether this request gets the seed. */
+  readonly sessionId?: string | undefined
   readonly purpose?: string | undefined
   readonly reasoningEffort?: unknown
   readonly tools?: readonly unknown[] | undefined
@@ -375,7 +382,7 @@ export interface ReasoningSeedContext {
 /** 安装选项。 */
 export interface ReasoningSeedOptions {
   /** 实验开关（活引用读取器）；默认视为关闭。 */
-  readonly enabled?: () => boolean
+  readonly enabled?: (sessionId?: string) => boolean | Promise<boolean>
   /** 线路运行时附加门控，例如 Command Code 只有 ZDR 路由才转发历史思考。 */
   readonly allowProvider?: (provider: string) => boolean
 }
@@ -392,6 +399,25 @@ const THINKING_OFF: ReadonlySet<string> = new Set(['off', 'none', 'disabled'])
  * @returns 应插入时返回 true。
  */
 export function shouldSeedRequest(
+  options: ReasoningSeedStreamOptions,
+  allowProvider?: (provider: string) => boolean,
+): boolean {
+  const provider = typeof options.provider === 'string' ? options.provider.trim().toLowerCase() : ''
+  if (ADAPTER_SEEDED_PROVIDERS.has(provider)) return false
+  return shouldSeedRequestBase(options, allowProvider)
+}
+
+/** Adapter gate for providers that only know their wire protocol after routing. */
+export function shouldSeedLocalRequest(
+  options: ReasoningSeedStreamOptions,
+  allowProvider?: (provider: string) => boolean,
+): boolean {
+  const provider = typeof options.provider === 'string' ? options.provider.trim().toLowerCase() : ''
+  if (!ADAPTER_SEEDED_PROVIDERS.has(provider)) return false
+  return shouldSeedRequestBase(options, allowProvider)
+}
+
+function shouldSeedRequestBase(
   options: ReasoningSeedStreamOptions,
   allowProvider?: (provider: string) => boolean,
 ): boolean {
@@ -420,9 +446,11 @@ export function installReasoningSeed(
   const host = ctx as ReasoningSeedContext | null | undefined
   const on = host?.on
   if (typeof on !== 'function') return () => {}
-  const enabled = (): boolean => {
+  const enabled = async (sessionId?: string): Promise<boolean> => {
     try {
-      return options.enabled?.() === true
+      // No reader means the caller installed the listener without a Session
+      // store; honour the shipped default rather than silently disabling it.
+      return options.enabled === undefined ? true : await options.enabled(sessionId) === true
     } catch {
       return false
     }
@@ -450,7 +478,7 @@ export function installReasoningSeed(
   }
 
   const listener: ReasoningSeedStreamListener = async function* seedByStream(request, next) {
-    if (!enabled() || !shouldSeedRequest(request, allowProvider)) return yield* next()
+    if (!(await enabled(request.sessionId)) || !shouldSeedRequest(request, allowProvider)) return yield* next()
     const messages = request.messages
     if (messages === undefined || messages.length === 0) return yield* next()
     const seeded = insertReasoningSeed(messages, request.provider as string, request.model as string)

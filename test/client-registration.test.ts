@@ -312,8 +312,8 @@ describe('client registration', () => {
 
     // The composer quota capsules were removed. Two slots are injected now: the
     // bundle's page on the Plugins page, and the seed switch in the composer's
-    // model menu — the one package-wide switch, which belongs next to the model
-    // and reasoning rows rather than inside a line's card.
+    // model menu — the per-Session switch, which belongs next to the model and
+    // reasoning rows rather than inside a line's card.
     expect(injectedSlots).toEqual(['plugins.bundle.config', 'conversation.input.model.options'])
     // Settings no longer carries a section of its own: every line lives in this
     // bundle, so their controls live on the bundle's own page on the Plugins page.
@@ -329,19 +329,11 @@ describe('client registration', () => {
       }),
     ])
     expect(registrations.filter((registration) => registration.name === 'plugins.row.config')).toEqual([])
-    // The seed switch reads the settings service through `reflect`, so an absent
-    // one leaves the row out instead of taking the menu down. Its inject factory
-    // must therefore run (and answer) without that service.
+    // The seed switch is Session-scoped and talks to its own Host route. It needs
+    // no optional settings service and must not make `configForms` required.
     const seedEntry = registrations.find((registration) => registration.name === 'conversation.input.model.options')
     expect(seedEntry).toMatchObject({ id: 'dsh-multi-provider:seed', order: 100 })
-    expect(typeof seedEntry?.inject).toBe('function')
-    // The inject face hands the row a *reader*, not the service: the read has to
-    // happen at render time so an absent service costs the row and nothing else.
-    const seat = (seedEntry!.inject as () => { configForms: () => unknown })()
-    expect(typeof seat.configForms).toBe('function')
-    expect(seat.configForms()).toBeUndefined()
-    // The service is never declared optional-but-required: `inject` would make it
-    // required and take every line's page down on a host that lacks it.
+    expect(seedEntry?.inject).toBeUndefined()
     expect(inject).not.toContain('configForms')
     expect(registrations.filter((registration) => registration.name === 'conversation.input.right')).toEqual([])
     expect(document.querySelector('style[data-plugin="@alm-allen/dsh-multi-provider"]')).not.toBeNull()

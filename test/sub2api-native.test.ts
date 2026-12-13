@@ -13,15 +13,15 @@ import type { PoolData } from '../src/host/common/account-pool.ts'
 const BASE_URL = 'https://sub2api.example.com'
 
 function credentials(apiKey = 'sk_test', baseUrl = BASE_URL): Sub2ApiPoolCredentials {
-  return { apiKey, authenticatedAt: 1_700_000_000_000, baseUrl, protocol: 'chat', resolvedProtocol: null }
+  return { apiKey, authenticatedAt: 1_700_000_000_000, baseUrl, protocol: 'chat' }
 }
 
 function modelEntry(overrides: Partial<Sub2ApiModelEntry> = {}): Sub2ApiModelEntry {
-  return { id: 'claude-sonnet-5', name: 'Claude Sonnet 5', vendor: 'anthropic', contextWindow: 200_000, maxOutputTokens: 32_000, supportsImages: true, ...overrides }
+  return { id: 'claude-sonnet-5', name: 'Claude Sonnet 5', vendor: 'anthropic', protocol: 'messages', contextWindow: 200_000, maxOutputTokens: 32_000, supportsImages: true, reasoningEfforts: [], defaultReasoningEffort: null, ...overrides }
 }
 
 function settings(overrides: Partial<Sub2ApiSettings> = {}): Sub2ApiSettings {
-  return { enabled: true, enabledModelIds: null, contextWindowOverrides: {}, ...overrides }
+  return { enabled: true, enabledModelIds: null, contextWindowOverrides: {}, defaultReasoningEffort: null, ...overrides }
 }
 
 function memoryBackend(): CredentialStore<PoolData<Sub2ApiPoolAccount>> {
@@ -64,7 +64,7 @@ async function collect(stream: AsyncIterable<unknown>): Promise<unknown[]> {
 }
 
 function nativeCredentials(protocol: 'responses' | 'messages' | 'gemini'): Sub2ApiPoolCredentials {
-  return { ...credentials(), protocol, resolvedProtocol: null }
+  return { ...credentials(), protocol }
 }
 
 describe('Sub2ApiAdapter native protocols', () => {
@@ -204,7 +204,7 @@ describe('Sub2ApiAdapter native protocols', () => {
     expect(calls[2]?.body.prompt_cache_key).toBeTypeOf('string')
     expect(calls[2]?.headers.get('x-session-affinity')).toBe(calls[2]?.body.prompt_cache_key)
     expect(sub2ApiRemoteCompactionOwns('fallback-session', 'gpt-6-astra')).toBe(false)
-    expect(sub2ApiEffectiveProtocol(nativeCredentials('responses'))).toBe('responses')
+    expect(sub2ApiEffectiveProtocol(nativeCredentials('responses'), 'responses')).toBe('responses')
   })
 
   it('releases local compaction only for a session actually served by Responses', () => {
