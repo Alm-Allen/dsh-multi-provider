@@ -7,7 +7,6 @@ import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-tool/client'
 import { ProviderHubSection } from './ProviderHubSection.tsx'
-import { SeedMenuSwitch } from './hub/SeedMenuSwitch.tsx'
 import { SubscriptionApi } from './api.ts'
 import { dictionaries, NS, type LocaleKey } from './locales.ts'
 import { PLUGIN_ID } from './common/plugin-style.ts'
@@ -345,15 +344,4 @@ ctx.effect(() => installHostLocaleMirror(ctx.locale), 'dsh-multi-provider: host 
     inject: () => ({ configForms: ctx.reflect.get('configForms') }),
   }, ProviderHubSectionWrapper))
 
-  // The seed switch rides in the composer's model menu, below the model and
-  // reasoning rows: that is where a user is when they decide how a request
-  // should think. It is the same seat the platform's own Agent Team toggle
-  // uses. The row is Session-scoped and reads/writes its own Host route, so it
-  // needs no config form and does not require the settings service.
-  ctx.slots.inject('conversation.input.model.options', () => ctx.slots.register({
-    name: 'conversation.input.model.options',
-    id: 'dsh-multi-provider:seed',
-    locale: NS,
-    order: 100,
-  }, SeedMenuSwitch))
 }

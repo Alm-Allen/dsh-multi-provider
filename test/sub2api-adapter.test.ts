@@ -92,32 +92,6 @@ describe('Sub2ApiAdapter', () => {
     expect(readSub2ApiCacheStats()).toMatchObject({ requests: 1, inputTokens: 5, cacheReadTokens: 4, cacheWriteTokens: 1, outputTokens: 2 })
   })
 
-  it('seeds only the Chat wire, and only for a Session that has the switch on', async () => {
-    const pool = new Sub2ApiAccountPool({ backend: memoryBackend() })
-    await pool.addAccount(credentials(), '主力账号')
-    const bodies: Array<{ messages: Array<Record<string, unknown>> }> = []
-    const fetchFn: typeof fetch = async (_input, init) => {
-      bodies.push(JSON.parse(String(init?.body)) as { messages: Array<Record<string, unknown>> })
-      return sse([JSON.stringify({ choices: [{ delta: { content: 'OK' }, finish_reason: 'stop' }] })])
-    }
-    const adapter = new Sub2ApiAdapter(pool, store(), catalog(), {
-      accountPool: pool,
-      fetchFn,
-      reasoningSeed: { enabled: sessionId => sessionId !== 'off-session' },
-    })
-    const seededRequest = (sessionId: string) => ({
-      provider: 'sub2api',
-      model: 'claude-sonnet-5',
-      sessionId,
-      tools: [{ name: 'read_file', description: 'Read a file', parameters: { type: 'object', properties: {} } }],
-      messages: [{ role: 'user', content: [{ type: 'text', text: 'Reply OK' }] }],
-    }) as never
-    await collect((await adapter.prepareCall('sub2api', 'claude-sonnet-5')).stream(seededRequest('on-session')))
-    await collect((await adapter.prepareCall('sub2api', 'claude-sonnet-5')).stream(seededRequest('off-session')))
-    expect(bodies[0]?.messages.some(message => typeof message.reasoning_content === 'string')).toBe(true)
-    expect(bodies[1]?.messages.some(message => typeof message.reasoning_content === 'string')).toBe(false)
-  })
-
   it('keeps one session on the account that warmed its prefix', async () => {
     const pool = new Sub2ApiAccountPool({ backend: memoryBackend() })
     await pool.addAccount(credentials('sk_first'), '第一个')

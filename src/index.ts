@@ -256,13 +256,6 @@ import {
   resolveSessionTitleSkipped,
   type SessionTitleGuardContext,
 } from './host/session-title-guard/index.ts'
-import {
-  installReasoningSeed,
-  resolveReasoningSeedEnabled,
-  type ReasoningSeedContext,
-} from './host/common/reasoning-seed.ts'
-import { ReasoningSeedSessionStore } from './host/common/reasoning-seed-session-store.ts'
-import { registerReasoningSeedRoutes } from './host/reasoning-seed-routes.ts'
 
 interface Volatile<T> {
   get(): T
@@ -322,13 +315,6 @@ export interface Config {
    * Default on.
    */
   skipSessionTitle?: Volatile<boolean>
-  /**
-   * 精简思考的 Session 默认值（默认开启）：对话请求前插入固定的精简思考。
-   *
-   * 只改本次请求、不写会话；示范正文逐字节恒定，前缀缓存每步都命中。对所有线路与
-   * 所有模型插入；示范最终有没有到达模型，取决于该线路的 mapper 回不回放思考块。
-   */
-  reasoningSeed?: Volatile<boolean>
 }
 
 /**
@@ -368,13 +354,6 @@ export interface ConfigInput {
    * 不触达适配器、零消耗，标题改用 DSH 的确定性首条消息回退标题。
    */
   skipSessionTitle?: boolean
-  /**
-   * 精简推理风格示范的 Session 默认值（默认开启）。
-   *
-   * 开启后在带工具的对话请求最前面插入固定的笔记式思考示范，让模型延续精简写法。
-   * 示范只在本次请求里存在，不进入会话记录。
-   */
-  reasoningSeed?: boolean
 }
 
 export const Config: z<ConfigInput, Config> = z.object({
@@ -402,11 +381,6 @@ export const Config: z<ConfigInput, Config> = z.object({
   // 零消耗），标题回退到 DSH 的确定性首条消息标题。volatile：保存即生效，无需重挂。
   skipSessionTitle: z.boolean().default(true).volatile()
     .description('在本插件自有线路上跳过自动会话标题的额外一次模型请求（不触达模型、零消耗），标题改用首条消息的确定性回退标题；默认开启。'),
-  // 在带工具的对话请求上插入固定思考示范。默认开启；单个 Session 可在模型菜单里覆盖。
-  // volatile 让这个默认值保存即生效，不用重挂插件行。
-  // 单个会话是否开启由模型菜单里的开关写入独立的会话覆盖文件，不再改这一项。
-  reasoningSeed: z.boolean().default(true).volatile()
-    .description('精简思考的会话默认值（默认开启）：带工具的对话请求前插入固定的笔记式思考示范；单个会话可在模型菜单里单独关闭。只改请求、不写会话，对所有线路与模型插入。'),
 })
 
 export const inject = ['webServer', 'llm', 'attachments', 'tools', 'settings', 'loader']
@@ -481,32 +455,6 @@ export function apply(ctx: Context, pluginConfig: Config = {}): void {
   const commandCodeAccountPool = new CommandCodeAccountPool({ store: commandCodeStore })
   const commandCodeModelSettings = new CommandCodeModelSettingsStore()
   const commandCodePreferences = registerCommandCodePreferenceStore(ctx.settings, commandCodeModelSettings)
-
-  // 精简思考：在带工具的对话请求最前面插入固定的笔记式思考示范，默认开启。
-  // 示范只改本次请求的副本、不写会话，正文逐字节恒定所以前缀缓存每步都命中。插入不按
-  // 线路或模型筛选；示范最终有没有到达模型，取决于该线路的 mapper 回不回放思考块。
-  // 装在 Command Code 的偏好之后：它的 ZDR 门控要读这份设置（只有 ZDR 路由才转发历史思考）。
-  // 上游把两个接缝声明成结构化形状而不是 import 宿主类型：这里按同一份声明转发，
-  // 老代宿主没有 on 时安装函数自己退化成空操作。
-  const reasoningSeedSessions = new ReasoningSeedSessionStore()
-  const reasoningSeedDefault = (): boolean => resolveReasoningSeedEnabled(pluginConfig)
-  const seedHost: ReasoningSeedContext = {
-    on: (event, listener, options) =>
-      (ctx as unknown as ReasoningSeedContext).on?.(event, listener, options),
-    get: (name) => (ctx as unknown as { get?: (name: string) => unknown }).get?.(name),
-  }
-  ctx.effect(() => installReasoningSeed(
-    seedHost,
-    {
-      enabled: (sessionId) => reasoningSeedSessions.enabledAsync(sessionId, reasoningSeedDefault()),
-      allowProvider: (provider) => provider !== 'command-code'
-        || resolveZeroDataRetention(undefined, commandCodePreferences.status().zeroDataRetention),
-    },
-  ), 'dsh-multi-provider: reasoning seed')
-  ctx.effect(
-    () => registerReasoningSeedRoutes(ctx, reasoningSeedSessions, reasoningSeedDefault),
-    'dsh-multi-provider: reasoning seed route',
-  )
 
   const kimiCodeStore = new KimiCodeCredentialStore()
   // One credential per signed-in Kimi Code account, with the pre-pool file
@@ -1286,9 +1234,6 @@ export function apply(ctx: Context, pluginConfig: Config = {}): void {
       attachments: ctx.attachments,
       accountPool: sub2ApiPool,
       promptCache: promptCacheOverrides[SUB2API_PROVIDER_ID],
-      reasoningSeed: {
-        enabled: (sessionId) => reasoningSeedSessions.enabledAsync(sessionId, reasoningSeedDefault()),
-      },
     })
     const sub2ApiClaim = claimProviderRoute(ctx, {
       providerId: SUB2API_PROVIDER_ID, label: SUB2API_PROVIDER_NAME, adapter: sub2ApiAdapter,

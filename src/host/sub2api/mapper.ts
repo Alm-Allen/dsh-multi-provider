@@ -1,5 +1,4 @@
 import type { GenerateOptions, Message, OutboundContentBlock, StreamChunk, TokenUsage } from '../common/llm-compat.ts'
-import { reasoningSeedReplayText } from '../common/reasoning-seed-replay.ts'
 import { LlmError, extractSystemText, formatMidConversationSystemReminder, formatToolUpdateNotice } from '../common/llm-compat.ts'
 import { toToolCallId } from '../common/brand-compat.ts'
 import { stripMetaSchema } from '../common/tool-schema.ts'
@@ -125,15 +124,10 @@ export function buildSub2ApiChatRequest(
         return [{ id, type: 'function', function: { name: block.name, arguments: argsText(block.arguments) } }]
       })
       const content = contentValue(message, images, false)
-      const seedReasoning = reasoningSeedReplayText(message)
-      if (content !== '' || toolCalls.length > 0 || seedReasoning !== null) messages.push({
+      if (content !== '' || toolCalls.length > 0) messages.push({
         role: 'assistant',
         content,
         ...(toolCalls.length === 0 ? {} : { tool_calls: toolCalls }),
-        // Sub2API's Chat gateway forwards DeepSeek-style historical reasoning as
-        // reasoning_content. Only the marked seed is replayed here; other historical
-        // reasoning stays on its original line.
-        ...(seedReasoning === null ? {} : { reasoning_content: seedReasoning }),
       })
       continue
     }

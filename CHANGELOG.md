@@ -4,6 +4,14 @@ All notable changes to this package are recorded here.
 
 ## Unreleased
 
+### Changed
+
+- **Plugin display name.** The Plugins page now shows `第三方代理` / `Third-party proxy` from bundle locale metadata. The package id, profile row id and stored data paths are unchanged.
+
+### Removed
+
+- **Condensed reasoning seed.** Removed the `reasoningSeed` config, the per-Session model-menu switch and its `/api/dsh-multi-provider/reasoning-seed` route, the stored Session overrides, the fixed demonstration messages, and the Sub2API Chat-only injection. Replaying a conversation's own historical reasoning on the chat wire remains unchanged.
+
 ## 1.38.1 - 2026-12-13
 
 ### Changed

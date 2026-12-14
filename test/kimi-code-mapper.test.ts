@@ -183,7 +183,7 @@ describe('buildOpenAIRequest', () => {
     expect(assistant?.content).toBe('answer')
   })
 
-  it("does not replay a seed or another model's reasoning after a model switch", () => {
+  it("does not replay another model's reasoning after a model switch", () => {
     const body = buildOpenAIRequest(options({
       provider: 'kimi-code',
       model: 'k3.1-pro',
@@ -198,14 +198,6 @@ describe('buildOpenAIRequest', () => {
           ],
         } as Message,
         { role: 'user', content: [{ type: 'text', text: 'continue' }] } as Message,
-        {
-          role: 'assistant',
-          source: { kind: 'reasoning-seed' },
-          content: [
-            { type: 'reasoning', text: 'seed plan' },
-            { type: 'text', text: 'seed answer' },
-          ],
-        } as Message,
         { role: 'user', content: [{ type: 'text', text: 'and now Kimi' }] } as Message,
         {
           role: 'assistant',
@@ -218,8 +210,8 @@ describe('buildOpenAIRequest', () => {
       ],
     }))
     const assistants = (body.messages as Array<Record<string, unknown>>).filter((entry) => entry.role === 'assistant')
-    expect(assistants.map((entry) => entry.reasoning_content)).toEqual(['', '', 'own plan'])
-    expect(assistants.map((entry) => entry.content)).toEqual(['foreign answer', 'seed answer', 'own answer'])
+    expect(assistants.map((entry) => entry.reasoning_content)).toEqual(['', 'own plan'])
+    expect(assistants.map((entry) => entry.content)).toEqual(['foreign answer', 'own answer'])
   })
 
   it("replays Kimi's own reasoning on the tool-continuation request but not the foreign trace", () => {

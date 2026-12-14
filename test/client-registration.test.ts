@@ -310,11 +310,9 @@ describe('client registration', () => {
     expect(localeNamespaces).toContain('dsh-claude-api')
     expect(document.getElementById('dsh-claude-api-settings-style')).not.toBeNull()
 
-    // The composer quota capsules were removed. Two slots are injected now: the
-    // bundle's page on the Plugins page, and the seed switch in the composer's
-    // model menu — the per-Session switch, which belongs next to the model and
-    // reasoning rows rather than inside a line's card.
-    expect(injectedSlots).toEqual(['plugins.bundle.config', 'conversation.input.model.options'])
+    // The composer quota capsules were removed; only the bundle's own page on the
+    // Plugins page is registered now.
+    expect(injectedSlots).toEqual(['plugins.bundle.config'])
     // Settings no longer carries a section of its own: every line lives in this
     // bundle, so their controls live on the bundle's own page on the Plugins page.
     expect(registrations.filter((registration) => registration.name === 'settings.section')).toEqual([])
@@ -329,13 +327,7 @@ describe('client registration', () => {
       }),
     ])
     expect(registrations.filter((registration) => registration.name === 'plugins.row.config')).toEqual([])
-    // The seed switch is Session-scoped and talks to its own Host route. It needs
-    // no optional settings service and must not make `configForms` required.
-    const seedEntry = registrations.find((registration) => registration.name === 'conversation.input.model.options')
-    expect(seedEntry).toMatchObject({ id: 'dsh-multi-provider:seed', order: 100 })
-    expect(seedEntry?.inject).toBeUndefined()
     expect(inject).not.toContain('configForms')
-    expect(registrations.filter((registration) => registration.name === 'conversation.input.right')).toEqual([])
     expect(document.querySelector('style[data-plugin="@alm-allen/dsh-multi-provider"]')).not.toBeNull()
     for (const dispose of disposers.reverse()) dispose()
   })

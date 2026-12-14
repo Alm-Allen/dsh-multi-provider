@@ -64,30 +64,6 @@ const CSS = `
    section renders such a header; the other seven begin with their content. */
 .dsh-hub-detail .dsha-page>header .dsh-codex-title{display:none}
 .dsh-hub-detail .dsha-page>header{margin-bottom:4px}
-/* The seed switch's row inside the composer model menu. Sibling rows there are
-   the platform's own 34px menu cells; this one matches their height, padding and
-   radius so it reads as another option rather than a bolted-on panel, and it
-   highlights on hover and keyboard focus the same way. (The row's class prefix
-   stays general on purpose: the same stylesheet is loaded for the hub.) */
-.dsh-seed-row{position:relative;align-items:center;border-radius:var(--dsw-radius-md);color:var(--dsw-alias-label-primary);display:flex;font-size:13px;gap:16px;justify-content:space-between;line-height:20px;min-height:34px;padding:0 8px}
-.dsh-seed-row[data-unavailable=true]{opacity:.6}
-/* One line, like the model and effort rows above it: the explanation lives in
-   the info mark's tooltip, not in a standing description. */
-.dsh-seed-label{align-items:center;display:inline-flex;gap:4px;min-width:0}
-/* Same mark the platform draws beside its own settings: a small ghost button so
-   it is focusable and hoverable, sized so the row's height does not change. */
-.dsh-seed-info{position:relative;z-index:1;flex:none;align-items:center;background:transparent;border:0;border-radius:var(--dsw-radius-sm);color:var(--dsw-alias-label-caption,#a6a094);cursor:pointer;display:inline-flex;height:20px;justify-content:center;padding:0;width:20px}
-.dsh-seed-info:hover{color:var(--dsw-alias-label-secondary,#5d5c52)}
-.dsh-seed-info:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:1px}
-.dsh-seed-info svg{display:block}
-/* Only drawn when there is state to report: the row sits among one-line menu
-   cells, so a standing message would make it the tallest thing in the list. */
-.dsh-seed-status{color:var(--dsw-alias-label-danger,#d94b4b);font-size:11px;line-height:1.4}
-/* Extend the switch's hit target across the row without nesting the info mark. */
-.dsh-seed-row .dsh-hub-switch{position:static}
-.dsh-seed-row .dsh-hub-switch::before{content:"";position:absolute;inset:0;border-radius:var(--dsw-radius-md)}
-.dsh-seed-row:has(.dsh-hub-switch:focus-visible){background:var(--dsw-alias-interactive-bg-hover,rgba(0,0,0,.04))}
-@media(hover:hover){.dsh-seed-row:has(.dsh-hub-switch:not(:disabled)):hover{background:var(--dsw-alias-interactive-bg-hover,rgba(0,0,0,.04))}}
 `
 
 export function installHubStyles(): void {

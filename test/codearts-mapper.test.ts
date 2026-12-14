@@ -40,17 +40,6 @@ describe('CodeArts request mapping', () => {
     expect((built.body.tools as Array<{ function: Record<string, unknown> }>)[0]?.function).not.toHaveProperty('strict')
     expect(built.body).not.toHaveProperty('max_completion_tokens')
   })
-  it('ignores concise-thinking seed turns when deriving the conversation chat id', () => {
-    const live = options()
-    const seeded = options({
-      messages: [
-        { role: 'user', content: [{ type: 'text', text: 'seed question' }], source: { kind: 'reasoning-seed' } } as Message,
-        { role: 'assistant', content: [{ type: 'reasoning', text: 'seed reasoning' }], source: { kind: 'reasoning-seed' } } as Message,
-        ...live.messages,
-      ],
-    })
-    expect(deriveCodeartsChatId(seeded)).toBe(deriveCodeartsChatId(live))
-  })
   it('derives one stable chat id for the same conversation and separates tool-bearing turns', () => {
     const first = deriveCodeartsChatId(options())
     expect(deriveCodeartsChatId(options())).toBe(first)

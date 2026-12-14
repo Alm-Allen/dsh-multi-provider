@@ -21,7 +21,7 @@ import {
   unavailableImageText,
   type ResolvedRequestImages,
 } from './request-images.ts'
-import { chatReasoningReplayText } from './reasoning-seed-replay.ts'
+import { chatReasoningReplayText } from './reasoning-replay.ts'
 import { stripMetaSchema } from './tool-schema.ts'
 
 export { isRecord }
@@ -238,13 +238,13 @@ export function buildSharedOpenCodeChatRequest(
       })
       const content = chatContent(message, images, false, config.brandLabel)
       // OpenCode DeepSeek chat routes read `reasoning_content` (models.dev `interleaved`).
-      const seedReasoning = chatReasoningReplayText(message, options.provider, options.model)
-      if (content !== '' || toolCalls.length > 0 || seedReasoning !== null) {
+      const replayReasoning = chatReasoningReplayText(message, options.provider, options.model)
+      if (content !== '' || toolCalls.length > 0 || replayReasoning !== null) {
         messages.push({
           role: 'assistant',
           content,
           ...(toolCalls.length > 0 ? { tool_calls: toolCalls } : {}),
-          ...(seedReasoning === null ? {} : { reasoning_content: seedReasoning }),
+          ...(replayReasoning === null ? {} : { reasoning_content: replayReasoning }),
         })
       }
       continue

@@ -3,7 +3,7 @@ import { asString, isRecord, nonNegativeNumber, stripNul } from '../common/json-
 import { CONTEXT_OVERFLOW_CODE, isContextOverflow } from '../common/context-overflow.ts'
 import { LlmError, type GenerateOptions, type StreamChunk, type TokenUsage } from '../common/llm-compat.ts'
 import { stripMetaSchema } from '../common/tool-schema.ts'
-import { chatReasoningReplayText, REASONING_SEED_SOURCE_KIND } from '../common/reasoning-seed-replay.ts'
+import { chatReasoningReplayText } from '../common/reasoning-replay.ts'
 import {
   NO_RESOLVED_IMAGES,
   resolveRequestImages,
@@ -47,11 +47,7 @@ export function codeartsSessionId(chatId: string): string {
 }
 
 export function deriveCodeartsChatId(options: GenerateOptions): string {
-  // 思考示范在每段对话里一字不差；以它锚定会让所有被播种的会话拿到同一个 chat_id 与缓存键。
-  const firstUser = options.messages.find(
-    (message) => message.role === 'user'
-      && (message.source as { kind?: string } | undefined)?.kind !== REASONING_SEED_SOURCE_KIND,
-  )
+  const firstUser = options.messages.find((message) => message.role === 'user')
   const anchor = firstUser === undefined ? '' : extractCompatContentText(firstUser.content)
   const tools = options.tools !== undefined && options.tools.length > 0 ? '\u0000tools' : ''
   const session = typeof options.sessionId === 'string' && options.sessionId.trim() !== '' ? options.sessionId.trim() : ''

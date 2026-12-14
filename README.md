@@ -1,4 +1,4 @@
-# DSH Multi-Subscription Hub (`@alm-allen/dsh-multi-provider`)
+# 第三方代理（`@alm-allen/dsh-multi-provider`）
 
 面向 **DeepSeek Harness（DSH）** 的多订阅接入插件包。
 
