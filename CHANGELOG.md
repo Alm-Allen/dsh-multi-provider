@@ -4,6 +4,8 @@ All notable changes to this package are recorded here.
 
 ## Unreleased
 
+## 1.39.0 - 2026-12-14
+
 ### Changed
 
 - **Plugin display name.** The Plugins page now shows `第三方代理` / `Third-party proxy` from bundle locale metadata. The package id, profile row id and stored data paths are unchanged.
