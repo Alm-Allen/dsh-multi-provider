@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { outputReservation } from '../src/host/common/output-reservation.ts'
+import { openAiGptReservedOutputTokens } from '../src/host/common/openai-gpt-defaults.ts'
 import { CommandCodeAdapter } from '../src/host/command-code/adapter.ts'
 import { FALLBACK_MODELS as COMMAND, declaredMaxOutputTokens as commandCap } from '../src/host/command-code/types.ts'
 import { COMMAND_CODE_MODELS } from '../src/host/command-code/model-catalog.ts'
@@ -36,13 +37,13 @@ function valid(window: number, cap: number) {
 /**
  * What one row publishes as its fixed output reservation.
  *
- * A row whose provider declares no cap reserves nothing - not even a default
- * the host made up - and a declared cap is published only while it still fits
- * DSH's compaction headroom.
+ * GPT 线路即使 provider 没有声明 cap，也会拿到 Codex 尺度的规划预算；
+ * 其他线路没有声明 cap 就什么都不预留。
  */
 function reserved(row: ProviderRow): number | undefined {
-  if (row.cap === undefined) return undefined
-  return valid(row.window, row.cap) ? row.cap : undefined
+  const cap = openAiGptReservedOutputTokens(row.model, row.cap)
+  if (cap === undefined) return undefined
+  return outputReservation(row.window, cap).defaultMaxTokens
 }
 
 const rows: ProviderRow[] = [
@@ -115,16 +116,11 @@ describe('command line output reservations', () => {
   it.each(commandRows)('$model reserves only the officially declared cap', async row => {
     const info = await resolve(row)
     expect(info.context?.contextWindow).toBe(row.window)
-    if (row.cap === undefined) {
-      // The registry declares no cap, so the provider decides it: the host
-      // publishes no default at all instead of a number nobody published.
-      expect(info.defaultMaxTokens).toBeUndefined()
-      expect(info).not.toHaveProperty('defaultMaxTokens')
-    } else {
-      // A declared cap is published exactly as the shared reservation rule says.
-      const expected = outputReservation(row.window, row.cap).defaultMaxTokens
-      expect(info.defaultMaxTokens).toBe(expected)
-      if (expected === undefined) expect(info).not.toHaveProperty('defaultMaxTokens')
-    }
+    // GPT 线路即使没有声明 cap 也使用 Codex 尺度的规划预留；
+    // 其他线路没有声明 cap 仍然不发布默认值。
+    const cap = openAiGptReservedOutputTokens(row.model, row.cap)
+    const expected = cap === undefined ? undefined : outputReservation(row.window, cap).defaultMaxTokens
+    expect(info.defaultMaxTokens).toBe(expected)
+    if (expected === undefined) expect(info).not.toHaveProperty('defaultMaxTokens')
   })
 })

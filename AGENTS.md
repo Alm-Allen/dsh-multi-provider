@@ -22,7 +22,7 @@ DeepSeek Harness 的多订阅接入插件。**一条插件行挂 28 条相互隔
 | `workbuddy-subscription` | WorkBuddy（CodeBuddy 订阅） | OpenAI `/v2/chat`，国区 Claude 走 `/v1/messages` | `/workbuddy/api` | 有 |
 | `ollama` | Ollama | Native `/api/chat` + OpenAI `/v1/chat` | `/ollama/api` | 有 |
 | `qianwen-token-plan` | Qwen Token Plan（千问） | OpenAI Chat | `/qianwen-token-plan/api` | 无 |
-| `relayone` | RelayOne | Responses / Chat / Anthropic Messages | `/relayone/api` | 有 |
+| `relayone` | MOSBRIDGE | Responses / Chat / Anthropic Messages | `/relayone/api` | 有 |
 | `opencode-go` | OpenCode Go（订阅） | Chat / Responses / Messages / Gemini（按模型） | `/opencode-go/api` | 有 |
 | `copilot` | GitHub Copilot（订阅） | OpenAI Chat / Responses | `/copilot/api` | 有 |
 | `grok` | Grok | Chat / Responses（按目录），Imagine 媒体工具不导入 | `/grok/api` | 有 |
@@ -81,7 +81,7 @@ DeepSeek Harness 的多订阅接入插件。**一条插件行挂 28 条相互隔
 
 ## 从上游拉改动时的判据
 
-上游是 `@eddyskywalker/dsh-chatgpt-subscription`（本机检出在 `../dsh-chatgpt-subscription`）。本包版本号对齐到 `1.36.1`，即吸收了上游 `v1.30.0..v1.36.1` 的 Provider 层改动；persistent/Ultra 行为提示与媒体输入运行时钩子没有纳入。
+上游是 `@eddyskywalker/dsh-chatgpt-subscription`（本机检出在 `../dsh-chatgpt-subscription`）。本包版本号对齐到 `1.38.1`，Provider 层吸收了上游 `v1.30.0..v1.38.1` 中与协议形状、模型目录和额度相关的改动；persistent/Ultra 行为提示、媒体生成工具与媒体输入运行时钩子没有纳入。
 
 **拿**：模型适配器与 mapper 的协议形状、新增模型目录条目、凭据/号池/额度的修正、省掉一次上游请求的短路（如会话标题）、上游新增的 provider 线路（若属于订阅反向代理）。
 

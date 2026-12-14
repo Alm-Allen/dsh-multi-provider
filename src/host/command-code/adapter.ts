@@ -1,6 +1,8 @@
 import { fetchWithContextBudgetRecovery } from '../common/context-budget-fetch.ts'
+import { GatewaySummaryRequests } from '../common/gateway-responses.ts'
 import { localizedProviderName } from '../common/i18n/index.ts'
 import { CONTEXT_OVERFLOW_CODE, isHttpContextOverflow } from '../common/context-overflow.ts'
+import { openAiGptContextWindow, openAiGptReservedOutputTokens } from '../common/openai-gpt-defaults.ts'
 import { outputReservation } from '../common/output-reservation.ts'
 import {
   LlmAdapter,
@@ -250,6 +252,7 @@ export function classifyCommandCodeFailure(
 const POOL_COOLDOWN_MS = 15 * 60_000
 
 export class CommandCodeAdapter extends LlmAdapter {
+  private readonly summaries = new GatewaySummaryRequests()
   /**
    * Rotation pool, or null for the single stored key.
    *
@@ -313,7 +316,7 @@ export class CommandCodeAdapter extends LlmAdapter {
   ): number {
     const override = overrides[modelId]
     if (typeof override === 'number' && Number.isFinite(override) && override > 0) return override
-    return entry?.contextWindow ?? DEFAULT_CONTEXT_WINDOW
+    return openAiGptContextWindow(modelId) ?? entry?.contextWindow ?? DEFAULT_CONTEXT_WINDOW
   }
 
   async listModels(provider?: string): Promise<readonly LlmModelInfo[]> {
@@ -339,11 +342,12 @@ export class CommandCodeAdapter extends LlmAdapter {
     const entry = catalog.find((model) => model.id === modelId)
     const efforts = reasoningEffortsFor(modelId)
     const defaultEffortId = resolveDefaultReasoningEffort(efforts, settings.defaultReasoningEffort)
-    // The reservation follows the officially DECLARED cap. A model that
-    // declares none reserves nothing and advertises no default: the provider
-    // decides that model's cap, and a request that carried a number invented
-    // here would be capped by a number nobody published.
-    const declaredMaxTokens = declaredMaxOutputTokens(modelId)
+    // The reservation follows the officially declared cap, except that GPT
+    // routes plan with the smaller Codex-scale budget. A model that declares
+    // none reserves nothing and advertises no default: the provider decides
+    // that model's cap, and a request that carried a number invented here
+    // would be capped by a number nobody published.
+    const declaredMaxTokens = openAiGptReservedOutputTokens(modelId, declaredMaxOutputTokens(modelId))
     const contextWindow = this.contextWindowFor(modelId, entry, settings.contextWindowOverrides)
 
     return {
@@ -431,7 +435,7 @@ export class CommandCodeAdapter extends LlmAdapter {
     // front and reuse the result for every attempt below.
     const requestOptions = offloadOldestRequestImages(normalizeGenerateOptions(options))
     const images = await resolveRequestImages(requestOptions, this.options.attachments, signal)
-    const body = JSON.stringify(buildRequest(requestOptions, wire, images))
+    const payload = buildRequest(requestOptions, wire, images)
 
     // Account rotation. The payload is key-independent, so it is built once and
     // replayed unchanged while another key in the pool can still serve it: a
@@ -478,7 +482,8 @@ export class CommandCodeAdapter extends LlmAdapter {
         : baseHeaders
 
       try {
-        response = await fetchWithContextBudgetRecovery(fetchFn)(endpoint, { method: 'POST', headers, body, signal })
+        const send = fetchWithContextBudgetRecovery(fetchFn)
+        response = await this.summaries.send(payload, endpoint, apiKey, signal, body => send(endpoint, { method: 'POST', headers, body, signal }))
         // Headers are transport activity: the streaming idle budget starts at
         // the hand-off, so a slow prefill is not spent from it.
         activity?.pulse()

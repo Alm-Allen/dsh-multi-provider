@@ -4,6 +4,34 @@ All notable changes to this package are recorded here.
 
 ## Unreleased
 
+## 1.38.1 - 2026-12-13
+
+### Changed
+
+- **MOSBRIDGE display brand.** The existing `relayone` line now presents as
+  MOSBRIDGE in the hub, settings cards, provider names and errors. Its provider
+  id, `/relayone/api` route, configuration keys, credential pool and storage
+  names are unchanged; this is not a new provider line.
+- **Responses summaries and interrupted-stream recovery.** GPT routes that
+  support reasoning summaries now request `summary: 'auto'` by default, merge
+  delta, part, item and terminal copies once per part, and cap visible summary
+  text at 12,000 characters. A gateway that explicitly refuses the field is
+  retried once without it and the refusal is remembered per URL, key and model.
+  Bare `response.failed` frames, interrupted reads and Sub2API/Grok/OpenCode
+  stream errors are classified as retryable `SERVER_ERROR`; the parser also
+  stops reading once a terminal frame arrives and reports usage through the
+  terminal frame without teeing the SSE body. Saved explicit `null` summary
+  choices remain untouched; an untouched profile now defaults to `auto`.
+- **Codex-scale GPT windows and planning reservations.** GPT-6.2 and 6.3 use
+  500 K, other known GPT-5/6 models keep their catalog value or the 272 K
+  watermark, and GPT routes reserve at most 32,768 output tokens when planning
+  compaction. The ChatGPT API's former 1.05 M display window follows the same
+  policy.
+- **Codex image token budget.** Inline `input_image` data URLs are counted as
+  256 tokens at `detail: 'low'` and 2,048 otherwise, instead of counting the
+  whole base64 string as text. This only affects compaction scheduling; the
+  wire payload is unchanged.
+
 ## 1.36.1 - 2026-12-13
 
 ### Changed

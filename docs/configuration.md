@@ -52,6 +52,10 @@
 | `skipSessionTitle` | `boolean` | `true` | **热生效（volatile）** | 在本插件自有线路上短路 DSH 的自动会话标题请求（不触达适配器、零消耗） |
 | `reasoningSeed` | `boolean` | `true` | **热生效（volatile）** | 精简思考的 Session 默认值；每个 Session 可在模型菜单覆盖（所有线路与模型） |
 
+#### 推理摘要偏好
+
+Codex 订阅与 ChatGPT API 的推理摘要偏好不是这里的插件 `Config` 字段，而是各线路设置卡里的选择。未设置过偏好时默认 `auto`；显式选择 `null` 表示跟随 provider，选择 `none` 关闭。摘要可能额外消耗计费输出 token，长思考模型上尤其明显。网关以 400/422 明确拒绝 `reasoning.summary` 时，适配器只去掉该字段重试一次，并把拒绝范围按 URL、Key 与模型记住，后续请求直接发不带摘要的形状。
+
 #### `promptCacheOverrides` 示例
 
 ```yaml
@@ -241,9 +245,9 @@ $env:DSH_PROVIDER_CONCURRENCY = '{"default":2,"codex-chatgpt":1,"ollama":2,"queu
 4. **多模态本地文件获取仅限回环**：工具结果与附件中的本地图片（`/describe-image/raw/...`）只通过受控的回环/宿主附件通道读取，拒绝任意外部私网探测。
 5. **写入后回读校验与原子替换**：凭据与偏好落盘均采用临时文件原子替换或加密后立刻回读校验，校验不通过立即抛错，绝不破坏既有有效凭据。
 
-## RelayOne
+## MOSBRIDGE
 
-RelayOne 在设置卡粘贴 API Key，可以添加多个，并在账号卡片里手动切换；没有自动轮询——一条请求只会用当前选中的那把 Key。每个 Key 保存前先向 `/v1/models` 验证。保存后自动读取该 Key 当前分组可用的模型，无需手工填写分组或协议。可配置对话模型勾选、上下文窗口覆盖、默认推理等级和独立代理。
+MOSBRIDGE 在设置卡粘贴 API Key，可以添加多个，并在账号卡片里手动切换；没有自动轮询——一条请求只会用当前选中的那把 Key。每个 Key 保存前先向 `/v1/models` 验证。保存后自动读取该 Key 当前分组可用的模型，无需手工填写分组或协议。可配置对话模型勾选、上下文窗口覆盖、默认推理等级和独立代理。
 
 目录与额度快照只用于同一 Key，不会跨 Key 复用；切换 Key 会重新读取。
 

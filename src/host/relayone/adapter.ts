@@ -28,6 +28,7 @@ import { isAuxiliaryRequest } from '../common/prefix-request-coordinator.ts'
 import { SessionEffortMemory } from '../common/session-effort-memory.ts'
 import { stableSessionId } from '../wire-auth.ts'
 import { fetchWithContextBudgetRecovery } from '../common/context-budget-fetch.ts'
+import { GatewaySummaryRequests } from '../common/gateway-responses.ts'
 import { parseResponsesStream } from '../responses-client.ts'
 import type { RelayOneProtocol } from '../../shared/relayone-contracts.ts'
 import { RelayOneCatalogManager } from './catalog-manager.ts'
@@ -124,18 +125,19 @@ export async function classifyRelayOneResponse(response: Response, apiKey?: stri
   const detail = relayOneSafeDetail(await response.text().catch(() => ''), apiKey)
   const options = { status: response.status }
   let error: ClassifiedError
-  if (isHttpContextOverflow(response.status, detail)) error = new LlmError('RelayOne context window exceeded: ' + detail, CONTEXT_OVERFLOW_CODE, options)
-  else if (response.status === 401 || response.status === 403) error = new LlmError('RelayOne rejected the API key or its group permissions: ' + detail, 'AUTH', options)
-  else if (response.status === 404) error = new LlmError('RelayOne model or endpoint was not found: ' + detail, 'NOT_FOUND', options)
-  else if (response.status === 429) error = new LlmError('RelayOne rate limit reached: ' + detail, 'RATE_LIMIT', options)
-  else if (response.status >= 500) error = new LlmError('RelayOne upstream service error (' + response.status + '): ' + detail, 'SERVER_ERROR', options)
-  else error = new LlmError('RelayOne request failed (' + response.status + '): ' + detail, 'PROVIDER_ERROR', options)
+  if (isHttpContextOverflow(response.status, detail)) error = new LlmError('MOSBRIDGE context window exceeded: ' + detail, CONTEXT_OVERFLOW_CODE, options)
+  else if (response.status === 401 || response.status === 403) error = new LlmError('MOSBRIDGE rejected the API key or its group permissions: ' + detail, 'AUTH', options)
+  else if (response.status === 404) error = new LlmError('MOSBRIDGE model or endpoint was not found: ' + detail, 'NOT_FOUND', options)
+  else if (response.status === 429) error = new LlmError('MOSBRIDGE rate limit reached: ' + detail, 'RATE_LIMIT', options)
+  else if (response.status >= 500) error = new LlmError('MOSBRIDGE upstream service error (' + response.status + '): ' + detail, 'SERVER_ERROR', options)
+  else error = new LlmError('MOSBRIDGE request failed (' + response.status + '): ' + detail, 'PROVIDER_ERROR', options)
   error.relayOneStatus = response.status
   error.relayOneDetail = detail
   return error
 }
 
 export class RelayOneAdapter extends LlmAdapter {
+  private readonly summaries = new GatewaySummaryRequests()
   private readonly fetchFn: typeof fetch
   private readonly fallbacks = new Map<string, RelayOneProtocol>()
   /** Endpoint/model pairs that definitively refused remote compaction. */
@@ -192,11 +194,11 @@ export class RelayOneAdapter extends LlmAdapter {
   }
 
   async resolveModel(provider: string, model: string, signal?: AbortSignal): Promise<LlmResolvedModelInfo> {
-    if (signal?.aborted) throw new LlmError('RelayOne model resolution was aborted.', 'ABORTED')
+    if (signal?.aborted) throw new LlmError('MOSBRIDGE model resolution was aborted.', 'ABORTED')
     const [settings] = await Promise.all([this.settingsStore.read(), this.catalog.warm()])
     const entry = resolveRelayOneModel(this.catalog.snapshot().entries, model)
     if (entry === undefined || entry.kind !== 'chat') {
-      throw new LlmError('RelayOne model "' + model + '" is not in the current key catalog. Refresh the line settings.', 'NOT_FOUND')
+      throw new LlmError('MOSBRIDGE model "' + model + '" is not in the current key catalog. Refresh the line settings.', 'NOT_FOUND')
     }
     return buildResolvedRegionalModelInfo({
       provider, model: entry.id, name: entry.name, supportsImages: entry.supportsImages,
@@ -222,7 +224,7 @@ export class RelayOneAdapter extends LlmAdapter {
     const followed = this.followEffort(options)
     await this.catalog.warm()
     const entry = resolveRelayOneModel(this.catalog.snapshot().entries, followed.model)
-    if (entry === undefined || entry.kind !== 'chat') throw new LlmError('RelayOne model is absent from the current key catalog.', 'NOT_FOUND')
+    if (entry === undefined || entry.kind !== 'chat') throw new LlmError('MOSBRIDGE model is absent from the current key catalog.', 'NOT_FOUND')
     yield* this.streamWithEntry(followed, entry)
   }
 
@@ -275,7 +277,8 @@ export class RelayOneAdapter extends LlmAdapter {
   ): Promise<Response> {
     let response: Response
     try {
-      response = await this.fetchFn(protocolUrl(protocol), {
+      const url = protocolUrl(protocol)
+      response = await this.summaries.send(body, url, apiKey, signal, serialized => this.fetchFn(url, {
         method: 'POST',
         headers: {
           ...relayOneHeaders(apiKey),
@@ -283,12 +286,11 @@ export class RelayOneAdapter extends LlmAdapter {
           ...(protocol === 'anthropic' ? { 'anthropic-version': '2023-06-01' } : {}),
           ...(remoteCompaction ? { 'x-codex-beta-features': 'remote_compaction_v2' } : {}),
         },
-        body: JSON.stringify(body),
-        signal,
-      })
+        body: serialized, signal,
+      }), remoteCompaction)
     } catch (error) {
-      if (signal.aborted) throw new LlmError('RelayOne request was aborted.', 'ABORTED')
-      throw new LlmError('RelayOne request failed: ' + relayOneSafeDetail(error, apiKey), 'TRANSPORT')
+      if (signal.aborted) throw new LlmError('MOSBRIDGE request was aborted.', 'ABORTED')
+      throw new LlmError('MOSBRIDGE request failed: ' + relayOneSafeDetail(error, apiKey), 'TRANSPORT')
     }
     if (!response.ok) throw await classifyRelayOneResponse(response, apiKey)
     return response
@@ -301,7 +303,7 @@ export class RelayOneAdapter extends LlmAdapter {
   private async resolveKey(): Promise<{ apiKey: string; accountId: string | null }> {
     if (this.pool === null) {
       const credentials = await this.store.read()
-      if (credentials === null) throw new LlmError('RelayOne API key is not configured.', 'MISSING_CREDENTIAL')
+      if (credentials === null) throw new LlmError('MOSBRIDGE API key is not configured.', 'MISSING_CREDENTIAL')
       return { apiKey: credentials.apiKey, accountId: null }
     }
     const effective = await this.pool.getEffectiveCredential(undefined, this.fetchFn)
@@ -317,12 +319,12 @@ export class RelayOneAdapter extends LlmAdapter {
     if (this.pool === null || accountId === null) return
     const status = error.relayOneStatus ?? error.status ?? 0
     if (status === 401 || status === 403) {
-      await this.pool.markAuthFailed(accountId, 'RelayOne 拒绝了这个 API Key（' + status + '）。', 'invalid')
+      await this.pool.markAuthFailed(accountId, 'MOSBRIDGE 拒绝了这个 API Key（' + status + '）。', 'invalid')
         .catch(() => undefined)
       return
     }
     if (status === 429) {
-      await this.pool.markCooldown(accountId, RELAYONE_COOLDOWN_MS, 'RelayOne 429').catch(() => undefined)
+      await this.pool.markCooldown(accountId, RELAYONE_COOLDOWN_MS, 'MOSBRIDGE 429').catch(() => undefined)
     }
   }
 
@@ -348,7 +350,7 @@ export class RelayOneAdapter extends LlmAdapter {
         if (Array.isArray(items)) checkpoint = relayOneCheckpointFromOutputItems(items, model, scope)
       }
       if (checkpoint === null) {
-        throw new LlmError('RelayOne remote compaction did not return exactly one encrypted compaction item.', 'PROTOCOL_ERROR')
+        throw new LlmError('MOSBRIDGE remote compaction did not return exactly one encrypted compaction item.', 'PROTOCOL_ERROR')
       }
       return checkpoint
     } finally {
@@ -377,7 +379,7 @@ export class RelayOneAdapter extends LlmAdapter {
       && promptCachePolicyOf(PROVIDER_ID, this.options.promptCache).mode !== 'none'
       ? stableSessionId(JSON.stringify([PROVIDER_ID, scope, entry.id, sessionId])) : undefined
     const primary = entry.protocol
-    if (primary === null) throw new LlmError('RelayOne selected a media-only model for a chat request.', 'NOT_FOUND')
+    if (primary === null) throw new LlmError('MOSBRIDGE selected a media-only model for a chat request.', 'NOT_FOUND')
     const fallbackKey = scope + ':' + entry.id + ':' + primary
     let protocol = this.fallbacks.get(fallbackKey) ?? primary
     const remotePair = scope + ':' + entry.id
@@ -466,7 +468,7 @@ export class RelayOneAdapter extends LlmAdapter {
       yield* this.pumpResponses(response, freshCompaction, signal, activity)
       return
     }
-    if (response.body === null) throw new LlmError('RelayOne returned no response stream.', 'PROVIDER_ERROR')
+    if (response.body === null) throw new LlmError('MOSBRIDGE returned no response stream.', 'PROVIDER_ERROR')
     if (protocol === 'openai-chat') {
       yield* consumeSseStream({
         body: response.body, state: createRelayOneChatStreamState(), activity,
@@ -492,15 +494,7 @@ export class RelayOneAdapter extends LlmAdapter {
       }
     } catch (error) {
       if (error instanceof LlmError && /Codex|ChatGPT/.test(error.message)) {
-        throw new LlmError(error.message.replace(/Codex|ChatGPT/g, 'RelayOne'), error.code, { cause: error })
-      }
-      // The shared Responses parser keeps an unrecognized wire code as-is, so a
-      // gateway's in-band `upstream_error` arrives here as UPSTREAM_ERROR. It is
-      // the same transient upstream condition this line files as SERVER_ERROR on
-      // an HTTP 5xx; leaving it raw puts it outside retryableCodes and ends the
-      // whole step on the first blip.
-      if (error instanceof LlmError && (error.code === 'UPSTREAM_ERROR' || error.code === 'UPSTREAM')) {
-        throw new LlmError(error.message, 'SERVER_ERROR', { cause: error })
+        throw new LlmError(error.message.replace(/Codex|ChatGPT/g, 'MOSBRIDGE'), error.code, { cause: error })
       }
       throw error
     } finally {

@@ -237,7 +237,7 @@ describe('RelayOne OpenAI request mapping', () => {
     expect(buildRelayOneResponsesRequest(options(), NO_RESOLVED_IMAGES, entry('gpt-6-astra'), defaultRelayOneSettings())).not.toHaveProperty('reasoning')
     for (const value of ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']) {
       const body = buildRelayOneResponsesRequest(options({ reasoningEffort: effort(value) }), NO_RESOLVED_IMAGES, entry('gpt-6-astra'), defaultRelayOneSettings())
-      expect(body.reasoning).toEqual({ effort: value })
+      expect(body.reasoning).toEqual(value === 'none' ? { effort: value } : { effort: value, summary: 'auto' })
     }
     expect(entry('gpt-6-astra').contextWindow).toBe(272000)
   })

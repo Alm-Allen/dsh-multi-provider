@@ -23,7 +23,7 @@ import { parseResponsesStream } from '../responses-client.ts'
 import { grokPromptTokens, recordGrokCacheUsage } from './cache-stats.ts'
 
 const RETRY_POLICY = resolveRetryPolicy({
-  mode: 'normal', maxRetries: 3, retryableCodes: ['RATE_LIMIT', 'SERVER', 'TRANSPORT', 'INVALID_TOOL_ARGUMENTS'],
+  mode: 'normal', maxRetries: 3, retryableCodes: ['RATE_LIMIT', 'SERVER', 'SERVER_ERROR', 'TRANSPORT', 'INVALID_TOOL_ARGUMENTS'],
   backoff: { initialDelayMs: 1500, maxDelayMs: 15000, jitterRatio: 0.2 },
 }, 'dsh-multi-provider.grok.retry')
 const prefixRequests = new PrefixRequestCoordinator({ waitMs: 2500 })

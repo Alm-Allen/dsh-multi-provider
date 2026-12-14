@@ -1,4 +1,5 @@
 import { isRecord } from '../common/json-utils.ts'
+import { openAiGptContextWindow } from '../common/openai-gpt-defaults.ts'
 import {
   CHATGPT_API_REASONING_EFFORTS,
   isChatGptApiReasoningEffort,
@@ -28,8 +29,6 @@ export interface ChatGptApiModelEntry {
 
 const FALLBACK_CONTEXT_WINDOW = 128_000
 const FALLBACK_MAX_OUTPUT_TOKENS = 16_384
-/** Public API advertises 1.05M for the GPT-6 / GPT-5.6 families; Codex subscription rows carry smaller plan windows. */
-const PUBLIC_API_GPT_CONTEXT_WINDOW = 1_050_000
 
 function hintFor(entry: { supportsImages: boolean; supportsVerbosity: boolean }): string {
   return 'Responses · ' + (entry.supportsImages ? 'text+image' : 'text') + (entry.supportsVerbosity ? ' · verbosity' : '')
@@ -41,9 +40,7 @@ export function chatGptApiFallbackEntries(): ChatGptApiModelEntry[] {
     id: entry.id,
     name: entry.name,
     hint: hintFor({ supportsImages: (entry.inputModalities as readonly string[]).includes('image'), supportsVerbosity: 'supportsOutputVerbosity' in entry && entry.supportsOutputVerbosity === true }),
-    contextWindow: entry.reasoningProfile === 'gpt-6' || entry.reasoningProfile === 'gpt-5.6'
-      ? PUBLIC_API_GPT_CONTEXT_WINDOW
-      : entry.contextWindow,
+    contextWindow: openAiGptContextWindow(entry.id) ?? entry.contextWindow,
     maxOutputTokens: 'maxTokens' in entry && entry.maxTokens !== undefined ? entry.maxTokens : (entry.reasoningProfile === 'gpt-6' ? GPT_6_MAX_TOKENS : CODEX_DEFAULT_MAX_TOKENS),
     reasoningEfforts: reasoningEffortsForModel(entry.id).filter(isChatGptApiReasoningEffort),
     supportsImages: (entry.inputModalities as readonly string[]).includes('image'),
@@ -119,11 +116,13 @@ export function parsePersistedChatGptApiModelEntries(value: unknown): ChatGptApi
     const efforts = Array.isArray(raw.reasoningEfforts)
       ? raw.reasoningEfforts.filter(isChatGptApiReasoningEffort)
       : []
-    const contextWindow = typeof raw.contextWindow === 'number' && Number.isSafeInteger(raw.contextWindow) && raw.contextWindow > 0
-      ? raw.contextWindow : FALLBACK_CONTEXT_WINDOW
+    const id = raw.id.trim()
+    const contextWindow = openAiGptContextWindow(id)
+      ?? (typeof raw.contextWindow === 'number' && Number.isSafeInteger(raw.contextWindow) && raw.contextWindow > 0
+        ? raw.contextWindow : FALLBACK_CONTEXT_WINDOW)
     entries.push({
-      id: raw.id.trim(),
-      name: typeof raw.name === 'string' && raw.name.trim() !== '' ? raw.name.trim() : raw.id.trim(),
+      id,
+      name: typeof raw.name === 'string' && raw.name.trim() !== '' ? raw.name.trim() : id,
       hint: typeof raw.hint === 'string' && raw.hint.trim() !== '' ? raw.hint.trim() : 'Responses · live model',
       contextWindow,
       maxOutputTokens: typeof raw.maxOutputTokens === 'number' && Number.isSafeInteger(raw.maxOutputTokens) && raw.maxOutputTokens > 0

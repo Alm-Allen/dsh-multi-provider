@@ -37,7 +37,7 @@ describe('Sub2API catalog', () => {
       ],
     })
     expect(openai).toEqual([
-      { id: 'gpt-6.2-astra', name: 'GPT-6.2 Astra', vendor: 'openai', protocol: 'responses', contextWindow: 400_000, maxOutputTokens: 128_000, supportsImages: true, reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'], defaultReasoningEffort: 'medium' },
+      { id: 'gpt-6.2-astra', name: 'GPT-6.2 Astra', vendor: 'openai', protocol: 'responses', contextWindow: 500_000, maxOutputTokens: 128_000, supportsImages: true, reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'], defaultReasoningEffort: 'medium' },
       { id: 'deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash', vendor: 'deepseek', protocol: 'chat', contextWindow: 1_000_000, maxOutputTokens: 128_000, supportsImages: true, reasoningEfforts: ['low', 'high', 'max'], defaultReasoningEffort: 'high' },
     ])
     const anthropic = parseSub2ApiModelListing({ data: [{ id: 'claude-opus-5', type: 'model', display_name: 'Claude Opus 5' }] })

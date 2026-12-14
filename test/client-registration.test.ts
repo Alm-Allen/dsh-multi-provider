@@ -506,7 +506,7 @@ describe('client registration', () => {
       // The opening screen is the overview: one card per provider, in registry
       // order, and no provider section mounted underneath.
       const cards = [...container.querySelectorAll<HTMLElement>('.dsh-hub-card')]
-      expect(cards.map((card) => card.querySelector('.dsh-hub-card-name')?.textContent)).toEqual(['ChatGPT', 'Command Code', 'Kimi Code', 'MiniMax Code', 'GLM（ZCode 账号）', 'Claude', 'Claude API', 'Ollama', 'Step Code（Step Plan 订阅）', 'Cline Pass', 'Qoder（订阅）', 'OpenDesign', 'WorkBuddy', 'Qwen Token Plan（千问）', 'RelayOne', 'OpenCode Go（订阅）', 'LongCat', '千帆 Token Plan（百度）', 'Xiaomi MiMo Token Plan（小米）', '腾讯 TokenHub（Token Plan）', '阿里云百炼（Token Plan）', '火山方舟（Ark 套餐）', 'OpenCode Zen', 'GitHub Copilot（订阅）', 'Sub2API', 'ChatGPT API', 'Grok', '华为云 CodeArts（码道）'])
+      expect(cards.map((card) => card.querySelector('.dsh-hub-card-name')?.textContent)).toEqual(['ChatGPT', 'Command Code', 'Kimi Code', 'MiniMax Code', 'GLM（ZCode 账号）', 'Claude', 'Claude API', 'Ollama', 'Step Code（Step Plan 订阅）', 'Cline Pass', 'Qoder（订阅）', 'OpenDesign', 'WorkBuddy', 'Qwen Token Plan（千问）', 'MOSBRIDGE', 'OpenCode Go（订阅）', 'LongCat', '千帆 Token Plan（百度）', 'Xiaomi MiMo Token Plan（小米）', '腾讯 TokenHub（Token Plan）', '阿里云百炼（Token Plan）', '火山方舟（Ark 套餐）', 'OpenCode Zen', 'GitHub Copilot（订阅）', 'Sub2API', 'ChatGPT API', 'Grok', '华为云 CodeArts（码道）'])
       expect(container.querySelector('.dsh-hub-detail')).toBeNull()
       expect(container.querySelector('#dsh-codex-title')).toBeNull()
       // Every toggleable line renders a switch on its card; Ollama, which has

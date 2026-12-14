@@ -20,7 +20,7 @@ export const DEFAULT_PREFERENCES: Omit<SubscriptionPreferencesDto, 'writable'> =
   enabled: true,
   fastMode: false,
   outputVerbosity: null,
-  reasoningSummary: null,
+  reasoningSummary: 'auto',
   visibleModelIds: [...DEFAULT_VISIBLE_CODEX_MODEL_IDS],
   searchProvider: 'dsh',
   // Empty until the user overrides one: an absent key means "use the catalog

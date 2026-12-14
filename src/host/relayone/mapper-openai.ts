@@ -1,6 +1,7 @@
 import type { GenerateOptions, Message, OutboundContentBlock, StreamChunk, TokenUsage } from '../common/llm-compat.ts'
 import { LlmError, formatMidConversationSystemReminder } from '../common/llm-compat.ts'
 import { toToolCallId } from '../common/brand-compat.ts'
+import { gatewayGptId, gatewayReasoning } from '../common/gateway-responses.ts'
 import { stripMetaSchema } from '../common/tool-schema.ts'
 import type { ResolvedRequestImages } from '../common/request-images.ts'
 import { appendGptEngineeringGuidance } from '../common/gpt-engineering-guidance.ts'
@@ -39,7 +40,7 @@ function relayOneGptSystemText(options: GenerateOptions, entry: RelayOneModelEnt
 // GPT 6.2+ places top-level instructions AFTER the cacheable input, even on hits.
 // https://developers.openai.com/api/docs/guides/prompt-caching#how-prefix-matching-works
 function usesCacheableDeveloperPrefix(id: string): boolean {
-  const version = /^gpt-(\d+)(?:\.(\d+))?(?:-|$)/i.exec(id)
+  const version = /^gpt-(\d+)(?:\.(\d+))?(?:-|$)/i.exec(gatewayGptId(id))
   const major = Number(version?.[1])
   return major > 6 || (major === 6 && Number(version?.[2] ?? 0) >= 2)
 }
@@ -165,7 +166,7 @@ export function buildRelayOneResponsesRequest(
     input,
     ...(tools.length > 0 ? { tools, tool_choice: 'auto', parallel_tool_calls: true } : {}),
     ...(options.maxTokens === undefined ? {} : { max_output_tokens: options.maxTokens }),
-    ...(effort === undefined ? {} : { reasoning: { effort } }),
+    ...gatewayReasoning(options, effort),
     store: false,
   }
 }
@@ -321,7 +322,7 @@ function chatToolKey(raw: Record<string, unknown>, position: number): string {
 }
 export function feedRelayOneChatPayload(state: RelayOneChatStreamState, payload: unknown): StreamChunk[] {
   if (state.finished || !isRelayOneRecord(payload)) return []
-  if (isRelayOneRecord(payload.error)) throw new LlmError(relayOneString(payload.error.message) ?? 'RelayOne returned an in-band error.', 'PROVIDER_ERROR')
+  if (isRelayOneRecord(payload.error)) throw new LlmError(relayOneString(payload.error.message) ?? 'MOSBRIDGE returned an in-band error.', 'PROVIDER_ERROR')
   const usage = parseChatUsage(payload.usage)
   if (usage !== null) { state.sawUsage = true; state.usage = usage }
   const choices = Array.isArray(payload.choices) ? payload.choices : []
@@ -376,14 +377,14 @@ export function closeRelayOneChatStream(state: RelayOneChatStreamState): StreamC
   for (const tool of state.tools.values()) {
     if (!tool.started) continue
     if (!relayOneValidArguments(tool.arguments) || tool.name === '') {
-      throw new LlmError('RelayOne returned invalid JSON arguments for tool ' + (tool.name || '(unnamed)') + '.', 'INVALID_TOOL_ARGUMENTS')
+      throw new LlmError('MOSBRIDGE returned invalid JSON arguments for tool ' + (tool.name || '(unnamed)') + '.', 'INVALID_TOOL_ARGUMENTS')
     }
     validTools += 1
     out.push({ type: 'block-end', index: tool.index, block: { type: 'tool-call', id: toToolCallId(tool.id), name: tool.name, arguments: tool.arguments || '{}' } })
   }
   if (state.sawUsage && state.usage !== null) out.push({ type: 'usage', usage: state.usage })
   const reason = state.finishReason === 'length' ? { kind: 'max-tokens' as const }
-    : state.finishReason === 'content_filter' ? { kind: 'error' as const, failure: { message: 'RelayOne content filter stopped the response.', code: 'CONTENT_FILTER' } }
+    : state.finishReason === 'content_filter' ? { kind: 'error' as const, failure: { message: 'MOSBRIDGE content filter stopped the response.', code: 'CONTENT_FILTER' } }
       : validTools > 0 || state.finishReason === 'tool_calls' ? { kind: 'tool-calls' as const } : { kind: 'stop' as const }
   out.push({ type: 'finish', reason, replayState: { response: { provider: 'relayone', protocol: 'openai-chat' } } })
   return out
@@ -396,9 +397,9 @@ export function processRelayOneChatLine(line: string, state: RelayOneChatStreamS
   if (data === '') return []
   if (data === '[DONE]') { state.sawDone = true; return closeRelayOneChatStream(state) }
   const parsed = relayOneSafeJson(data)
-  if (!isRelayOneRecord(parsed)) throw new LlmError('RelayOne returned malformed streaming JSON.', 'PROTOCOL_ERROR')
+  if (!isRelayOneRecord(parsed)) throw new LlmError('MOSBRIDGE returned malformed streaming JSON.', 'PROTOCOL_ERROR')
   return feedRelayOneChatPayload(state, parsed)
 }
 export function assertRelayOneChatStreamComplete(state: RelayOneChatStreamState): void {
-  if (!state.sawDone && state.finishReason === null) throw new LlmError('RelayOne chat stream ended before its terminal event.', 'PROTOCOL_ERROR')
+  if (!state.sawDone && state.finishReason === null) throw new LlmError('MOSBRIDGE chat stream ended before its terminal event.', 'PROTOCOL_ERROR')
 }

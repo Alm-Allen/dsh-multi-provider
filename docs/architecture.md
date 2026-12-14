@@ -38,7 +38,7 @@
 │   │   ├── workbuddy/            # WorkBuddy 线路
 │   │   ├── ollama/               # Ollama Cloud 线路
 │   │   ├── qianwen-token-plan/   # Qwen Token Plan：单 Key、显式缓存与密文思考回放
-│   │   ├── relayone/             # RelayOne：动态分组、三协议、Key 号池（手动切换）
+│   │   ├── relayone/             # MOSBRIDGE：动态分组、三协议、Key 号池（手动切换）
 │   │   ├── opencode-go/          # OpenCode Go：多 Key 号池、四协议面、额度窗口
 │   │   ├── copilot/              # GitHub Copilot 订阅线路
 │   │   ├── grok/                 # Grok 线路（媒体工具不导入）
@@ -96,8 +96,9 @@
 - **路由归属声明（`provider-route.ts`）**：通过 `claimProviderRoute` 安全调用 `ctx.llm.registerAdapter`，遇到 `DUPLICATE_ADAPTER`（如与其他插件撞 Provider ID）时平滑降级为卡片冲突提示，并在占用解除后自动接管，绝不导致整个插件挂载崩溃。
 - **目录快照持久化（`catalog-snapshot.ts`）**：把实时拉取的上游模型清单落盘到 `<DSH_HOME>/storages/`，重启后零网络等待即可渲染模型选择器。
 - **双阶段流式空闲看门狗（`idle-watchdog.ts`）**：默认 120 秒阈值，并在**收到响应头时脉冲重置一次**，从而把「慢首包预填充」与「流中途卡死」解耦。Kimi 使用 360 秒首帧预算与 420 秒响应头传输兜底，首 chunk 后恢复 120 秒；Ollama 单独设为 300 秒。看门狗 TIMEOUT 不自动重试，是否重试由线路自己的 `providerRetryPolicy` 决定。
-- **上下文溢出与输出预留（`context-overflow.ts` + `output-reservation.ts`）**：统一识别各网关的 token 超限报错并转为 `CONTEXT_WINDOW_EXCEEDED` 交由宿主压缩恢复；对「输入能放下但输入 + 输出预留超限」的 HTTP 400/422 自动下调单次输出上限重试一次。
-- **实际载荷图片预算（`request-images.ts` + `sticky-image-budget.ts`）**：依次执行 `normalize`、`resolveRequestImages` 与 `offloadOldestRequestImages`，按实际上线 base64 体积计量并按最旧优先替换为明确文字占位；每条线路保留各自经实测验证的字节上限，粘性预算可跨轮保持选图。
+- **上下文溢出与输出预留（`context-overflow.ts` + `output-reservation.ts`）**：统一识别各网关的 token 超限报错并转为 `CONTEXT_WINDOW_EXCEEDED` 交由宿主压缩恢复；对「输入能放下但输入 + 输出预留超限」的 HTTP 400/422 自动下调单次输出上限重试一次。GPT 线路另有 `openai-gpt-defaults.ts`：GPT-6.2 / 6.3 使用 500K、其他已知 GPT 按目录值或 272K 水位，规划压缩时最多预留 32,768 输出 token；用户逐模型覆盖仍然优先。
+- **Responses 摘要协商与断流分类（`gateway-responses.ts` + `responses-summary.ts`）**：网关明确拒绝 `reasoning.summary` 时只去掉该字段重试一次并按 URL、Key 与模型记住；摘要的 delta、part、item 与终态副本按 part 去重后合并，可见文本上限 12,000 字符。共享 Responses 解析器把裸失败帧、`upstream_stream_read_error` 等断流归为可重试的 `SERVER_ERROR`，并在终态帧到达后停止等待上游关闭连接。
+- **实际载荷图片预算（`request-images.ts` + `sticky-image-budget.ts`）**：依次执行 `normalize`、`resolveRequestImages` 与 `offloadOldestRequestImages`，按实际上线 base64 体积计量并按最旧优先替换为明确文字占位；每条线路保留各自经实测验证的字节上限，粘性预算可跨轮保持选图。Codex 的压缩调度另有 `estimateCodexPayloadTokens`：内联 `input_image` 按 `detail: 'low'` 计 256、其他计 2,048，base64 本身不再当文本计数。
 - **视频载荷（`video.ts` + `video-request.ts`）**：视频块的遍历、字节预算与 base64 编码是共享的，各线路只保留「哪些模型收视频」与「发不出去时怎么措辞」。
 - **缓存策略与请求协调（`prompt-cache-policy.ts` + `prefix-request-coordinator.ts` + `prefix-stability.ts`）**：线路显式声明 TTL、账号作用域与可用机制；冷启动协调只支持 in-flight-only，未知 TTL 不得宣称 warm；亲和与提示都受策略门控。
 - **并发与请求形状（`concurrency-gate.ts` + `model-request-control.ts` + `context-budget-fetch.ts`）**：按凭据指纹限制在途生成请求，认证、续期、目录与额度查询绕行闸门；`model-request-control` 统一收口受控线路的出站 fetch 与请求体上限。
@@ -189,6 +190,6 @@ npm pack --dry-run
 - **严禁 UTF-8 BOM**：`test/package-integrity.test.ts` 会扫描 `package.json`、源码与核心文档，确保不含 BOM 字节头，并校验 `src/compat.ts` 的 `PLUGIN_VERSION` 与 `package.json` 的 `version` 一致。
 - **发版前清理陈旧产物**：`tsc -b` 与 `tsdown` 默认增量输出到 `lib/`，已删除源码残留的 `.d.ts` 会留在原处。正式发布前按 `.dsh/skills/release-plugin/SKILL.md` 做干净构建核对，严禁对可能含目录联接（junction / symlink）的树执行盲目递归删除。
 
-### RelayOne 动态目录
+### MOSBRIDGE 动态目录
 
 `src/host/relayone/catalog-manager.ts` 把本地快照恢复与网络刷新分离。快照名含 Key 的 SHA-256 指纹；`model-catalog.ts` 合并 live 可用性与公开协议/分组元数据。adapter 在 `prepareCall` 绑定同一次目录解析出的模型与协议，避免选择器和请求使用不同目录。

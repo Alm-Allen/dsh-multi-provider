@@ -60,8 +60,8 @@ describe('ChatGPT API contracts and catalog', () => {
     expect(entries?.[0]?.name).toBe('6.2 Sol')
     expect(entries?.[1]?.supportsServerCompaction).toBe(true)
     const fallback = chatGptApiFallbackEntries()
-    expect(fallback.find(entry => entry.id === 'gpt-6.2-sol')?.contextWindow).toBe(1_050_000)
-    expect(fallback.find(entry => entry.id === 'gpt-5.6-sol')?.contextWindow).toBe(1_050_000)
+    expect(fallback.find(entry => entry.id === 'gpt-6.2-sol')?.contextWindow).toBe(500_000)
+    expect(fallback.find(entry => entry.id === 'gpt-5.6-sol')?.contextWindow).toBe(272_000)
     expect(fallback.find(entry => entry.id === 'gpt-5.4')?.contextWindow).toBe(272_000)
   })
 

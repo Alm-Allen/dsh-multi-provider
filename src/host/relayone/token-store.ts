@@ -37,9 +37,9 @@ export interface RelayOneSettingsPatch {
 }
 
 export function parseRelayOneCredentials(value: unknown): RelayOneCredentials {
-  if (!isRecord(value)) throw new Error('RelayOne credential payload is invalid.')
+  if (!isRecord(value)) throw new Error('MOSBRIDGE credential payload is invalid.')
   const apiKey = typeof value.apiKey === 'string' ? value.apiKey.trim() : ''
-  if (apiKey === '') throw new Error('RelayOne credential contains no API key.')
+  if (apiKey === '') throw new Error('MOSBRIDGE credential contains no API key.')
   return {
     apiKey,
     authenticatedAt: typeof value.authenticatedAt === 'number' && Number.isFinite(value.authenticatedAt) ? value.authenticatedAt : Date.now(),
@@ -58,8 +58,8 @@ export class RelayOneCredentialStore extends VerifiedCredentialStore<RelayOneCre
       filePath,
       service: PROVIDER_ID,
       parse: parseRelayOneCredentials,
-      unsupportedMessage: () => 'RelayOne credential storage is unsupported on this platform.',
-      verifyFailedMessage: () => 'RelayOne encrypted credential write verification failed.',
+      unsupportedMessage: () => 'MOSBRIDGE credential storage is unsupported on this platform.',
+      verifyFailedMessage: () => 'MOSBRIDGE encrypted credential write verification failed.',
       backend,
     })
   }
@@ -102,7 +102,7 @@ export class RelayOneSettingsStore extends VerifiedJsonSettingsStore<RelayOneSet
       defaults: defaultRelayOneSettings,
       parse: parseRelayOneSettings,
       merge: mergeRelayOneSettings,
-      verifyFailedMessage: () => 'RelayOne settings write verification failed.',
+      verifyFailedMessage: () => 'MOSBRIDGE settings write verification failed.',
     })
   }
   updateSettings(patch: RelayOneSettingsPatch): Promise<RelayOneSettings> { return this.updateSerialized(patch) }

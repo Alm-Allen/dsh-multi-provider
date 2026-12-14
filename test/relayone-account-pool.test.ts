@@ -99,7 +99,7 @@ describe('RelayOne account pool', () => {
     const accounts = pool()
     const first = await accounts.addAccount(key('sk-dead'))
     await accounts.addAccount(key('sk-good'))
-    await accounts.markAuthFailed(first.id, 'RelayOne 拒绝了这个 API Key（401）。', 'invalid')
+    await accounts.markAuthFailed(first.id, 'MOSBRIDGE 拒绝了这个 API Key（401）。', 'invalid')
     // The card shows the state and offers the other key; the request does not
     // quietly succeed on a key the user did not select.
     await expect(accounts.getEffectiveCredential()).rejects.toMatchObject({ code: 'AUTH' })

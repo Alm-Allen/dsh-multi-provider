@@ -16,6 +16,7 @@ import {
 import { localizedProviderName } from './i18n/index.ts'
 import { wrapStreamWithWatchdog, type StreamActivity } from './idle-watchdog.ts'
 import { LlmError } from './llm-compat.ts'
+import { openAiGptContextWindow, openAiGptReservedOutputTokens } from './openai-gpt-defaults.ts'
 import { outputReservation } from './output-reservation.ts'
 import { SessionEffortMemory } from './session-effort-memory.ts'
 import { readStreamLines } from './sse-reader.ts'
@@ -96,8 +97,9 @@ export function buildResolvedRegionalModelInfo(params: {
   const override = params.contextWindowOverride
   const rawWindow = typeof override === 'number' && Number.isFinite(override) && override > 0
     ? override
-    : params.defaultContextWindow
+    : openAiGptContextWindow(params.model) ?? params.defaultContextWindow
   const effectiveWindow = rawWindow > 0 ? rawWindow : params.defaultContextWindow
+  const reservedOutputTokens = openAiGptReservedOutputTokens(params.model, params.declaredMaxOutputTokens)
   const defaultEffortId = params.configuredEffort !== null
     && params.configuredEffort !== undefined
     && params.efforts.includes(params.configuredEffort)
@@ -111,9 +113,9 @@ export function buildResolvedRegionalModelInfo(params: {
     inputModalities: params.supportsImages ? ['text', 'image'] : ['text'],
     ...(toolUpdate === null ? {} : { toolUpdate }),
     context: { contextWindow: effectiveWindow },
-    ...(params.declaredMaxOutputTokens === undefined
+    ...(reservedOutputTokens === undefined
       ? {}
-      : outputReservation(effectiveWindow, params.declaredMaxOutputTokens)),
+      : outputReservation(effectiveWindow, reservedOutputTokens)),
     ...(params.efforts.length === 0
       ? {}
       : {

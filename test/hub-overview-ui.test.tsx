@@ -172,7 +172,7 @@ describe('HubOverview', () => {
     await render()
     expect(cards()).toHaveLength(HUB_PROVIDERS.length)
     expect(cards().map((card) => card.querySelector('.dsh-hub-card-name')?.textContent))
-      .toEqual(['ChatGPT', 'Command Code', 'Kimi Code', 'MiniMax Code', 'GLM（ZCode 账号）', 'Claude', 'Claude API', 'Ollama', 'Step Code（Step Plan 订阅）', 'Cline Pass', 'Qoder（订阅）', 'OpenDesign', 'WorkBuddy', 'Qwen Token Plan（千问）', 'RelayOne', 'OpenCode Go（订阅）', 'LongCat', '千帆 Token Plan（百度）', 'Xiaomi MiMo Token Plan（小米）', '腾讯 TokenHub（Token Plan）', '阿里云百炼（Token Plan）', '火山方舟（Ark 套餐）', 'OpenCode Zen', 'GitHub Copilot（订阅）', 'Sub2API', 'ChatGPT API', 'Grok', '华为云 CodeArts（码道）'])
+      .toEqual(['ChatGPT', 'Command Code', 'Kimi Code', 'MiniMax Code', 'GLM（ZCode 账号）', 'Claude', 'Claude API', 'Ollama', 'Step Code（Step Plan 订阅）', 'Cline Pass', 'Qoder（订阅）', 'OpenDesign', 'WorkBuddy', 'Qwen Token Plan（千问）', 'MOSBRIDGE', 'OpenCode Go（订阅）', 'LongCat', '千帆 Token Plan（百度）', 'Xiaomi MiMo Token Plan（小米）', '腾讯 TokenHub（Token Plan）', '阿里云百炼（Token Plan）', '火山方舟（Ark 套餐）', 'OpenCode Zen', 'GitHub Copilot（订阅）', 'Sub2API', 'ChatGPT API', 'Grok', '华为云 CodeArts（码道）'])
     expect(cards()[0]!.textContent).toContain('2 个账号')
     expect(cards()[0]!.textContent).toContain('2/11 个模型可用')
     // A disabled line's card is marked and leads with the state.
@@ -181,7 +181,7 @@ describe('HubOverview', () => {
     // Ollama has no switch; every other card does.
     expect(cards()[7]!.querySelector('[role="switch"]')).toBeNull()
     expect(container.querySelectorAll('[role="switch"]')).toHaveLength(HUB_PROVIDERS.length - 1)
-    // RelayOne stays present; upstream adds drag handles and per-line proxy shortcuts.
+    // MOSBRIDGE stays present; upstream adds drag handles and per-line proxy shortcuts.
     expect(container.querySelectorAll('.dsh-hub-brand-tile')).toHaveLength(HUB_PROVIDERS.length)
     expect(container.querySelectorAll('.dsh-hub-drag-handle')).toHaveLength(HUB_PROVIDERS.length)
     // Every line owns its networking through the host, so every card gets a proxy select.

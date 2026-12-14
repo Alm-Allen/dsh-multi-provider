@@ -46,7 +46,7 @@
 | `opendesign` | OpenDesign（Go / Plus / Pro / Max） | OpenAI Chat Completions | AMR 浏览器设备授权（控制 Key + 运行时 Key）/ 粘贴 API Key | 随包模型表 + AMR 控制面与实时 `/v1/models` |
 | `workbuddy-subscription` | WorkBuddy（CodeBuddy 国区 / 国际区） | OpenAI `/v2/chat/completions`；国区 Claude 走 `/v1/messages` | 浏览器轮询授权 / 只读采纳 CodeBuddy 桌面登录态 | 实时 `/v3/config` + 本地快照与随包兜底 |
 | `qianwen-token-plan` | Qwen Token Plan（千问） | OpenAI Chat Completions | 单个套餐专属 API Key（主机加密存储，无账号池） | 官方个人版 / 团队版静态能力表 |
-| `relayone` | RelayOne 中转站 | Responses / Chat Completions / Anthropic Messages 自动选择 | 单个 API Key（主机加密存储，无账号池） | 当前 Key 的 `/v1/models` + 公开分组与协议元数据 + 凭据隔离快照 |
+| `relayone` | MOSBRIDGE | Responses / Chat Completions / Anthropic Messages 自动选择 | 单个 API Key（主机加密存储，无账号池） | 当前 Key 的 `/v1/models` + 公开分组与协议元数据 + 凭据隔离快照 |
 | `opencode-go` | OpenCode Go 订阅 | 按模型：Chat Completions / Responses / Anthropic Messages / Gemini generateContent | OpenCode Console API Key（可多个，独立账号池） | 当前账号的 `/v1/models` + 按账号隔离快照 |
 | `copilot` | GitHub Copilot（订阅） | OpenAI Chat Completions | GitHub 设备码 OAuth（Copilot 编辑器同款 OAuth App）；加密账号池 | 实时 `api.githubcopilot.com/models` + 落盘快照 + 随包兜底 |
 | `volcengine-ark` | 火山方舟 Ark 套餐（Coding / Agent） | OpenAI Chat Completions | 套餐专属推理 Key（主机加密存储，无账号池）；额度可选账号 AccessKey | 随包套餐表（15 条，两套端点） |
@@ -86,7 +86,9 @@
 
 - **逐模型窗口覆盖**：按上游实时目录与官方注册表声明图片模态、思考档位梯子与上下文窗口，支持 `1M`、`512K`、`272000` 等覆盖写法。
 - **上下文溢出恢复**：统一识别各网关的 token 超限报错并转为 `CONTEXT_WINDOW_EXCEEDED`，交给 DSH 的自动压缩流程恢复。
-- **输出预留**：对「输入放得下、输入加输出预留放不下」的 HTTP 400 / 422 自动下调单次输出上限并重试一次。
+- **输出预留**：对「输入放得下、输入加输出预留放不下」的 HTTP 400 / 422 自动下调单次输出上限并重试一次；GPT 路由按 Codex 水位规划，6.2 / 6.3 使用 500K，其他已知 GPT 使用目录值或 272K，输出预留最多 32,768。
+- **GPT 推理摘要与断流恢复**：支持摘要的线路默认请求 `summary: 'auto'`，网关明确拒绝时只重试一次不带摘要；裸失败帧、`upstream_stream_read_error` 与中继 `stream_error` 归为可重试的 `SERVER_ERROR`，终态帧后不再等待上游关闭连接。
+- **Codex 图片 token 预算**：内联图片不再按 base64 文本计 token，`detail: 'low'` 计 256，其他计 2,048；只影响压缩调度，不改变 wire payload。
 - **双阶段流空闲看门狗**：默认 120 秒静默判死，并在收到响应头时脉冲重置一次，把「慢首包预填充」与「流中途卡死」分开处理。Kimi Code 与 Claude 的首帧预算为 360 秒、Ollama 为 300 秒，首 chunk 之后回到 120 秒。
 - **图片预算**：按实际发送的 base64 体积计量，用文字占位替换最旧的图片，每条线路保留自己实测的字节上限。
 - **请求诊断**：`DSH_PROVIDER_DIAGNOSTICS` 打开后记录脱敏的请求往返诊断信息（不含令牌明文）。
@@ -99,14 +101,14 @@
 - **推理与预算**：七档 `none/minimal/low/medium/high/xhigh/max` 原样透传，绝不自动降档，也不与 `thinking_budget` 同时发送；`max_completion_tokens` 限制思考与回答的总量。
 - **视觉与统计**：图片支持 `detail=low/auto/high` 与可选 `max_pixels`；设置页展示本机缓存读、未命中、5m/1h 写、思考 Token 与密文回放诊断。没有公开可验证的剩余额度接口，因此不显示余额或伪造百分比。
 
-### 5. RelayOne：动态分组与三协议中转
+### 5. MOSBRIDGE：动态分组与三协议中转
 
 - 单个 API Key，没有账号池；Key 只存于系统加密存储。
 - **协议自动选择**：OpenAI 优先 `/v1/responses`，Claude 优先 `/v1/messages`，其余对话模型走 `/v1/chat/completions`；只在协议明确不支持且尚未产生流式输出时回退。
 - **动态目录**：可用模型由当前 Key 的 `/v1/models` 决定，公开 `/api/pricing` 只补充分组、端点与 vendor 元数据；快照按 Key 指纹隔离，内容变化才通知模型选择器。
 - **真实额度**：通过官方 `/api/usage/token` 读取当前 Key 的授予、已用与剩余额度，结合 `/api/status` 的 `quota_per_unit` 显示百分比与金额；无限令牌与有限账户余额并存时取有效较小值。
 - **会话粘性**：同一 Key、模型与 DSH 会话使用稳定的匿名标识，Responses 及 Chat 回退发送 `prompt_cache_key`，Anthropic Messages 发送 `metadata.user_id`。
-- **GPT 本地策略**：默认上下文 272K，可覆盖到 500K；推理档位原值透传，覆盖值作为独立元数据显示，不改变模型名。
+- **GPT 本地策略**：GPT-6.2 / 6.3 默认上下文 500K，其他已知 GPT 按目录值或 272K 水位；推理档位原值透传，覆盖值作为独立元数据显示，不改变模型名。支持的模型默认请求推理摘要，网关拒绝时自动降级为不带摘要的请求。
 
 ### 6. Claude API：第一方客户端形态与服务端压缩
 

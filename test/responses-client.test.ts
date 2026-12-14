@@ -56,6 +56,44 @@ describe('Responses streaming', () => {
     ])))).rejects.toMatchObject({ code: 'CONTEXT_WINDOW_EXCEEDED' })
   })
 
+  it('publishes the first visible summary before ordinary text without waiting for the batch threshold', async () => {
+    const chunks = await collect(parseResponsesStream(sse([
+      { type: 'response.reasoning_summary_text.delta', delta: '' },
+      { type: 'response.reasoning_summary_text.delta', delta: 'first' },
+      { type: 'response.output_text.delta', delta: 'answer' },
+      { type: 'response.completed', response: {} },
+    ])))
+    expect(chunks.filter(c => c.type === 'reasoning-delta' || c.type === 'text-delta').map(c => c.text)).toEqual(['first', 'answer'])
+  })
+
+  it('adopts summary text from every completion layer once per part', async () => {
+    const part = { type: 'summary_text', text: 'first' }
+    const item = { type: 'reasoning', id: 'rs_1', summary: [part], encrypted_content: 'opaque' }
+    const chunks = await collect(parseResponsesStream(sse([
+      { type: 'response.reasoning_summary_text.delta', item_id: item.id, delta: 'fir' },
+      { type: 'response.reasoning_summary_text.done', item_id: item.id, text: part.text },
+      { type: 'response.reasoning_summary_part.done', item_id: item.id, part },
+      { type: 'response.output_item.done', item },
+      { type: 'response.completed', response: { output: [item] } },
+    ])))
+    expect(chunks.filter(c => c.type === 'reasoning-delta').map(c => c.text).join('')).toBe('first')
+    expect(chunks.filter(c => c.type === 'block-end').map(c => c.block)).toEqual([{ type: 'reasoning', text: 'first' }])
+  })
+
+  it('reports a bare failed frame as a retryable server error and a failed completion as one too', async () => {
+    await expect(collect(parseResponsesStream(sse([{ type: 'response.failed', response: {} }])))).rejects.toMatchObject({ code: 'SERVER_ERROR' })
+    await expect(collect(parseResponsesStream(sse([{ type: 'response.completed', response: { status: 'failed', error: { code: 'upstream_stream_read_error' } } }])))).rejects.toMatchObject({ code: 'SERVER_ERROR' })
+  })
+
+  it('hands terminal usage to the caller without teeing the stream', async () => {
+    let usage: unknown
+    await collect(parseResponsesStream(sse([
+      { type: 'response.output_text.delta', delta: 'ok' },
+      { type: 'response.completed', response: { usage: { input_tokens: 9, output_tokens: 2 } } },
+    ]), undefined, undefined, undefined, undefined, { onUsage: value => { usage = value } }))
+    expect(usage).toEqual({ input_tokens: 9, output_tokens: 2 })
+  })
+
   it('assembles text, reasoning, usage and a JSON-safe tool call', async () => {
     const chunks = await collect(parseResponsesStream(sse([
       { type: 'response.reasoning_summary_text.delta', delta: 'think' },

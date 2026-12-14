@@ -73,6 +73,9 @@ export function inBandResponsesCode(error: unknown, message: string): string | n
   if (text.includes('overload')
     || text.includes('server error')
     || rawCode === 'server_error'
+    || rawCode === 'upstream_stream_read_error'
+    || rawCode === 'upstream_error' || rawCode === 'upstream' || rawCode === 'stream_error'
+    || (rawCode === '' && text.trim() === 'upstream response stream was interrupted')
     || rawCode === 'service_unavailable'
     || rawCode === 'internal_error') return 'SERVER'
   return null

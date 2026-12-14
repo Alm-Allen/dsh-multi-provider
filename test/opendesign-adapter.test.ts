@@ -81,11 +81,11 @@ describe('OpenDesignAdapter', () => {
     const adapter = new OpenDesignAdapter(settings, { fetchFn: (async () => new Response('{}')) as typeof fetch, accountPool: pool })
     const resolved = await adapter.resolveModel('opendesign', 'gpt-6-luna')
     expect(resolved.name).toBe('GPT-6 Luna')
-    expect(resolved.context?.contextWindow).toBe(1_050_000)
+    expect(resolved.context?.contextWindow).toBe(272_000)
     expect(resolved.reasoning?.efforts.map((effort) => effort.name)).toEqual(['low', 'medium', 'high', 'xhigh', 'max'])
     expect(resolved.reasoning?.defaultEffort).toBeUndefined()
-    // The context slot still reserves the configured budget, not the window.
-    expect(resolved.defaultMaxTokens).toBe(64_000)
+    // GPT 线路预留 Codex 尺度的规划预算，而不是线路默认的 64k。
+    expect(resolved.defaultMaxTokens).toBe(32_768)
   })
 
   it('advertises the ladder the table publishes per model, and the default trio where it publishes none', async () => {

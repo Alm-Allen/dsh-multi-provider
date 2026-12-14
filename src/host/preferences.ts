@@ -62,7 +62,8 @@ export function registerPreferenceStore(settings?: unknown): PreferenceStoreHand
     enabled: z.boolean().default(DEFAULT_PREFERENCES.enabled ?? true),
     fastMode: z.boolean().default(DEFAULT_PREFERENCES.fastMode),
     outputVerbosity: z.union([z.const('low'), z.const('medium'), z.const('high'), z.const(null)]).default(DEFAULT_PREFERENCES.outputVerbosity),
-    reasoningSummary: z.union([z.const('auto'), z.const('concise'), z.const('detailed'), z.const('none'), z.const(null)]).default(DEFAULT_PREFERENCES.reasoningSummary),
+    // schema 默认值也会替换显式 null，而 null 表示跟随 provider
+    reasoningSummary: z.union([z.const('auto'), z.const('concise'), z.const('detailed'), z.const('none'), z.const(null)]),
     visibleModelIds: z.array(z.string()).default(DEFAULT_PREFERENCES.visibleModelIds),
     searchProvider: z.union([
       z.const(SEARCH_PROVIDER_DSH),
@@ -235,5 +236,6 @@ export class PreferenceError extends Error {
 }
 
 function withWritable(value: PreferenceSettings): SubscriptionPreferencesDto {
-  return { ...value, writable: true }
+  const { reasoningSummary = DEFAULT_PREFERENCES.reasoningSummary } = value
+  return { ...value, reasoningSummary, writable: true }
 }

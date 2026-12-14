@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { CONTEXT_OVERFLOW_CODE, isContextOverflow, isHttpContextOverflow } from './common/context-overflow.ts'
 import { toToolCallId } from './common/brand-compat.ts'
+import { ResponsesSummary } from './common/responses-summary.ts'
+import { inBandResponsesCode } from './common/stream-error.ts'
 
 import {
   ProviderRequestId,
@@ -36,7 +38,6 @@ import {
 } from './codex-remote-compaction.ts'
 
 type FetchLike = typeof fetch
-const MAX_VISIBLE_REASONING_CHARS = 12_000
 /**
  * A handshake/connect failure happens before any request bytes reach ChatGPT,
  * so only that narrow family is safe to replay here. Two short retries ride out
@@ -47,7 +48,6 @@ const PRE_CONNECTION_RETRY_BASE_MS = 400
 /** Cooldown a rotated account takes when the provider states no retry delay. */
 const DEFAULT_POOL_COOLDOWN_MS = 15 * 60_000
 const REASONING_DELTA_FLUSH_CHARS = 768
-const REASONING_TRUNCATED_NOTICE = '\n\n[Reasoning summary truncated to keep the DSH web UI responsive.]'
 /** Cap on live turns whose routing state is remembered at once. */
 const MAX_TRACKED_TURN_STATES = 200
 
@@ -680,13 +680,13 @@ export async function* parseResponsesStream(
   activity?: StreamActivity,
   /** A remote-v2 checkpoint minted immediately before this ordinary answer. */
   nativeCompaction?: CodexRemoteCompactionCheckpoint,
-  /**
-   * 这条流属于哪条线路、哪个模型，写在 replayState.response 上。
-   *
-   * 回放是按线路与模型隔离的：同一段对话换线路或换模型继续时，旧响应留下的
-   * output 项不能原样再发出去，否则就是把一个模型的服务端形状喂给另一个。
-   */
-  replayIdentity?: { readonly provider?: string; readonly model?: string },
+  options?: {
+    /** 这条流属于哪条线路、哪个模型，写在 replayState.response 上。 */
+    readonly provider?: string
+    readonly model?: string
+    /** 让网关从终态帧读取计费扩展，不用复制整条 SSE 流。 */
+    readonly onUsage?: (usage: unknown) => void
+  },
 ): AsyncIterable<StreamChunk> {
   if (response.body === null) throw new LlmError('Codex returned no response stream.', 'PROVIDER_ERROR')
   const reader = response.body.getReader()
@@ -700,7 +700,8 @@ export async function* parseResponsesStream(
   let text = ''
   let reasoning = ''
   let pendingReasoningDelta = ''
-  let reasoningTruncated = false
+  const summary = new ResponsesSummary()
+  let sentVisibleSummary = false
   let terminal: FinishReason | null = null
   /** Whether the terminal event was an incomplete response, whatever it maps to. */
   let terminalIncomplete = false
@@ -749,6 +750,40 @@ export async function* parseResponsesStream(
 
   const consume = async function* (event: Record<string, unknown>): AsyncIterable<StreamChunk> {
     const type = string(event.type)
+    if (type === 'response.failed' || type === 'error'
+      || (type === 'response.completed' && record(event.response)?.status === 'failed')) {
+      // Responses 错误可以直接带 code/message，网关也会包在 response.error 里
+      const failed = record(event.response)
+      const error = record(event.error) ?? record(failed?.error)
+      const detail = string(error?.message)?.trim() || string(event.message)?.trim()
+        || string(event.error)?.trim() || string(failed?.error)?.trim()
+      const rawCode = (string(error?.code)?.trim() || string(event.code)?.trim() || string(error?.type)?.trim())?.toLowerCase()
+      const message = detail || 'Codex generation failed.'
+      // 裸失败帧是一次中断的尝试，不是永久的输入拒绝
+      if (!detail && !rawCode) throw new LlmError(message, 'SERVER_ERROR')
+      if (isContextOverflow({ code: rawCode, message })) throw new LlmError(message, CONTEXT_OVERFLOW_CODE)
+      const code = inBandResponsesCode({ code: rawCode }, message)
+      if (code !== null) throw new LlmError(message, code === 'SERVER' ? 'SERVER_ERROR' : code)
+      throw new LlmError(message, rawCode?.toUpperCase() || 'PROVIDER_ERROR')
+    }
+    const piece = summary.consume(event)
+    if (piece !== '') {
+      if (reasoningIndex === null) {
+        reasoningIndex = nextIndex++
+        yield { type: 'block-start', index: reasoningIndex, blockType: 'reasoning' }
+      }
+      reasoning += piece
+      pendingReasoningDelta += piece
+    }
+    // 不要压住开头的可见字符，也不要让正文抢在摘要前面
+    if (reasoningIndex !== null && pendingReasoningDelta !== '' && (
+      (!sentVisibleSummary && piece.trim() !== '') || pendingReasoningDelta.length >= REASONING_DELTA_FLUSH_CHARS
+      || type !== 'response.reasoning_summary_text.delta'
+    )) {
+      sentVisibleSummary ||= pendingReasoningDelta.trim() !== ''
+      yield { type: 'reasoning-delta', index: reasoningIndex, text: pendingReasoningDelta }
+      pendingReasoningDelta = ''
+    }
     if (type === 'response.output_text.delta' || type === 'response.refusal.delta') {
       const delta = string(event.delta) ?? ''
       if (textIndex === null) {
@@ -768,24 +803,6 @@ export async function* parseResponsesStream(
       const partType = string(part?.type)
       if (partType === 'output_text' || partType === 'refusal') {
         yield* adoptText(string(part?.text) ?? '')
-      }
-      return
-    }
-    if (type === 'response.reasoning_summary_text.delta') {
-      const delta = string(event.delta) ?? ''
-      if (reasoningIndex === null) {
-        reasoningIndex = nextIndex++
-        yield { type: 'block-start', index: reasoningIndex, blockType: 'reasoning' }
-      }
-      const visibleDelta = visibleReasoningDelta(delta, reasoning.length, reasoningTruncated)
-      reasoningTruncated ||= visibleDelta.truncated
-      if (visibleDelta.text !== '') {
-        reasoning += visibleDelta.text
-        pendingReasoningDelta += visibleDelta.text
-      }
-      if (pendingReasoningDelta.length >= REASONING_DELTA_FLUSH_CHARS) {
-        yield { type: 'reasoning-delta', index: reasoningIndex, text: pendingReasoningDelta }
-        pendingReasoningDelta = ''
       }
       return
     }
@@ -845,6 +862,7 @@ export async function* parseResponsesStream(
     }
     if (type === 'response.completed' || type === 'response.incomplete') {
       const completed = record(event.response)
+      options?.onUsage?.(completed?.usage)
       usage = mapUsage(record(completed?.usage))
       const output = completed?.output
       if (Array.isArray(output)) {
@@ -872,26 +890,12 @@ export async function* parseResponsesStream(
       }
       return
     }
-    if (type === 'response.failed' || type === 'error') {
-      const error = record(event.error) ?? record(record(event.response)?.error)
-      const message = string(error?.message) ?? 'Codex generation failed.'
-      const rawCode = string(error?.code)?.toLowerCase()
-      const isOverload = message.toLowerCase().includes('overload')
-        || message.toLowerCase().includes('server error')
-        || rawCode === 'server_error'
-        || rawCode === 'service_unavailable'
-        || rawCode === 'internal_error'
-      const isRateLimit = message.toLowerCase().includes('rate limit') || rawCode === 'rate_limit'
-      const code = isRateLimit ? 'RATE_LIMIT' : (isOverload ? 'SERVER_ERROR'
-        : isContextOverflow(error) ? CONTEXT_OVERFLOW_CODE : (string(error?.code)?.toUpperCase() ?? 'PROVIDER_ERROR'))
-      throw new LlmError(message, code)
-    }
   }
 
   try {
-    while (true) {
+    while (terminal === null) {
       if (signal?.aborted) throw signal.reason ?? new DOMException('Aborted', 'AbortError')
-      const { done, value } = await reader.read()
+      const { done, value } = await reader.read().catch((error: unknown) => { throw streamFailure(error, signal) })
       if (done) break
       // Bytes arriving at all prove the connection is alive, whatever the parser
       // makes of them; a byte-less read is not evidence of anything.
@@ -917,10 +921,13 @@ export async function* parseResponsesStream(
         }
         const valueRecord = record(event)
         if (valueRecord !== null) yield* consume(valueRecord)
+        if (terminal !== null) break
       }
     }
   } finally {
     signal?.removeEventListener('abort', abortReader)
+    // 有些中继在终态帧之后不关 socket，不能再等第二个终态
+    void reader.cancel().catch(() => undefined)
     reader.releaseLock()
   }
 
@@ -978,8 +985,8 @@ export async function* parseResponsesStream(
     reason: validToolCount > 0 ? { kind: 'tool-calls' } : finalReason,
     replayState: {
       response: {
-        ...(replayIdentity?.provider === undefined ? {} : { provider: replayIdentity.provider }),
-        ...(replayIdentity?.model === undefined ? {} : { model: replayIdentity.model }),
+        ...(options?.provider === undefined ? {} : { provider: options.provider }),
+        ...(options?.model === undefined ? {} : { model: options.model }),
         outputItems: replayOutput,
         ...(nativeCompaction === undefined
           ? {}
@@ -1019,18 +1026,6 @@ function incompleteFinishReason(response: Record<string, unknown> | null): Finis
     `Codex returned an incomplete response (${detail})${message ? `: ${message}` : '.'}`,
     reason === 'content_filter' ? 'CONTENT_FILTER' : 'PROVIDER_INCOMPLETE',
   )
-}
-
-function visibleReasoningDelta(
-  delta: string,
-  currentVisibleChars: number,
-  alreadyTruncated: boolean,
-): { text: string; truncated: boolean } {
-  if (delta === '' || alreadyTruncated) return { text: '', truncated: alreadyTruncated }
-  const remaining = MAX_VISIBLE_REASONING_CHARS - currentVisibleChars
-  if (remaining <= 0) return { text: REASONING_TRUNCATED_NOTICE, truncated: true }
-  if (delta.length <= remaining) return { text: delta, truncated: false }
-  return { text: `${delta.slice(0, remaining)}${REASONING_TRUNCATED_NOTICE}`, truncated: true }
 }
 
 /**

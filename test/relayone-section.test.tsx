@@ -93,7 +93,7 @@ describe('RelayOne settings section', () => {
     mockFetch(status({
       accounts: [
         { id: 'acc_a', alias: '主号', isPrimary: true, lastUsedAt: 1 },
-        { id: 'acc_b', alias: '备号', isPrimary: false, cooldownUntil: Date.now() + 120_000, cooldownReason: 'RelayOne 429' },
+        { id: 'acc_b', alias: '备号', isPrimary: false, cooldownUntil: Date.now() + 120_000, cooldownReason: 'MOSBRIDGE 429' },
       ],
       activeAccountId: 'acc_a',
       rotationStrategy: 'round-robin',
@@ -152,7 +152,7 @@ describe('RelayOne settings section', () => {
     mockFetch(legacy)
     await render()
     expect(container.querySelector('.dshro-account')).not.toBeNull()
-    expect(container.textContent).toContain('RelayOne')
+    expect(container.textContent).toContain('MOSBRIDGE')
   })
   it('renders a 500K override as separate metadata instead of renaming the model', async () => {
     const base = status()
@@ -173,7 +173,7 @@ describe('RelayOne settings section', () => {
     expect(style?.textContent).toContain('.dshro-model-meta')
     expect(style?.getAttribute('data-plugin-css')).toBe('@alm-allen/dsh-multi-provider/relayone')
   })
-  it('renders the official RelayOne artwork rather than a monogram', () => {
+  it('renders the MOSBRIDGE artwork rather than a monogram', () => {
     const markup = renderToStaticMarkup(<BrandTile id="relayone" />)
     expect(markup).toContain('data:image/svg+xml;base64,')
     expect(markup).toContain('dsh-hub-brand-image')

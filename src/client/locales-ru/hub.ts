@@ -225,7 +225,7 @@ export const dictionary: Record<LocaleKey, string> = {
   'cardName.opendesign': 'OpenDesign',
   'cardName.workbuddy': 'WorkBuddy',
     'cardName.qianwen-token-plan': 'Qwen Token Plan',
-  'cardName.relayone': 'RelayOne',
+  'cardName.relayone': 'MOSBRIDGE',
   'cardName.claude-api': 'Claude API',
   'cardName.opencode-go': 'OpenCode Go (подписка)',
   'cardName.copilot': 'GitHub Copilot (подписка)',

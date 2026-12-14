@@ -13,10 +13,9 @@ describe('resolveModelInfo', () => {
   it('carries the shipped vendor facts: window, output cap, modalities, ladder, price', () => {
     const info = resolveModelInfo('gpt-6-luna', { synced: [] })
     expect(info.displayName).toBe('GPT-6 Luna')
-    expect(info.contextWindow).toBe(1_050_000)
-    // maxTokens is the ADVERTISED BUDGET (the line default, 64k), clamped by the
-    // published ceiling — never the ceiling itself.
-    expect(info.maxTokens).toBe(64_000)
+    expect(info.contextWindow).toBe(272_000)
+    // GPT 线路使用 Codex 尺度的规划预留，而不是对外宣称的 128k。
+    expect(info.maxTokens).toBe(32_768)
     expect(info.pricing).toEqual({ input: 0.1, output: 0.5 })
     expect(info.input).toEqual(['text', 'image'])
     expect(info.efforts).toEqual(['low', 'medium', 'high', 'xhigh', 'max'])
@@ -102,7 +101,7 @@ describe('resolveModelInfo', () => {
     // them per variant — the same rule `deepseek-v4-flash-vision-exp` follows.
     const expected = [
       { id: 'deepseek-v4.1-flash-eco', name: 'DeepSeek V4.1 Flash Eco', pricing: { input: 0.3, output: 1.2 }, contextWindow: 1_000_000 },
-      { id: 'gpt-6.1-terra', name: 'GPT-6.1 Terra', pricing: { input: 1, output: 5 }, contextWindow: 1_050_000 },
+      { id: 'gpt-6.1-terra', name: 'GPT-6.1 Terra', pricing: { input: 1, output: 5 }, contextWindow: 500_000 },
       { id: 'hy4', name: 'Hunyuan H4', pricing: { input: 0.417, output: 1.2505 }, contextWindow: 1_048_576 },
       { id: 'kimi-k3.1-pro', name: 'Kimi K3.1 Pro', pricing: { input: 2, output: 10 }, contextWindow: 1_048_576 },
     ]

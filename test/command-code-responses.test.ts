@@ -60,7 +60,7 @@ describe('command code responses request', () => {
 
     expect(body.messages).toBeUndefined()
     expect(body.instructions).toBe('be terse')
-    expect(body.reasoning).toEqual({ effort: 'high' })
+    expect(body.reasoning).toEqual({ effort: 'high', summary: 'auto' })
     const input = body.input as Array<Record<string, unknown>>
     expect(input.map(item => item.type ?? item.role)).toEqual(['user', 'function_call', 'function_call_output'])
   })

@@ -34,6 +34,7 @@ import type {
   CommandCodeWire,
 } from '../../shared/command-code-contracts.ts'
 import { catalogSnapshotName, rehydrateCatalogCache, writeCatalogSnapshot } from '../common/catalog-snapshot.ts'
+import { openAiGptContextWindow } from '../common/openai-gpt-defaults.ts'
 
 const CLI_VERSION = '1.0.0'
 
@@ -996,7 +997,7 @@ export function buildModelOptions(
 }> {
   const enabled = new Set(enabledModelIds)
   return catalog.map((model) => {
-    const contextWindow = model.contextWindow ?? 128_000
+    const contextWindow = openAiGptContextWindow(model.id) ?? model.contextWindow ?? 128_000
     const efforts = reasoningEffortsFor(model.id)
     return {
       id: model.id,
