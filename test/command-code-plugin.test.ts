@@ -108,6 +108,7 @@ function mountPlugin(options: { preOwned?: string[] } = {}): MountResult {
     webServer: {
       host: '127.0.0.1',
       port: 3000,
+      getOrigin: () => 'http://127.0.0.1:3000',
       register(route: Route) { routes.push(route); return () => undefined },
     },
     tools: { register: () => () => undefined },

@@ -7,7 +7,7 @@ import type { CommandCodeApiEnv, CommandCodeReasoningEffort } from '../../shared
 import { COMMAND_CODE_REASONING_EFFORTS } from '../../shared/command-code-contracts.ts'
 import { FALLBACK_MODELS, PROVIDER_ID, resolveApiEnv } from './types.ts'
 import type { CredentialStore } from '../token-store.ts'
-import { hasRegister, resolveSettingsNamespace, type SettingsScope } from '../common/settings-compat.ts'
+import { hasRegister, type SettingsScope } from '../common/settings-compat.ts'
 import { mergeContextWindowOverrides, type ContextWindowOverridePatch } from '../common/context-window-overrides.ts'
 import { WindowsDpapiCredentialStore } from '../token-store-windows.ts'
 import { MacKeychainCredentialStore } from '../token-store-macos.ts'
@@ -115,7 +115,7 @@ export function registerCommandCodePreferenceStore(
     }
   }
 
-  const scope = settings.register(resolveSettingsNamespace(COMMAND_CODE_PREFERENCES_NAMESPACE), z.object({
+  const scope = settings.register(COMMAND_CODE_PREFERENCES_NAMESPACE, z.object({
     enabled: z.boolean().default(true),
     enabledModelIds: z.array(z.string()).default([...DEFAULT_ENABLED_MODEL_IDS]),
     contextWindowOverrides: z.dict(z.number()).default({}),

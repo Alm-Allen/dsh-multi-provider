@@ -34,7 +34,7 @@ import { WindowsDpapiCredentialStore } from '../token-store-windows.ts'
 import { MacKeychainCredentialStore } from '../token-store-macos.ts'
 import { SecretServiceCredentialStore } from '../credential-store-secret-service.ts'
 import { dshHomeDir } from '../common/home.ts'
-import { hasRegister, resolveSettingsNamespace, type SettingsScope } from '../common/settings-compat.ts'
+import { hasRegister, type SettingsScope } from '../common/settings-compat.ts'
 import {
   mergeContextWindowOverrides,
   type ContextWindowOverridePatch,
@@ -677,7 +677,7 @@ export function registerQoderPreferenceStore(
     }
   }
 
-  const scope = settings.register(resolveSettingsNamespace(QODER_PREFERENCES_NAMESPACE), z.object({
+  const scope = settings.register(QODER_PREFERENCES_NAMESPACE, z.object({
     enabled: z.boolean().default(true),
     // 三态：null = 不过滤（缺省），[] = 全关，非空 = 白名单。见本函数上方那段注释。
     enabledModelIds: z.union([z.array(z.string()), z.const(null)]).default(null),

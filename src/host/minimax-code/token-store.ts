@@ -43,7 +43,7 @@ import {
   PRE_EXPIRY_REFRESH_MS,
   REFRESH_MARGIN_MS,
 } from './types.ts'
-import { hasRegister, resolveSettingsNamespace, type SettingsScope } from '../common/settings-compat.ts'
+import { hasRegister, type SettingsScope } from '../common/settings-compat.ts'
 import { isRecord } from '../common/json-utils.ts'
 import { mergeContextWindowOverrides, type ContextWindowOverridePatch } from '../common/context-window-overrides.ts'
 import { MINIMAX_CODE_REASONING_EFFORTS } from '../../shared/minimax-code-contracts.ts'
@@ -1108,7 +1108,7 @@ export function registerMinimaxCodePreferenceStore(
     }
   }
 
-  const scope = settings.register(resolveSettingsNamespace(MINIMAX_CODE_PREFERENCES_NAMESPACE), z.object({
+  const scope = settings.register(MINIMAX_CODE_PREFERENCES_NAMESPACE, z.object({
     enabled: z.boolean().default(true),
     enabledModelIds: z.array(z.string()).default([...DEFAULT_ENABLED_MODEL_IDS]),
     contextWindowOverrides: z.dict(z.number()).default({}),

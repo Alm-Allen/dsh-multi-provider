@@ -1180,7 +1180,7 @@ describe('claude adapter request images', () => {
         // 8 MB request ceiling and the 5 MB per-image ceiling.
         return { ref, data: new Uint8Array(9_000_000) }
       },
-      readImageRequest: async (ref: { attachmentId: string }, target: { width: number; height: number; maxBytes: number }) => {
+      readImageRequest: async (ref: { attachmentId: string }, target: { width: number; height: number }) => {
         reads.push('request:' + ref.attachmentId)
         return { width: target.width, height: target.height, mediaType: 'image/webp', data: new Uint8Array(8) }
       },

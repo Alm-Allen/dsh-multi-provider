@@ -64,25 +64,30 @@ describe('Package Integrity & BOM Checks', () => {
     expect(filesWithBom, 'No project files should contain UTF-8 BOM').toEqual([])
   })
 
-  it('ensures every @deepseek-ai devDependency range is one its peerDependency also declares', () => {
+  it('covers every @deepseek-ai devDependency with its peerDependency', () => {
     const pkg = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8'))
     const peerDeps = pkg.peerDependencies || {}
     const devDeps = pkg.devDependencies || {}
+    expect(pkg.engines?.dsh, 'package.json must not gate DSH versions').toBeUndefined()
 
     const rangesOf = (spec: string): string[] => spec.split('||').map((part) => part.trim())
     const dshPeerKeys = Object.keys(peerDeps).filter((k) => k.startsWith('@deepseek-ai/'))
     for (const key of dshPeerKeys) {
       if (!devDeps[key]) continue
-      // The peer range declares every harness generation this plugin supports;
-      // the dev range is the one it builds and tests against, so it must be a
-      // subset rather than an equal — claiming a generation without exercising
-      // it is what this checks against.
+      // DSH peers use '*' so any harness release loads without a version
+      // whitelist. Non-DSH peer ranges still declare the tested generation.
       const peerRanges = new Set(rangesOf(peerDeps[key]))
       for (const devRange of rangesOf(devDeps[key])) {
+        const covered = peerRanges.has('*')
+          || peerRanges.has(devRange)
+          || (/^\d+\.\d+\.\d+$/.test(devRange) && peerRanges.has(`^${devRange}`))
         expect(
-          peerRanges.has(devRange),
-          `devDependency ${key} range ${devRange} must appear in peerDependency ${key}`,
+          covered,
+          `devDependency ${key} range ${devRange} must be covered by peerDependency ${key}`,
         ).toBe(true)
+        if (key.startsWith('@deepseek-ai/dsh')) {
+          expect(peerRanges.has('*'), `DSH requirement ${key} must not restrict versions`).toBe(true)
+        }
       }
     }
   })
@@ -123,12 +128,4 @@ describe('Package Integrity & BOM Checks', () => {
     ).toBe(true)
   })
 
-  it('ensures built lib/index.js does not statically import CallId from @deepseek-ai/dsh-llm', () => {
-    const libIndexPath = path.join(ROOT_DIR, 'lib', 'index.js')
-    if (fs.existsSync(libIndexPath)) {
-      const content = fs.readFileSync(libIndexPath, 'utf8')
-      const topImports = content.slice(0, 2000)
-      expect(topImports).not.toMatch(/import\s*\{[^}]*\bCallId\b[^}]*\}\s*from\s*["']@deepseek-ai\/dsh-llm["']/)
-    }
-  })
 })

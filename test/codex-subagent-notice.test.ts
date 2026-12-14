@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import { createAssistantMessage, createToolResultMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
+import { ToolCallId, createAssistantMessage, createToolResultMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions as HarnessGenerateOptions } from '@deepseek-ai/dsh-llm'
-import { ToolCallId } from '@deepseek-ai/dsh-llm/brand'
 import { OAuthService } from '../src/host/oauth-service.ts'
 import { ResponsesClient, parseResponsesStream } from '../src/host/responses-client.ts'
 import { buildResponsesPayload } from '../src/host/responses-mapper.ts'

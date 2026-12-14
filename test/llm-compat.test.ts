@@ -1,16 +1,12 @@
 /**
  * The version bridge the mappers read through.
  *
- * Harness 0.1.7 made a tool result a first-class `role: 'tool'` message and
- * removed the `tool-result` content block from its `ContentBlockMap`. This
- * package still supports 0.1.5/0.1.6, where that block inside a user message is
- * the only spelling, so every adapter normalizes the harness request once at its
- * boundary. These cases pin the contract that makes both generations reach the
- * mappers as one conversation.
+ * DSH makes a tool result a first-class `role: 'tool'` message. Every adapter
+ * normalizes the harness request once at its boundary so all mappers receive one
+ * conversation vocabulary. These cases pin that contract.
  */
 import { describe, expect, it } from 'vitest'
-import { createAssistantMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
-import { ToolCallId } from '@deepseek-ai/dsh-llm/brand'
+import { ToolCallId, createAssistantMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
 import {
   PLUGIN_MESSAGE_SOURCE_KIND,
   normalizeGenerateOptions,

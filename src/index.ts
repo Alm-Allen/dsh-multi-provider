@@ -16,7 +16,6 @@ import { resolveFetchConfiguration, DEFAULT_FETCH_MAX_BODY_CHARS, DEFAULT_FETCH_
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import { DEFAULT_STREAM_IDLE_TIMEOUT_MS } from './host/common/idle-watchdog.ts'
 import { HostLocaleRuntime, installHostLocale } from './host/common/i18n/index.ts'
-import { webServerOrigin } from './host/common/webserver-compat.ts'
 import { createCodexSearchProvider } from './host/codex-search.ts'
 import { OAuthService } from './host/oauth-service.ts'
 import { ProxyManager } from './host/proxy-manager.ts'
@@ -1295,7 +1294,7 @@ export function apply(ctx: Context, pluginConfig: Config = {}): void {
     const responses = new ResponsesClient(oauth, ctx.attachments, {
       fetchFn: modelFetch['codex-chatgpt'],
       accountPool: codexAccountPool,
-      localRawImages: { baseUrl: webServerOrigin(ctx.webServer) },
+      localRawImages: { baseUrl: ctx.webServer.getOrigin() },
       onGenerationFinished: () => usage.invalidate(),
       outputVerbosity: () => preferences.status().outputVerbosity,
       fastMode: () => preferences.status().fastMode,

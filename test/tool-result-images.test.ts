@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createAssistantMessage, createToolResultMessage } from '@deepseek-ai/dsh-llm'
-import { ToolCallId } from '@deepseek-ai/dsh-llm/brand'
+import { ToolCallId, createAssistantMessage, createToolResultMessage } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, Message } from '../src/host/common/llm-compat.ts'
 import { normalizeGenerateOptions } from '../src/host/common/llm-compat.ts'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'

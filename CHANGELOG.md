@@ -4,6 +4,13 @@ All notable changes to this package are recorded here.
 
 ## Unreleased
 
+## 1.39.1 - 2026-12-14
+
+### Changed
+
+- **DSH 0.3.0-rc.2 compatibility.** Removed the DSH version compatibility gate (no `engines.dsh`; DSH package peer dependencies are `*`) so future harness releases no longer require editing a version whitelist or are rejected by one, and dropped legacy harness version ranges. Updated development dependencies to the tested DSH 0.3.0-rc.2 baseline, Cordis 4.2.0, loader 1.2.0, Schemastery 3.20.0, React 19.3.1 and the React 19 type packages.
+- **Removed obsolete harness-version shims.** Deleted the unused tool-environment and Web server compatibility modules, simplified tool-call id branding to the current `@deepseek-ai/dsh-llm` export, dropped the `settingsNamespace` probe, and narrowed request-image targets to the current `maxImageBytes` / `imageTargetBytes` fields.
+
 ## 1.39.0 - 2026-12-14
 
 ### Changed

@@ -1,7 +1,6 @@
 import { gunzipSync } from 'node:zlib'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createAssistantMessage, createToolResultMessage, createUserMessage, type GenerateOptions } from '@deepseek-ai/dsh-llm'
-import { ToolCallId } from '@deepseek-ai/dsh-llm/brand'
+import { ToolCallId, createAssistantMessage, createToolResultMessage, createUserMessage, type GenerateOptions } from '@deepseek-ai/dsh-llm'
 import { LlmError } from '@deepseek-ai/dsh-llm'
 import { WorkBuddyAdapter, isAccountRestriction, type WorkBuddyAccountPool } from '../src/host/workbuddy/adapter.ts'
 import { FileCredentialStore, FileModelSettingsStore, type WorkBuddyCredentials } from '../src/host/workbuddy/token-store.ts'

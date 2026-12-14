@@ -259,7 +259,7 @@ describe('SearchProviderSwitcher', () => {
     expect(switcher.status()).toEqual({ state: 'missing', configuredSearchProvider: null, configuredFetchProvider: null })
   })
 
-  it('unwraps Volatile config references on @deepseek-ai/dsh-web >=0.2.1-rc.2 without forcing redundant restarts', async () => {
+  it('unwraps Volatile config references without forcing redundant restarts', async () => {
     const { ctx, switcher } = await mountSwitcher()
     try {
       const entry = ctx.loader.resolve('web')

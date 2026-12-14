@@ -12,7 +12,7 @@
 
 import { createHash } from 'node:crypto'
 import type { ContentBlock, GenerateOptions } from "./llm-compat.ts"
-import type { AttachmentStore, ImageAttachmentRef } from "@deepseek-ai/dsh-attachment"
+import type { AttachmentStore, ImageAttachmentRef, ImageRequestTarget } from "@deepseek-ai/dsh-attachment"
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
@@ -39,9 +39,9 @@ function isAbort(error: unknown, signal?: AbortSignal): boolean {
  * Attachment seam this route needs: verified bytes for one durable image, and a
  * downscaled request version of one that does not fit the image budget.
  *
- * Every harness generation in the peer range declares readImageRequest; a
- * backend that cannot derive request versions rejects the call, and that
- * rejection is handled like any other unreadable image.
+ * The host attachment store declares readImageRequest; a backend that cannot
+ * derive request versions rejects the call, and that rejection is handled like
+ * any other unreadable image.
  */
 export type AttachmentImageReader = Pick<AttachmentStore, 'readImage' | 'readImageRequest'>
 
@@ -309,22 +309,6 @@ export const REQUEST_IMAGE_MAX_EDGE = 1024
 const REQUEST_IMAGE_VERSION_MAX_BYTES = 256 * 1024
 
 /**
- * Cross-generation request-image target accepted by every harness in the peer
- * range:
- * - DSH `0.2.3-alpha.1+` reads `width`, `height`, `maxImageBytes`, and `imageTargetBytes`
- * - DSH `0.1.3`..`0.2.2-rc.5` reads `width`, `height`, and `maxBytes`
- * - DSH `0.1.2-alpha.5` reads `maxPixels` and `maxBytes`
- */
-export interface CompatImageRequestTarget {
-  width: number
-  height: number
-  maxImageBytes: number
-  imageTargetBytes: number
-  maxBytes: number
-  maxPixels?: number
-}
-
-/**
  * Request-version target for one stored image whose long edge is over the
  * ceiling, or undefined when it fits and is sent as stored.
  *
@@ -334,29 +318,26 @@ export interface CompatImageRequestTarget {
 export function requestImageTarget(
   ref: ImageAttachmentRef,
   edge: number = REQUEST_IMAGE_MAX_EDGE,
-): (CompatImageRequestTarget & { maxPixels: number }) | undefined {
+): ImageRequestTarget | undefined {
   const { width, height } = ref
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0) return undefined
   if (Math.max(width, height) <= edge) return undefined
-  const maxPixels = Math.max(1, Math.floor(edge * edge * (Math.min(width, height) / Math.max(width, height))))
   const byteLimits = {
-    maxBytes: REQUEST_IMAGE_VERSION_MAX_BYTES,
     maxImageBytes: REQUEST_IMAGE_VERSION_MAX_BYTES,
     imageTargetBytes: REQUEST_IMAGE_VERSION_MAX_BYTES,
   }
   return width >= height
-    ? { width: edge, height: Math.max(1, Math.round(edge * height / width)), maxPixels, ...byteLimits }
-    : { width: Math.max(1, Math.round(edge * width / height)), height: edge, maxPixels, ...byteLimits }
+    ? { width: edge, height: Math.max(1, Math.round(edge * height / width)), ...byteLimits }
+    : { width: Math.max(1, Math.round(edge * width / height)), height: edge, ...byteLimits }
 }
 
 export function requestImageTargetOrOriginal(
   ref: ImageAttachmentRef,
   edge: number = REQUEST_IMAGE_MAX_EDGE,
-): CompatImageRequestTarget {
+): ImageRequestTarget {
   return requestImageTarget(ref, edge) ?? {
     width: ref.width,
     height: ref.height,
-    maxBytes: ref.bytes,
     maxImageBytes: ref.bytes,
     imageTargetBytes: ref.bytes,
   }

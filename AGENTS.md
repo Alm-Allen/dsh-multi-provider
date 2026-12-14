@@ -91,4 +91,4 @@ DeepSeek Harness 的多订阅接入插件，插件管理页显示名为 **第三
 
 - `../deepseek-harness` —— 官方 DSH 源码，查宿主接缝直接翻这里，不要去拆 asar。
 - `../dsh-chatgpt-subscription` —— 裁剪来源，拉上游改动从这里 diff。
-- 当前面向 `@deepseek-ai/dsh` `0.2.2-rc.3` 与 `0.2.3+`：中段 `role: 'system'` 消息按 0.2.3 的语义留在原位（转成 `<system-reminder>` user 回合），只有前导连续 system 才折进顶部系统提示；图片请求目标同时给出 `maxBytes` 与 `maxImageBytes` / `imageTargetBytes` 两代字段。`peerDependencies` 里从 `0.1.2-alpha.5` 起的区间是给既有安装做依赖解析用的，不为旧代际新增分支。
+- 不声明 `engines.dsh`，DSH 各包的 `peerDependencies` 统一用 `*`（表示由宿主提供），不设版本白名单，DSH 更新不会因兼容声明被拒绝；当前开发与实测基线为 `@deepseek-ai/dsh` `0.3.0-rc.2`，客户端运行在 React 19。中段 `role: 'system'` 消息留在原位（转成 `<system-reminder>` user 回合），只有前导连续 system 才折进顶部系统提示；图片请求目标同时给出 `maxBytes` 与 `maxImageBytes` / `imageTargetBytes` 两代字段。

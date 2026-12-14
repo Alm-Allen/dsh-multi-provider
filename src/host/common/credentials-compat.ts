@@ -3,11 +3,9 @@
  * needs it, without taking a dependency on the package that declares it.
  *
  * WHY A LOCAL SHAPE instead of `import type {} from '@deepseek-ai/dsh-credentials'`:
- * the seam only exists from harness 0.2 on, and this one code base still installs
- * on every generation back to 0.1.2-alpha.5 (see the peer range in package.json).
- * A type-only import would make the plugin's own compilation depend on a package
- * the host we have to support may not ship, and would state a peer relationship
- * that is not true at runtime. The shape below is the part of `CredentialProvider`
+ * the seam is optional at runtime, and a type-only import would make the
+ * plugin's own compilation depend on a package that reduced hosts and test
+ * doubles may not ship. The shape below is the part of `CredentialProvider`
  * this plugin actually calls, verified against the shipped declaration
  * (`readRecord` / `modifyRecord` / `deleteRecord`), so a host that carries the
  * seam satisfies it structurally and one that does not falls through to the

@@ -9,12 +9,12 @@
  * 被打进本插件自己的 `lib/client.js`**，两个副本注册同一个服务名是比编译错误难查
  * 得多的问题。
  *
- * 基础形状集中转发，后续世代新增的可选字段在这里补结构类型，旧世代无需导出它们。
+ * 基础形状集中转发，本插件用到的可选字段在这里补结构类型。
  *
  * ## 依赖声明
  *
- * `package.json` 里它同时出现在 `peerDependencies`（宽范围，与其余六个
- * `dsh-client-*` 相同的写法）和 `devDependencies`（`^0.2.2-rc.1`，编译期需要）。
+ * `package.json` 里它同时出现在 `peerDependencies`（`*`，表示随宿主提供）和
+ * `devDependencies`（当前开发基线 `^0.3.0-rc.2`，编译期需要）。
  * 运行时不从这里取任何东西。
  *
  * @module @alm-allen/dsh-multi-provider/client/minimax-code/commands-contract

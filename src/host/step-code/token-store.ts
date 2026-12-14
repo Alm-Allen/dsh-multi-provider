@@ -34,7 +34,7 @@ import { WindowsDpapiCredentialStore } from '../token-store-windows.ts'
 import { MacKeychainCredentialStore } from '../token-store-macos.ts'
 import { SecretServiceCredentialStore } from '../credential-store-secret-service.ts'
 import { dshHomeDir } from '../common/home.ts'
-import { hasRegister, resolveSettingsNamespace, type SettingsScope } from '../common/settings-compat.ts'
+import { hasRegister, type SettingsScope } from '../common/settings-compat.ts'
 import {
   mergeContextWindowOverrides,
   type ContextWindowOverridePatch,
@@ -713,7 +713,7 @@ export function registerStepCodePreferenceStore(
     }
   }
 
-  const scope = settings.register(resolveSettingsNamespace(STEP_CODE_PREFERENCES_NAMESPACE), z.object({
+  const scope = settings.register(STEP_CODE_PREFERENCES_NAMESPACE, z.object({
     enabled: z.boolean().default(true),
     // 刻意不给 .default()：见本函数上方那段注释（缺省归一化成 []，而 [] 与「不过滤」同义）。
     enabledModelIds: z.array(z.string()),

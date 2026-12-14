@@ -19,12 +19,12 @@ const small = {
  * the per-image budget and the body-fit guard are unaffected.
  */
 const SHARED_LARGE_TARGET = {
-  width: 1024, height: 512, maxPixels: 524_288,
-  maxBytes: 256 * 1024, maxImageBytes: 256 * 1024, imageTargetBytes: 256 * 1024,
+  width: 1024, height: 512,
+  maxImageBytes: 256 * 1024, imageTargetBytes: 256 * 1024,
 }
 const KIMI_LARGE_TARGET = {
-  width: 2000, height: 1000, maxPixels: 2_000_000,
-  maxBytes: 256 * 1024, maxImageBytes: 256 * 1024, imageTargetBytes: 256 * 1024,
+  width: 2000, height: 1000,
+  maxImageBytes: 256 * 1024, imageTargetBytes: 256 * 1024,
 }
 
 describe('adapter image request targets', () => {
@@ -39,7 +39,7 @@ describe('adapter image request targets', () => {
 
     it(`${provider} preserves an image that already fits`, () => {
       expect(adapter.imageRequestTarget(provider, model, small)).toEqual({
-        width: 800, height: 600, maxBytes: 100_000,
+        width: 800, height: 600,
         maxImageBytes: 100_000, imageTargetBytes: 100_000,
       })
     })

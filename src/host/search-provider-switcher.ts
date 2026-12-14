@@ -183,10 +183,7 @@ function currentConfig(entry: Entry): Record<string, unknown> {
   return typeof config === 'object' && config !== null && !Array.isArray(config) ? config as Record<string, unknown> : {}
 }
 
-/**
- * Unwrap a Cordis `Volatile<string | undefined>` config reference (`@deepseek-ai/dsh-web`
- * >=0.2.1-rc.2) or return a plain runtime config value (`<=0.2.1-rc.1`).
- */
+/** Read a running provider value from a Cordis Volatile reference or its plain config value. */
 function runningProviderValue(value: unknown): unknown {
   if (typeof value === 'object' && value !== null && 'get' in value && typeof (value as { get?: unknown }).get === 'function') {
     return (value as { get(): unknown }).get()

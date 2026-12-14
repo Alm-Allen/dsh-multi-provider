@@ -39,7 +39,7 @@ function refOf(value: { attachmentId: string; mediaType: string; bytes: number; 
 
 /** One stored image plus the request version the harness derives from it. */
 function reader(images: Ref[], scale: number = 0.25) {
-  const seen: Array<{ id: string; target: { width: number; height: number; maxBytes: number } | undefined }> = []
+  const seen: Array<{ id: string; target: { width: number; height: number; maxImageBytes: number } | undefined }> = []
   return {
     seen,
     async readImage(ref: { attachmentId: string }) {
@@ -52,7 +52,7 @@ function reader(images: Ref[], scale: number = 0.25) {
     },
     async readImageRequest(
       ref: { attachmentId: string },
-      target: { width: number; height: number; maxBytes: number },
+      target: { width: number; height: number; maxImageBytes: number },
     ) {
       seen.push({ id: ref.attachmentId, target })
       const stored = images.find((image) => image.attachmentId === ref.attachmentId)

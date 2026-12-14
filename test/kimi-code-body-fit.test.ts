@@ -80,7 +80,7 @@ function toolResultImageMessage(ref: Ref): Message {
 
 /** Reader whose request version is exactly `scaledBytes`, regardless of the stored size. */
 function reader(images: Ref[], scaledBytes: number) {
-  const seen: Array<{ id: string; target: { width: number; height: number; maxBytes: number } | undefined }> = []
+  const seen: Array<{ id: string; target: { width: number; height: number; maxImageBytes: number } | undefined }> = []
   return {
     seen,
     async readImage(ref: { attachmentId: string }) {
@@ -93,7 +93,7 @@ function reader(images: Ref[], scaledBytes: number) {
     },
     async readImageRequest(
       ref: { attachmentId: string },
-      target: { width: number; height: number; maxBytes: number },
+      target: { width: number; height: number; maxImageBytes: number },
     ) {
       seen.push({ id: ref.attachmentId, target })
       const stored = images.find((image) => image.attachmentId === ref.attachmentId)

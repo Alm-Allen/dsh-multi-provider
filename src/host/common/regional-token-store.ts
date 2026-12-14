@@ -121,7 +121,9 @@ export function mergeRegionalSettingsBase<TEffort extends string>(
   }
 }
 
-export function regionalSettingsSchemaBase<TEffort extends string>(efforts: readonly TEffort[]) {
+export function regionalSettingsSchemaBase<TEffort extends string>(
+  efforts: readonly TEffort[],
+): Parameters<typeof z.object>[0] {
   return {
     enabled: z.boolean().default(true),
     contextWindowOverrides: z.dict(z.number()).default({}),

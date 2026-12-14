@@ -97,7 +97,7 @@ async function mountPlugin(options: MountOptions) {
   const ctx = new Context()
   const info = vi.spyOn(ctx.logger, 'info')
   if (options.ready) ctx.provide('appReady', options.ready)
-  ctx.provide('webServer', { host: '127.0.0.1', port: 3000, register: () => () => undefined })
+  ctx.provide('webServer', { host: '127.0.0.1', port: 3000, getOrigin: () => 'http://127.0.0.1:3000', register: () => () => undefined })
   ctx.provide('llm', { registerAdapter: () => () => undefined })
   ctx.provide('attachments', {})
   ctx.provide('tools', { register: () => () => undefined })
@@ -136,7 +136,7 @@ async function mountProfileComposition(searchProvider: 'dsh' | 'codex') {
   vi.stubGlobal('fetch', vi.fn(async () => new Response('plugin page')))
 
   const ctx = new Context()
-  ctx.provide('webServer', { host: '127.0.0.1', port: 3000, register: () => () => undefined })
+  ctx.provide('webServer', { host: '127.0.0.1', port: 3000, getOrigin: () => 'http://127.0.0.1:3000', register: () => () => undefined })
   ctx.provide('llm', { registerAdapter: () => () => undefined })
   ctx.provide('attachments', {})
   ctx.provide('tools', { register: () => () => undefined })

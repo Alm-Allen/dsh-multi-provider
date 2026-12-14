@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import * as LlmModule from '@deepseek-ai/dsh-llm'
+import { ToolCallId } from '@deepseek-ai/dsh-llm'
 
 /** A stable Messages-safe id for tool calls replayed from another protocol. */
 export function toClaudeToolUseId(value: unknown): string {
@@ -10,8 +10,4 @@ export function toClaudeToolUseId(value: unknown): string {
   return 'toolu_' + createHash('sha256').update(id).digest('hex').slice(0, 24)
 }
 
-export const toToolCallId = (id: string): any => {
-  const mod = LlmModule as unknown as Record<string, Function>
-  const brander = mod.ToolCallId ?? mod.CallId ?? ((x: string) => x)
-  return brander(id)
-}
+export const toToolCallId = (id: string): ToolCallId => ToolCallId(id)

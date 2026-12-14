@@ -41,10 +41,9 @@ function expectedTarget(width: number, height: number) {
   const long = Math.max(width, height)
   const short = Math.min(width, height)
   const scaledShort = Math.max(1, Math.round(CLI_EDGE * short / long))
-  const maxPixels = Math.floor(CLI_EDGE * CLI_EDGE * (short / long))
   return width >= height
-    ? { width: CLI_EDGE, height: scaledShort, maxPixels, maxBytes: VERSION_MAX_BYTES, maxImageBytes: VERSION_MAX_BYTES, imageTargetBytes: VERSION_MAX_BYTES }
-    : { width: scaledShort, height: CLI_EDGE, maxPixels, maxBytes: VERSION_MAX_BYTES, maxImageBytes: VERSION_MAX_BYTES, imageTargetBytes: VERSION_MAX_BYTES }
+    ? { width: CLI_EDGE, height: scaledShort, maxImageBytes: VERSION_MAX_BYTES, imageTargetBytes: VERSION_MAX_BYTES }
+    : { width: scaledShort, height: CLI_EDGE, maxImageBytes: VERSION_MAX_BYTES, imageTargetBytes: VERSION_MAX_BYTES }
 }
 
 describe('kimi-code image request target', () => {
@@ -65,41 +64,37 @@ describe('kimi-code image request target', () => {
     // The band the old shared ceiling reshaped and the official one does not.
     for (const [width, height] of [[1440, 1000], [1920, 1080], [2000, 1500], [1500, 2000]]) {
       expect(targetOf(ref({ width, height, bytes: 420_000 }))).toEqual({
-        width, height, maxBytes: 420_000, maxImageBytes: 420_000, imageTargetBytes: 420_000,
+        width, height, maxImageBytes: 420_000, imageTargetBytes: 420_000,
       })
     }
   })
 
   it('sends an image inside the 2000 px edge exactly as stored', () => {
     expect(targetOf(ref({ width: 2000, height: 2000, bytes: 900_000 }))).toEqual({
-      width: 2000, height: 2000, maxBytes: 900_000, maxImageBytes: 900_000, imageTargetBytes: 900_000,
+      width: 2000, height: 2000, maxImageBytes: 900_000, imageTargetBytes: 900_000,
     })
     expect(targetOf(ref({ width: 800, height: 600, bytes: 100_000 }))).toEqual({
-      width: 800, height: 600, maxBytes: 100_000, maxImageBytes: 100_000, imageTargetBytes: 100_000,
+      width: 800, height: 600, maxImageBytes: 100_000, imageTargetBytes: 100_000,
     })
   })
 
-  it('keeps the shared 256 KiB per-image budget and its derived maxPixels', () => {
+  it('keeps the shared 256 KiB per-image budget', () => {
     const target = targetOf(ref({ width: 4000, height: 1000 }))
-    // 4000 px is over the ceiling, so the scaled target — the only shape that
-    // carries `maxPixels` — is the one this route has to produce here. The check
-    // is explicit rather than assumed: asserting on a union member it may not
-    // have would either not compile or pass on the wrong branch.
-    if (target === undefined || !('maxPixels' in target)) {
-      throw new Error('a 4000 px image must resolve to a scaled target carrying maxPixels, not the original image')
+    if (target === undefined) {
+      throw new Error('a 4000 px image must resolve to a scaled target, not the original image')
     }
-    expect(target.maxBytes).toBe(VERSION_MAX_BYTES)
-    expect(target.maxPixels).toBe(Math.floor(CLI_EDGE * CLI_EDGE * (1000 / 4000)))
+    expect(target.maxImageBytes).toBe(VERSION_MAX_BYTES)
+    expect(target.imageTargetBytes).toBe(VERSION_MAX_BYTES)
     // Four request versions plus conversation text still fit the shared body.
     expect(Math.ceil(VERSION_MAX_BYTES / 3) * 4 * 4).toBeLessThan(1_500_000)
   })
 
   it('has no target for a reference without usable dimensions', () => {
     expect(targetOf(ref({ bytes: 10 }))).toEqual({
-      width: undefined, height: undefined, maxBytes: 10, maxImageBytes: 10, imageTargetBytes: 10,
+      width: undefined, height: undefined, maxImageBytes: 10, imageTargetBytes: 10,
     })
     expect(targetOf(ref({ width: 0, height: 100, bytes: 10 }))).toEqual({
-      width: 0, height: 100, maxBytes: 10, maxImageBytes: 10, imageTargetBytes: 10,
+      width: 0, height: 100, maxImageBytes: 10, imageTargetBytes: 10,
     })
   })
 
@@ -107,8 +102,8 @@ describe('kimi-code image request target', () => {
     const stepCode = new StepCodeAdapter()
     expect(stepCode.imageRequestTarget('step-code', 'step-3.5-flash', ref({ width: 2048, height: 1024 })))
       .toEqual({
-        width: 1024, height: 512, maxPixels: 524_288,
-        maxBytes: VERSION_MAX_BYTES, maxImageBytes: VERSION_MAX_BYTES, imageTargetBytes: VERSION_MAX_BYTES,
+        width: 1024, height: 512,
+        maxImageBytes: VERSION_MAX_BYTES, imageTargetBytes: VERSION_MAX_BYTES,
       })
   })
 })
@@ -136,7 +131,7 @@ function generateOptions(...messages: Message[]): GenerateOptions {
  * target looks like.
  */
 function store(stored: Stored, answered: { width?: number; height?: number } = {}) {
-  const asked: Array<{ width: number; height: number; maxBytes: number }> = []
+  const asked: Array<{ width: number; height: number; maxImageBytes: number }> = []
   const readStored = { count: 0 }
   return {
     asked,
@@ -151,7 +146,7 @@ function store(stored: Stored, answered: { width?: number; height?: number } = {
         data: new Uint8Array(stored.bytes),
       }
     },
-    async readImageRequest(refArg: { attachmentId: string }, target: { width: number; height: number; maxBytes: number }) {
+    async readImageRequest(refArg: { attachmentId: string }, target: { width: number; height: number; maxImageBytes: number }) {
       asked.push(target)
       return {
         attachment: {
@@ -159,9 +154,9 @@ function store(stored: Stored, answered: { width?: number; height?: number } = {
           bytes: stored.bytes, width: stored.width, height: stored.height,
         },
         variantId: `variant-${refArg.attachmentId}`,
-        data: new Uint8Array(Math.min(stored.bytes, target.maxBytes)),
+        data: new Uint8Array(Math.min(stored.bytes, target.maxImageBytes)),
         mediaType: 'image/png',
-        bytes: Math.min(stored.bytes, target.maxBytes),
+        bytes: Math.min(stored.bytes, target.maxImageBytes),
         width: answered.width ?? target.width,
         height: answered.height ?? target.height,
         depth: 'uchar',
@@ -207,7 +202,7 @@ describe('kimi-code wire path uses the same 2000 px edge', () => {
     const resolved = await resolveRequestImages(generateOptions(imageMessage(oversized)), attachments as never)
     expect(attachments.asked[0]!.width).toBe(1024)
     expect(attachments.asked[0]!.height).toBe(512)
-    expect(attachments.asked[0]!.maxBytes).toBe(VERSION_MAX_BYTES)
+    expect(attachments.asked[0]!.maxImageBytes).toBe(VERSION_MAX_BYTES)
     expect(resolved.get('shot')?.kind).toBe('inline')
   })
 

@@ -6,7 +6,7 @@ import z from '@deepseek-ai/schemastery'
 import type { KimiCodeReasoningEffort, KimiCodeRegion, KimiCodeThinkingType } from '../../shared/kimi-code-contracts.ts'
 import { KIMI_CODE_REASONING_EFFORTS } from '../../shared/kimi-code-contracts.ts'
 import type { CredentialStore } from '../token-store.ts'
-import { hasRegister, resolveSettingsNamespace, type SettingsScope } from '../common/settings-compat.ts'
+import { hasRegister, type SettingsScope } from '../common/settings-compat.ts'
 import { mergeContextWindowOverrides, type ContextWindowOverridePatch } from '../common/context-window-overrides.ts'
 import { WindowsDpapiCredentialStore } from '../token-store-windows.ts'
 import { MacKeychainCredentialStore } from '../token-store-macos.ts'
@@ -184,7 +184,7 @@ export function registerKimiCodePreferenceStore(
     }
   }
 
-  const scope = settings.register(resolveSettingsNamespace(KIMI_CODE_PREFERENCES_NAMESPACE), z.object({
+  const scope = settings.register(KIMI_CODE_PREFERENCES_NAMESPACE, z.object({
     enabled: z.boolean().default(true),
     enabledModelIds: z.array(z.string()).default([...DEFAULT_ENABLED_MODEL_IDS]),
     contextWindowOverrides: z.dict(z.number()).default({}),

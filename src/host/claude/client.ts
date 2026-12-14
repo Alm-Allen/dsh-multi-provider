@@ -161,9 +161,8 @@ import type { ClaudeCredentials } from './token-store.ts'
 // Small shape helpers
 //
 // Every parse in this file is defensive by construction: the payloads come off
-// the wire and this line supports several harness generations, so a shape that
-// is not what was documented has to degrade to "not stated" rather than throw
-// somewhere the caller cannot see it.
+// the wire, so a shape that is not what was documented has to degrade to
+// "not stated" rather than throw somewhere the caller cannot see.
 // ---------------------------------------------------------------------------
 
 /** A non-blank string, or undefined. Numeric values are NOT coerced here. */

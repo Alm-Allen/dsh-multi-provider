@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createAssistantMessage, createToolResultMessage } from '@deepseek-ai/dsh-llm'
-import { ToolCallId } from '@deepseek-ai/dsh-llm/brand'
+import { ToolCallId, createAssistantMessage, createToolResultMessage } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, StreamChunk } from '../src/host/common/llm-compat.ts'
 import { PLUGIN_MESSAGE_SOURCE_KIND, normalizeGenerateOptions } from '../src/host/common/llm-compat.ts'
 import {

@@ -2,7 +2,7 @@ import z from '@deepseek-ai/schemastery'
 import { FilePreferencesStore, preferencesPath } from './common/file-preferences.ts'
 import { readLegacyPreferences } from './common/legacy-preferences.ts'
 import { mergeContextWindowOverrides } from './common/context-window-overrides.ts'
-import { hasRegister, resolveSettingsNamespace, type SettingsScope } from './common/settings-compat.ts'
+import { hasRegister, type SettingsScope } from './common/settings-compat.ts'
 import { CODEX_MODEL_CATALOG, contextWindowLimitForModel, isCodexModelId } from '../shared/model-catalog.ts'
 import {
   DEFAULT_LINE_PROXY,
@@ -92,7 +92,7 @@ export function registerPreferenceStore(settings?: unknown): PreferenceStoreHand
   }
 
   const scope = settings.register(
-    resolveSettingsNamespace(PREFERENCES_NAMESPACE),
+    PREFERENCES_NAMESPACE,
     schema,
   ) as SettingsScope<PreferenceSettings>
   return new SettingsPreferenceStore(scope)

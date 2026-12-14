@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { BlockAssembler, createToolResultMessage, createUserMessage, type ContentBlock, type StreamChunk } from '@deepseek-ai/dsh-llm'
-import { ToolCallId } from '@deepseek-ai/dsh-llm/brand'
+import { BlockAssembler, ToolCallId, createToolResultMessage, createUserMessage, type ContentBlock, type StreamChunk } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, Message } from '../src/host/common/llm-compat.ts'
 import { PLUGIN_MESSAGE_SOURCE_KIND, normalizeGenerateOptions } from '../src/host/common/llm-compat.ts'
 import {
