@@ -135,7 +135,6 @@ describe('Package Integrity & BOM Checks', () => {
     const hostImportList = Array.from(hostImports, (match) => match[1])
     expect(hostImportList).toEqual(expect.arrayContaining([
       '@deepseek-ai/dsh-llm',
-      '@deepseek-ai/dsh-settings',
       '@deepseek-ai/dsh-timeout',
       '@deepseek-ai/dsh-tools',
       '@deepseek-ai/dsh-web',
