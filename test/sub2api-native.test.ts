@@ -9,6 +9,7 @@ import { readSub2ApiCacheStats, resetSub2ApiCacheStats } from '../src/host/sub2a
 import { noteSub2ApiModelProtocol, noteSub2ApiSessionProtocol, resetSub2ApiRemoteCompaction, sub2ApiRemoteCompactionOwns } from '../src/host/sub2api/remote-compaction.ts'
 import type { CredentialStore } from '../src/host/token-store.ts'
 import type { PoolData } from '../src/host/common/account-pool.ts'
+import { createResponsesAnchorScenario } from './support/responses-context-anchor.ts'
 
 const BASE_URL = 'https://sub2api.example.com'
 
@@ -132,6 +133,19 @@ describe('Sub2ApiAdapter native protocols', () => {
     expect(bodies[3]?.input).toContainEqual({ role: 'user', content: [{ type: 'input_text', text: 'after' }] })
     expect(bodies[3]?.input).not.toContainEqual({ type: 'compaction_trigger' })
     expect(readSub2ApiCacheStats()).toMatchObject({ requests: 3, cacheReadTokens: 12 })
+  })
+
+  it('Sub2API Responses 按服务端计数调度压缩，刚压缩的回答不写锚点', async () => {
+    const entry = modelEntry({ id: 'gpt-6-astra', vendor: 'openai', protocol: 'responses' })
+    const pool = new Sub2ApiAccountPool({ backend: memoryBackend() })
+    await pool.addAccount(nativeCredentials('responses'), '原生 GPT')
+    const scenario = createResponsesAnchorScenario('sub2api', entry.id)
+    const currentSettings = settings()
+    const adapter = new Sub2ApiAdapter(pool, store(currentSettings), catalog([entry]), { accountPool: pool, fetchFn: scenario.fetchFn })
+    await scenario.verify((turn, contextWindow) => {
+      currentSettings.contextWindowOverrides[entry.id] = contextWindow
+      return adapter.stream(turn)
+    })
   })
 
   it('uses Anthropic Messages with its version header and usage', async () => {

@@ -56,6 +56,7 @@ import {
   type ResolvedRequestImages,
 } from '../common/request-images.ts'
 import { ReasoningKeyDialect } from '../common/reasoning-dialect.ts'
+import { isDeepSeekV41Flash } from '../common/deepseek-v41-flash.ts'
 
 const qoderReasoningDialect = new ReasoningKeyDialect()
 
@@ -362,14 +363,13 @@ export function createQoderReplayDiagnostics(): QoderReplayDiagnostics {
 }
 
 /**
- * Qoder 的 V4.1 Flash 在模型选择器里叫 `DeepSeek-Flash`，上行 key 是 `dfmodel`。
- * 自有回放标记按上行 key 生成，示范信封按可见 id 生成；两者必须视为同一模型，
- * 但仍只放行这一对已知别名，换到 Qwen/GLM/Kimi 时继续拒绝。
+ * Qoder 的 V4.1 Flash 实时目录叫 `DeepSeek-Flash`、兜底表叫 `DeepSeek-V4-Flash`，上行 key 是 `dfmodel`；
+ * 上游也可能直接下发带日期的快照名。自有回放标记按上行 key 生成，示范信封按可见 id 生成，
+ * 因此两处都按同一条线路的共享家族识别器判断，但不把别的模型或未知版本当成同一模型。
  */
 function qoderReplayModelMatches(responseModel: unknown, model: string): boolean {
   return responseModel === model
-    || (responseModel === 'DeepSeek-Flash' && model === 'dfmodel')
-    || (responseModel === 'dfmodel' && model === 'DeepSeek-Flash')
+    || (typeof responseModel === 'string' && isDeepSeekV41Flash(responseModel, PROVIDER_ID) && isDeepSeekV41Flash(model, PROVIDER_ID))
 }
 
 /**

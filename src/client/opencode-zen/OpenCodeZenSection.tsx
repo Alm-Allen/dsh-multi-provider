@@ -13,7 +13,7 @@ import { NS_OPENCODE_ZEN, zh, type ZenLocaleKey } from './locales.ts'
 import { useZenSection, zenCacheHitRatio, type ZenSectionProps } from './useZenSection.ts'
 
 const EFFORT_KEYS: Record<OpenCodeZenReasoningEffort, ZenLocaleKey> = {
-  minimal: 'effortMinimal', low: 'effortLow', medium: 'effortMedium', high: 'effortHigh',
+  minimal: 'effortMinimal', low: 'effortLow', medium: 'effortMedium', high: 'effortHigh', max: 'effortMax',
 }
 function more(title: string, lines: string[]): React.JSX.Element {
   return <details className="dshzen-details"><summary>{title}</summary>{lines.map(line => <p key={line}>{line}</p>)}</details>

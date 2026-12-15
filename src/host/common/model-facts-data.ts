@@ -22,6 +22,7 @@ const LONGCAT_MODEL_DOC = 'https://longcat.chat/platform/docs/zh/APIDocs/Models.
 const LONGCAT_PRICING_DOC = 'https://longcat.chat/platform/docs/zh/APIDocs/Pricing.html'
 const LONGCAT_RESPONSES_DOC = 'https://longcat.chat/platform/docs/api/responses'
 const MINIMAX_MODEL_DOC = 'https://platform.minimaxi.com/docs/guides/models'
+const MINIMAX_DEEPSEEK_CATALOG = 'https://models.dev/api.json'
 const MINIMAX_RESPONSES_SCHEMA = 'https://platform.minimax.io/docs/api-reference/text/api/openapi-responses.json'
 const MINIMAX_M4_REPORT = 'https://github.com/MiniMax-AI/MiniMax-M4/blob/main/docs/MiniMax_M4_Technical_Report.pdf'
 const QODER_MODEL_LIST = 'https://api3.qoder.sh/algo/api/v2/model/list?Encode=1'
@@ -52,12 +53,12 @@ const SAKANA_FUGU_DOC = 'https://sakana.ai'
 
 const AS_OF = '2026-11-30'
 const AS_OF_M4 = '2026-12-03'
-const AS_OF_DEEPSEEK = '2026-12-05'
+const AS_OF_DEEPSEEK = '2026-12-14'
 const AS_OF_QODER_SOTA = '2026-12-07'
 const AS_OF_OPEN_MODELS = '2026-12-08'
 const AS_OF_QODER_QCS = '2026-12-10'
 
-function relayOneDeepSeekFields(supportsImages: boolean): ModelFactsRecord['fields'] {
+function relayOneDeepSeekFields(): ModelFactsRecord['fields'] {
   return {
     contextWindowTokens: confirmedFact(1_000_000, DEEPSEEK_MODEL_PRICING_DOC),
     maxOutputTokens: confirmedFact(393_216, DEEPSEEK_CHAT_COMPLETION_DOC),
@@ -67,7 +68,12 @@ function relayOneDeepSeekFields(supportsImages: boolean): ModelFactsRecord['fiel
     ),
     reasoningEfforts: confirmedFact(['none', 'low', 'high', 'max'], DEEPSEEK_CHAT_COMPLETION_DOC),
     defaultReasoningEffort: confirmedFact('high', DEEPSEEK_CHAT_COMPLETION_DOC),
-    inputModalities: confirmedFact(supportsImages ? ['text', 'image'] : ['text'], DEEPSEEK_MODEL_PRICING_DOC),
+    // DeepSeek 官方 API 为 deepseek-flash 标注 Vision，但 MOSBRIDGE 该系列不接受图片输入，路由事实与厂商模型卡冲突
+    inputModalities: conflictingFact(
+      DEEPSEEK_MODEL_PRICING_DOC,
+      'The vendor documents Vision support; the MOSBRIDGE deployment accepts no image input for this family.',
+      ['text'],
+    ),
     structuredOutput: confirmedFact(true, DEEPSEEK_CHAT_COMPLETION_DOC),
     automaticPromptCaching: confirmedFact(true, DEEPSEEK_MODEL_PRICING_DOC),
     explicitCacheControl: notDisclosedFact<boolean>(DEEPSEEK_CHAT_COMPLETION_DOC),
@@ -163,6 +169,38 @@ export const MODEL_FACT_RECORDS: readonly ModelFactsRecord[] = [
       explicitCacheControl: notDisclosedFact<boolean>(
         LONGCAT_RESPONSES_DOC,
         'Chat Completions and Messages publish no cache_control; Responses publishes prompt_cache_key and cached-token usage, not an explicit breakpoint contract.',
+      ),
+    },
+  }),
+
+  defineModelFactsRecord({
+    id: 'DeepSeek-Flash',
+    provider: 'minimax-code',
+    wireId: 'DeepSeek-Flash',
+    identity: 'provider-alias',
+    canonicalId: 'deepseek/deepseek-v4.1-flash-1214',
+    resolvedVersion: 'DeepSeek-V4.1-Flash-1214',
+    asOf: AS_OF_DEEPSEEK,
+    fields: {
+      // MiniMax M Plan publishes this self-hosted offering under the picker id DeepSeek-Flash.
+      // Values below are from the minimax and minimax-cn entries in models.dev's public catalog.
+      contextWindowTokens: confirmedFact(1_000_000, MINIMAX_DEEPSEEK_CATALOG),
+      maxOutputTokens: confirmedFact(393_216, MINIMAX_DEEPSEEK_CATALOG),
+      defaultMaxOutputTokens: notDisclosedFact<number>(
+        MINIMAX_DEEPSEEK_CATALOG,
+        'The M Plan catalog declares the output ceiling but no recommended request default; this route asks for the declared ceiling.',
+      ),
+      reasoningEfforts: confirmedFact(['none', 'low', 'high', 'max'], MINIMAX_DEEPSEEK_CATALOG),
+      defaultReasoningEffort: notDisclosedFact<string>(
+        MINIMAX_DEEPSEEK_CATALOG,
+        'No default effort is declared; an untouched conversation omits output_config and leaves it to the service.',
+      ),
+      inputModalities: confirmedFact(['text', 'image'], MINIMAX_DEEPSEEK_CATALOG),
+      openWeights: confirmedFact(true, MINIMAX_DEEPSEEK_CATALOG),
+      automaticPromptCaching: confirmedFact(true, MINIMAX_DEEPSEEK_CATALOG),
+      explicitCacheControl: notDisclosedFact<boolean>(
+        MINIMAX_DEEPSEEK_CATALOG,
+        'The catalog marks automatic cache-read pricing but exposes no explicit prompt-cache-control contract.',
       ),
     },
   }),
@@ -546,34 +584,39 @@ export const MODEL_FACT_RECORDS: readonly ModelFactsRecord[] = [
   ),
 
   defineModelFactsRecord({
+    id: 'deepseek-v4.1-flash-1214', provider: 'relayone', wireId: 'deepseek-v4.1-flash-1214',
+    identity: 'provider-alias', canonicalId: 'deepseek-flash', resolvedVersion: 'DeepSeek-V4.1-Flash-1214',
+    asOf: AS_OF_DEEPSEEK, fields: relayOneDeepSeekFields(),
+  }),
+  defineModelFactsRecord({
     id: 'deepseek-v4.1-flash-1017', provider: 'relayone', wireId: 'deepseek-v4.1-flash-1017',
     identity: 'provider-alias', canonicalId: 'deepseek-flash', resolvedVersion: 'DeepSeek-V4.1-Flash-1017',
-    asOf: AS_OF_DEEPSEEK, fields: relayOneDeepSeekFields(true),
+    asOf: AS_OF_DEEPSEEK, fields: relayOneDeepSeekFields(),
   }),
   defineModelFactsRecord({
     id: 'deepseek-v4.1-flash', provider: 'relayone', wireId: 'deepseek-v4.1-flash',
-    identity: 'provider-alias', canonicalId: 'deepseek-flash', resolvedVersion: 'DeepSeek-V4.1-Flash-1017',
-    asOf: AS_OF_DEEPSEEK, fields: relayOneDeepSeekFields(true),
+    identity: 'provider-alias', canonicalId: 'deepseek-flash', resolvedVersion: 'DeepSeek-V4.1-Flash-1214',
+    asOf: AS_OF_DEEPSEEK, fields: relayOneDeepSeekFields(),
   }),
   defineModelFactsRecord({
     id: 'deepseek-flash', provider: 'relayone', wireId: 'deepseek-flash',
-    identity: 'exact', canonicalId: 'deepseek-flash', resolvedVersion: 'DeepSeek-V4.1-Flash-1017',
-    asOf: AS_OF_DEEPSEEK, fields: relayOneDeepSeekFields(true),
+    identity: 'exact', canonicalId: 'deepseek-flash', resolvedVersion: 'DeepSeek-V4.1-Flash-1214',
+    asOf: AS_OF_DEEPSEEK, fields: relayOneDeepSeekFields(),
   }),
   defineModelFactsRecord({
     id: 'deepseek-v4-flash', provider: 'relayone', wireId: 'deepseek-v4-flash',
-    identity: 'provider-alias', canonicalId: 'deepseek-flash', resolvedVersion: 'DeepSeek-V4.1-Flash-1017',
-    asOf: AS_OF_DEEPSEEK, fields: relayOneDeepSeekFields(true),
+    identity: 'provider-alias', canonicalId: 'deepseek-flash', resolvedVersion: 'DeepSeek-V4.1-Flash-1214',
+    asOf: AS_OF_DEEPSEEK, fields: relayOneDeepSeekFields(),
   }),
   defineModelFactsRecord({
     id: 'deepseek-v4-flash-vision-exp', provider: 'relayone', wireId: 'deepseek-v4-flash-vision-exp',
-    identity: 'provider-alias', canonicalId: 'deepseek-flash', resolvedVersion: 'DeepSeek-V4.1-Flash-1017',
-    asOf: AS_OF_DEEPSEEK, fields: relayOneDeepSeekFields(true),
+    identity: 'provider-alias', canonicalId: 'deepseek-flash', resolvedVersion: 'DeepSeek-V4.1-Flash-1214',
+    asOf: AS_OF_DEEPSEEK, fields: relayOneDeepSeekFields(),
   }),
   defineModelFactsRecord({
     id: 'deepseek-v4-pro', provider: 'relayone', wireId: 'deepseek-v4-pro',
     identity: 'exact', canonicalId: 'deepseek-v4-pro', resolvedVersion: 'DeepSeek-V4-Pro-0813',
-    asOf: AS_OF_DEEPSEEK, fields: relayOneDeepSeekFields(false),
+    asOf: AS_OF_DEEPSEEK, fields: relayOneDeepSeekFields(),
   }),
 
   defineModelFactsRecord({

@@ -5,7 +5,7 @@
 插件最初为接入 ChatGPT Plus / Pro / Business 订阅的 Codex 模型而建，现在是一个统一的多订阅服务中枢：在单一插件包内提供 **28 条相互隔离的模型供应线路**、跨平台加密多账号池、逐线路网络代理与额度展示。
 
 - **跨平台**：Windows、macOS、Linux（含无桌面密钥环的远程服务器部署模式）
-- **宿主面向**：为 `@deepseek-ai/dsh` `0.2.2-rc.3` 一代构建与验证
+- **宿主面向**：当前最新 DSH 开发基线为 `@deepseek-ai/dsh` `0.3.0-rc.2`；不声明 DSH 版本兼容范围，也不做版本白名单校验
 - **全栈多语言**：Web 设置中心与宿主侧提示、报错完整支持 **简体中文（`zh`）/ English（`en`）/ Русский（`ru`）**
 
 本包只做供应商接入：注册模型供应线路、凭据存储、模型目录、设置卡与额度展示。它不向 Agent 注册工具（Cline Pass 可选开启的 `cline_pass_*` 管理工具除外）、不改写提示词、不接管上下文压缩与缓存策略。
@@ -124,7 +124,7 @@
 
 - **操作系统**：Windows（需内置 PowerShell 以支持 CurrentUser DPAPI）、macOS 或 Linux
 - **运行时**：Node.js **≥ 22.19**（内置 `undici` 8 的下限，已写入 `package.json` 的 `engines`；建议 24 LTS）与 npm
-- **宿主版本**：DeepSeek Harness `@deepseek-ai/dsh` **`0.2.2-rc.3` 一代**。本版本按这一代的服务接口构建与验证；更早的宿主代际不在支持范围内。
+- **宿主版本**：当前最新 DSH 开发基线为 DeepSeek Harness `@deepseek-ai/dsh` **`0.3.0-rc.2`**。本项目不声明任何 DSH 版本兼容范围，不设置 `engines.dsh`，不声明 DSH 包的 `peerDependencies`，也不做宿主版本白名单校验；主要适配最新 DSH，不主动适配旧版本。
 
 ---
 

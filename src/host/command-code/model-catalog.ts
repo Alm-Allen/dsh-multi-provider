@@ -1067,6 +1067,15 @@ export const COMMAND_CODE_CATALOG_ONLY_MODELS: readonly CommandCodeModelDef[] = 
     maxTokens: null,
     hidden: false,
   },
+  {
+    id: 'deepseek/deepseek-v4.1-flash-ultrafast',
+    name: 'DeepSeek V4.1 Flash Ultrafast',
+    inputModalities: ['text', 'image'],
+    reasoningEfforts: ['off', 'low', 'high', 'max'],
+    contextWindow: 1048576,
+    maxTokens: null,
+    hidden: false,
+  },
 ]
 
 /** Registry entry for one model id, or undefined when it describes no such model. */
@@ -1091,6 +1100,13 @@ export interface ShippedDefaultMigration {
 
 /** Default-selection deltas recognized by `resolveEnabledModelIds` in `./routes.ts`. */
 export const SHIPPED_DEFAULT_MIGRATIONS: readonly ShippedDefaultMigration[] = [
+  {
+    version: '1.88.6',
+    added: [
+      'deepseek/deepseek-v4.1-flash-ultrafast',
+    ],
+    retired: [],
+  },
   {
     version: '1.88.5',
     added: [

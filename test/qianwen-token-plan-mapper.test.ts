@@ -37,13 +37,27 @@ beforeEach(() => resetQianwenCacheStats())
 
 describe('Qwen Token Plan full model catalog', () => {
   it('contains every personal/team text and vision model without generation-only media models', () => {
-    expect(QIANWEN_MODEL_CATALOG).toHaveLength(23)
+    expect(QIANWEN_MODEL_CATALOG).toHaveLength(24)
     const ids = QIANWEN_MODEL_CATALOG.map(model => model.id)
+    expect(new Set(ids).size).toBe(24)
     for (const id of ['auto', 'qwen3.8-max', 'qwen3.6-plus', 'deepseek-v4.1-flash', 'glm-5.1', 'kimi-k2.7-code', 'MiniMax-M2.5']) expect(ids).toContain(id)
     expect(ids.some(id => /image|audio|wan|happyhorse/.test(id))).toBe(false)
     expect(ids).not.toContain('decision-model-preview')
     expect(QIANWEN_MODEL_CATALOG.find(model => model.id === 'kimi-k2.7-code')?.availability).toBe('team-only')
   })
+  it.each(['deepseek-v4.1-flash', 'deepseek-v4.1-flash-1017', 'deepseek-v4.1-flash-1214'])(
+    'keeps %s independently addressable with vision and optional reasoning', id => {
+      expect(QIANWEN_MODEL_CATALOG.find(model => model.id === id)).toMatchObject({
+        availability: 'personal-and-team', automaticRouting: false,
+        defaultContextWindow: 1_000_000, defaultMaxTokens: 393_216, maxOutputTokens: 393_216,
+        supportsImages: true, supportsVideo: false, thinkingDisableable: true,
+        reasoningEfforts: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
+        supportsExplicitCache: false, supportsCoTSummary: false, supportsVisualBudget: false,
+      })
+      const { body } = buildQianwenChatRequest(options({ model: id, reasoningEffort: effort('none') }))
+      expect(body).toMatchObject({ model: id, reasoning_effort: 'none' })
+    },
+  )
   it('keeps auto free of tool_choice and third-party requests free of Qwen4-only fields', () => {
     const tools = [{ name: 'lookup', description: 'lookup', parameters: { type: 'object' } }] as NonNullable<GenerateOptions['tools']>
     const auto = buildQianwenChatRequest(options({ model: 'auto', tools, reasoningEffort: effort('max') }))

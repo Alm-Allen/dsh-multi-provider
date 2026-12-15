@@ -55,10 +55,6 @@ export function resolveCodexModel(
   const entry = resolveCodexCatalogEntry(model)
   const liveEntry = live?.find(candidate => candidate.id === model)
   const status = preferences?.status()
-  // Any catalog model may carry an override; a model without one falls back to
-  // the value the catalog states, and a live listing outranks the shipped table
-  // because the backend is the authority on what this plan currently serves.
-  const configuredContextWindow = status?.contextWindowOverrides[model]
   // The listing's levels are filtered through the shared vocabulary: an effort
   // this line cannot express is not an effort the picker should offer.
   const listedEfforts = liveEntry?.reasoningEfforts?.filter(isCodexReasoningEffort)
@@ -71,12 +67,7 @@ export function resolveCodexModel(
   const defaultEffort = isCodexReasoningEffort(statedDefault) && efforts.includes(statedDefault)
     ? statedDefault
     : efforts[0]
-  // GPT-5/6 routes use the shared Codex-scale default even when a live listing
-  // states a different advertised total; a user override still wins above.
-  const contextWindow = configuredContextWindow
-    ?? openAiGptContextWindow(model)
-    ?? liveEntry?.contextWindow
-    ?? entry.contextWindow
+  const contextWindow = codexContextWindow(model, status?.contextWindowOverrides, live)
   return {
     provider: PROVIDER_ID,
     id: model,
@@ -162,6 +153,21 @@ export function resetCodexToolUpdateLatch(): void {
 }
 
 /**
+ * 本线路对模型声明的唯一窗口，DSH 计量、压缩规划与原生压缩共用
+ * 用户覆盖优先，GPT-5/6 再用共享 Codex 默认值，最后才看实时列表与内置表
+ */
+export function codexContextWindow(
+  model: string,
+  overrides?: Readonly<Record<string, number>>,
+  live?: readonly CodexCatalogEntry[],
+): number {
+  return overrides?.[model]
+    ?? openAiGptContextWindow(model)
+    ?? live?.find(candidate => candidate.id === model)?.contextWindow
+    ?? resolveCodexCatalogEntry(model).contextWindow
+}
+
+/**
  * Resolve the wire capabilities of one model.
  *
  * The live listing outranks the shipped table, because the backend is the
@@ -176,12 +182,12 @@ export function resetCodexToolUpdateLatch(): void {
 export function resolveCodexWireCapabilities(
   model: string,
   live?: readonly CodexCatalogEntry[],
+  overrides?: Readonly<Record<string, number>>,
 ): CodexWireCapabilities {
   const liveEntry = live?.find(candidate => candidate.id === model)
-  const fallback = resolveCodexCatalogEntry(model)
   return {
     useResponsesLite: liveEntry?.useResponsesLite ?? codexModelUsesResponsesLite(model),
-    contextWindow: openAiGptContextWindow(model) ?? liveEntry?.contextWindow ?? fallback.contextWindow,
+    contextWindow: codexContextWindow(model, overrides, live),
     autoCompactTokenLimit: liveEntry?.autoCompactTokenLimit ?? null,
     compHash: liveEntry?.compHash ?? null,
   }

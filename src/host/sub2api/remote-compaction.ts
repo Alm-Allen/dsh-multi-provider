@@ -2,10 +2,12 @@ import type { Message, StreamChunk } from '../common/llm-compat.ts'
 import {
   checkpointFromMetadata,
   checkpointFromOutputItems,
+  codexCompactionPressure,
   codexRemoteCompactionThreshold,
   estimateCodexPayloadTokens,
   projectFreshCodexCompaction,
   withCodexCompactionTrigger,
+  type CodexContextAnchor,
   type CodexRemoteCompactionCheckpoint,
 } from '../codex-remote-compaction.ts'
 
@@ -89,16 +91,30 @@ export function resetSub2ApiRemoteCompaction(): void {
   sessionProtocols.clear()
 }
 
+export const estimateSub2ApiPayloadTokens = estimateCodexPayloadTokens
+
 export function shouldCompactSub2ApiPayload(
   payload: Record<string, unknown>,
   contextWindow: number,
   sessionId: string | undefined,
   model: string,
   env: NodeJS.ProcessEnv = process.env,
+  anchor: CodexContextAnchor | null = null,
+): boolean {
+  return shouldCompactSub2ApiTokens(estimateSub2ApiPayloadTokens(payload), contextWindow, sessionId, model, anchor, env)
+}
+
+export function shouldCompactSub2ApiTokens(
+  payloadTokens: number,
+  contextWindow: number,
+  sessionId: string | undefined,
+  model: string,
+  anchor: CodexContextAnchor | null = null,
+  env: NodeJS.ProcessEnv = process.env,
 ): boolean {
   if (!sub2ApiRemoteCompactionOwns(sessionId, model, env)) return false
   const threshold = codexRemoteCompactionThreshold({ contextWindow })
-  return threshold !== null && estimateCodexPayloadTokens(payload) >= threshold
+  return threshold !== null && codexCompactionPressure(payloadTokens, anchor) >= threshold
 }
 
 export function withSub2ApiCompactionTrigger(payload: Record<string, unknown>): Record<string, unknown> {

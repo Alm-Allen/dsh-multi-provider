@@ -15,6 +15,17 @@ export interface CodexRemoteCompactionCheckpoint {
   compHash?: string
 }
 
+/**
+ * 上一请求的服务端输入计数与本地估算，随回答写入回放状态
+ * 本地估算会高估加密推理与 CJK 文本，整段重估会让长会话远早于窗口触发压缩
+ */
+export interface CodexContextAnchor {
+  /** 服务端报告的整段 input_tokens，含缓存 token */
+  inputTokens: number
+  /** 对实际发出请求调用 estimateCodexPayloadTokens 的结果 */
+  payloadTokens: number
+}
+
 let rejected = false
 
 /** Whether the Codex line currently owns compaction instead of DSH. */
@@ -78,10 +89,64 @@ export function shouldCompactCodexPayload(
   payload: Record<string, unknown>,
   capabilities: CodexRemoteCompactionCapabilities,
   env: NodeJS.ProcessEnv = process.env,
+  anchor: CodexContextAnchor | null = null,
+): boolean {
+  if (!codexRemoteCompactionEnabled(env)) return false
+  return shouldCompactCodexTokens(codexCompactionPressure(estimateCodexPayloadTokens(payload), anchor), capabilities, env)
+}
+
+/** 以指定 token 数判断是否达到原生压缩阈值 */
+export function shouldCompactCodexTokens(
+  tokens: number,
+  capabilities: CodexRemoteCompactionCapabilities,
+  env: NodeJS.ProcessEnv = process.env,
 ): boolean {
   if (!codexRemoteCompactionEnabled(env)) return false
   const threshold = codexRemoteCompactionThreshold(capabilities)
-  return threshold !== null && estimateCodexPayloadTokens(payload) >= threshold
+  return threshold !== null && tokens >= threshold
+}
+
+/**
+ * 下一请求预计占用的 token：上一请求服务端计数加上之后的估算增量
+ * 无锚点（首请求、刚生成 checkpoint、换模型）时保留完整保守估算
+ */
+export function codexCompactionPressure(payloadTokens: number, anchor: CodexContextAnchor | null): number {
+  if (anchor === null) return payloadTokens
+  const growth = payloadTokens - anchor.payloadTokens
+  if (growth >= 0) return anchor.inputTokens + growth
+  // 请求缩小时只按服务端计数与本地估算的比例折减，不能多扣
+  const ratio = anchor.payloadTokens > 0 ? Math.min(1, anchor.inputTokens / anchor.payloadTokens) : 1
+  return Math.max(0, Math.round(anchor.inputTokens + growth * ratio))
+}
+
+/**
+ * 最新回答写入的锚点，只认本线路本模型生成的回答
+ * 旧回答无法描述当前历史，换模型或跨线路回答都必须使锚点失效
+ */
+export function latestCodexContextAnchor(
+  messages: readonly Message[],
+  model: string,
+  provider: string = 'codex-chatgpt',
+): CodexContextAnchor | null {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index]!
+    if (message.role !== 'assistant') continue
+    if (message.source?.kind !== 'model') return null
+    const sourceProvider = (message.source as { provider?: unknown }).provider
+    if (sourceProvider !== undefined && sourceProvider !== provider) return null
+    const response = record(record(message.source.replayState)?.response)
+    if (response === null || response.model !== model) return null
+    if (response.provider !== undefined && response.provider !== provider) return null
+    return codexContextAnchorFromMetadata(response.contextAnchor)
+  }
+  return null
+}
+
+export function codexContextAnchorFromMetadata(value: unknown): CodexContextAnchor | null {
+  const metadata = record(value)
+  const inputTokens = positive(metadata?.inputTokens)
+  const payloadTokens = positive(metadata?.payloadTokens)
+  return inputTokens === null || payloadTokens === null ? null : { inputTokens, payloadTokens }
 }
 
 /** Official Codex remote-v2 uses an input item, not public /responses/compact. */
@@ -190,7 +255,7 @@ function isUserItem(item: Record<string, unknown>): boolean {
   return item.role === 'user' && (item.type === undefined || item.type === 'message')
 }
 
-function positive(value: number | null | undefined): number | null {
+function positive(value: unknown): number | null {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : null
 }
 

@@ -10,7 +10,7 @@ import {
   type ResolvedRequestImages,
 } from '../common/request-images.ts'
 import type { ChatGptApiReasoningEffort } from '../../shared/chatgpt-api-contracts.ts'
-import type { ChatGptApiModelEntry } from './model-catalog.ts'
+import { chatGptApiContextWindow, type ChatGptApiModelEntry } from './model-catalog.ts'
 import type { ChatGptApiSettings } from './token-store.ts'
 
 type WireItem = Record<string, unknown>
@@ -30,9 +30,9 @@ function textOf(content: readonly ContentBlock[], includeReasoning = true): stri
     .filter(Boolean).join('')
 }
 
-function imageParts(message: Message, images: ResolvedRequestImages, accepted: boolean): WireItem[] {
+function imageParts(content: readonly ContentBlock[], images: ResolvedRequestImages, accepted: boolean): WireItem[] {
   const parts: WireItem[] = []
-  for (const block of message.content) {
+  for (const block of content) {
     if (block.type !== 'image') continue
     if (!accepted) {
       parts.push({ type: 'input_text', text: '[image omitted: the selected model does not declare image input]' })
@@ -48,12 +48,27 @@ function imageParts(message: Message, images: ResolvedRequestImages, accepted: b
   return parts
 }
 
+function toolResultImageParts(
+  content: readonly ContentBlock[],
+  images: ResolvedRequestImages,
+  accepted: boolean,
+  depth = 0,
+): WireItem[] {
+  if (depth >= 64) return []
+  const parts: WireItem[] = []
+  for (const block of content) {
+    if (block.type === 'image') parts.push(...imageParts([block], images, accepted))
+    else if (block.type === 'tool-result') parts.push(...toolResultImageParts(block.content, images, accepted, depth + 1))
+  }
+  return parts
+}
+
 function messageContent(message: Message, images: ResolvedRequestImages, accepted: boolean): WireItem[] {
   const parts: WireItem[] = []
   // 没有回放项时，助手回合的隐藏思考块不能落进可见的 output_text。
   const text = textOf(message.content, message.role !== 'assistant')
   if (text !== '') parts.push({ type: message.role === 'assistant' ? 'output_text' : 'input_text', text })
-  parts.push(...imageParts(message, images, accepted))
+  parts.push(...imageParts(message.content, images, accepted))
   return parts
 }
 
@@ -169,20 +184,29 @@ export function buildChatGptApiRequest(
   const latestCompaction = latestChatGptApiCompactionIndex(options.messages, options.model)
   const input: WireItem[] = []
   const knownCalls = new Set<string>()
+  // Responses 的 function_call_output 只带文本；工具返回的图片排在连续的
+  // function_call_output 之后，合成一个用户图片项
+  const pendingToolImages: WireItem[] = []
+  const flushToolImages = (): void => {
+    if (pendingToolImages.length === 0) return
+    input.push({ role: 'user', content: pendingToolImages.splice(0) })
+  }
   for (let index = leadingEnd; index < options.messages.length; index += 1) {
     const message = options.messages[index]!
+    const toolResult = message.content.find(block => block.type === 'tool-result')
+    if (toolResult?.type !== 'tool-result') flushToolImages()
     if (latestCompaction !== null && index < latestCompaction && message.role !== 'developer') continue
     if (message.role === 'system' || message.role === 'developer') {
       const text = extractSystemText(message.content) || textOf(message.content)
       if (text !== '') input.push({ type: 'message', role: 'developer', content: [{ type: 'input_text', text }] })
       continue
     }
-    const toolResult = message.content.find(block => block.type === 'tool-result')
     if (toolResult?.type === 'tool-result') {
       const callId = String(toolResult.toolCallId)
       const output = textOf(toolResult.content)
       if (knownCalls.has(callId)) input.push({ type: 'function_call_output', call_id: callId, output })
       else input.push({ role: 'user', content: [{ type: 'input_text', text: 'Tool result for unavailable call ' + callId + ':\n' + output }] })
+      pendingToolImages.push(...toolResultImageParts(toolResult.content, images, entry.supportsImages))
       continue
     }
     const replay = message.role === 'assistant' ? replayItems(message, options.model) : null
@@ -214,6 +238,7 @@ export function buildChatGptApiRequest(
     }
     if (content.length > 0) input.push({ role: message.role, content })
   }
+  flushToolImages()
 
   const tools = (options.tools ?? []).map(tool => ({
     type: 'function',
@@ -253,7 +278,7 @@ export function buildChatGptApiRequest(
     ...(supportsPromptCacheOptions(entry.id) || context.promptCacheKey === undefined
       ? {} : { prompt_cache_key: context.promptCacheKey }),
     ...cacheControls(settings, entry.id),
-    ...(compaction ? { context_management: [{ type: 'compaction', compact_threshold: chatGptApiCompactionThreshold(entry.contextWindow) }] } : {}),
+    ...(compaction ? { context_management: [{ type: 'compaction', compact_threshold: chatGptApiCompactionThreshold(chatGptApiContextWindow(entry, settings.contextWindowOverrides)) }] } : {}),
   }
   return request
 }

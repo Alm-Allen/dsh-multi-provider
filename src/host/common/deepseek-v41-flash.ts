@@ -1,8 +1,8 @@
 /**
  * DeepSeek V4.1 Flash 的模型识别。
  *
- * 这是本包唯一的 V4.1 Flash 准入门：只有真正在跑 V4.1 Flash（含 1017 快照、eco / fast
- * 变体，以及 Qoder 显示为 `DeepSeek-Flash` 的同一份 1017）的请求才会返回 `true`。
+ * 这是本包唯一的 V4.1 Flash 准入门：只有真正在跑 V4.1 Flash（含 1017、1214、eco/fast/ultrafast
+ * 变体，以及 Qoder 显示为 `DeepSeek-Flash` 的同一份 V4.1 Flash）的请求才会返回 `true`。
  * 任何其它模型（`deepseek-v4-pro`、`deepseek-v4-flash`、Qoder 的其它模型、Claude、
  * GPT、Kimi、MiniMax、GLM、Qwen 等）一律返回 `false`。
  *
@@ -35,17 +35,25 @@ export const DEEPSEEK_OFFICIAL_PROVIDERS: ReadonlySet<string> = new Set([
  * 刻意不匹配：`deepseek-v4-flash`（旧一代 V4 Flash）、`deepseek-v4-pro`、
  * `deepseek-chat`、`deepseek-reasoner`。
  */
-const EXPLICIT_V41_FLASH_PATTERN = /^(?:public[-_.]model[-_.])?deepseek[-_.]?v4(?:[._p]|[-_])1[-_.]?flash(?:[-_.]|$)/i
+const EXPLICIT_V41_FLASH_PATTERN = /^(?:public[-_.]model[-_.])?deepseek[-_.]?v4(?:[._p]|[-_])1[-_.]?flash(.*)$/i
+const EXPLICIT_V41_FLASH_SUFFIXES: ReadonlySet<string> = new Set([
+  '', '-1017', '_1017', '-1214', '_1214', '-eco', '_eco', '-economy', '_economy', '-fast', '_fast',
+  '-ultrafast', '_ultrafast', '-ultra-fast', '_ultra_fast', '-free', '_free', '-sg', '_sg',
+])
 
 /** 官方第一方线路上代表 DeepSeek-V4.1-Flash 的标准别名。 */
-const OFFICIAL_FLASH_ALIAS_PATTERN = /^deepseek[-_.]?flash(?:[-_.]1017)?$/i
+const OFFICIAL_FLASH_ALIAS_PATTERN = /^deepseek[-_.]?flash(?:[-_.](?:1017|1214))?$/i
 
 /**
  * Qoder 把 DeepSeek-V4.1-Flash-1017 显示为 `DeepSeek-Flash`，上行 key 为 `dfmodel`。
  *
  * 这两个名字都只属于 Qoder；不能把它当成官方线路的裸别名放行。
  */
-const QODER_V41_FLASH_ALIAS_PATTERN = /^(?:deepseek[-_.]?flash|dfmodel)$/i
+const QODER_V41_FLASH_ALIAS_PATTERN = /^(?:deepseek[-_.]?flash|deepseek[-_.]?v4[-_.]?flash|dfmodel)$/i
+
+const RELAYONE_V41_FLASH_ALIAS_PATTERN = /^deepseek-(?:flash|v4-flash(?:-vision-exp)?)$/i
+
+const TENCENT_TOKENHUB_V41_FLASH_ALIAS_PATTERN = /^deepseek[-_.]?flash$/i
 
 /**
  * 从可能带命名空间前缀的模型 id 中取出最后一段裸名。
@@ -74,9 +82,12 @@ export function isDeepSeekV41Flash(model: unknown, provider?: unknown): boolean 
   if (typeof model !== 'string') return false
   const bare = bareModelId(model)
   if (bare.length === 0) return false
-  if (EXPLICIT_V41_FLASH_PATTERN.test(bare)) return true
+  const explicit = EXPLICIT_V41_FLASH_PATTERN.exec(bare)
+  if (explicit !== null && EXPLICIT_V41_FLASH_SUFFIXES.has((explicit[1] ?? '').toLowerCase())) return true
   const providerId = typeof provider === 'string' ? provider.trim().toLowerCase() : undefined
   if (providerId === 'qoder' && QODER_V41_FLASH_ALIAS_PATTERN.test(bare)) return true
+  if (providerId === 'relayone' && RELAYONE_V41_FLASH_ALIAS_PATTERN.test(bare)) return true
+  if (providerId === 'tencent-tokenhub' && TENCENT_TOKENHUB_V41_FLASH_ALIAS_PATTERN.test(bare)) return true
   if (providerId !== undefined && DEEPSEEK_OFFICIAL_PROVIDERS.has(providerId)) {
     return OFFICIAL_FLASH_ALIAS_PATTERN.test(bare)
   }

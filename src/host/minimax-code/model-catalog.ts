@@ -325,6 +325,28 @@ export const MINIMAX_CODE_MODELS: readonly MinimaxCodeCatalogModel[] = [
     filesApiDocumented: false,
     description: '2.74T-parameter MoE flagship with 66B active parameters and a 1M-token context window. Thinking is always on with a selectable effort level. Accepts text and image input.',
   },
+  {
+    id: 'DeepSeek-Flash',
+    name: 'DeepSeek V4.1 Flash',
+    // MiniMax M Plan lists the self-hosted DeepSeek V4.1 Flash 1214 with a 1M-token window.
+    contextWindow: 1_000_000,
+    optionalContextWindow: null,
+    maxTokens: 393_216,
+    // The M Plan catalog declares text and image input, not video.
+    inputModalities: ['text', 'image'],
+    thinking: 'toggle',
+    // DeepSeek exposes an off switch plus low, high and max effort; an omitted level stays field-free.
+    reasoningEfforts: ['low', 'high', 'max'],
+    defaultReasoningEffort: null,
+    // DeepSeek uses automatic prompt caching; no explicit cache_control contract is documented on this route.
+    supportsExplicitCache: false,
+    // No per-model attachment count or Files API contract is published for this offering; do not inherit MiniMax quotas.
+    maxAttachments: null,
+    maxImageBytes: null,
+    maxVideoBytes: null,
+    filesApiDocumented: false,
+    description: 'DeepSeek V4.1 Flash served through MiniMax M Plan with a 1M-token context window. Thinking can be disabled and supports low, high or max effort. Accepts text and image input.',
+  },
 ]
 
 const BY_ID = new Map(MINIMAX_CODE_MODELS.map((model) => [model.id, model]))
@@ -495,6 +517,7 @@ export function contextWindowForModel(
 const PREVIOUS_DEFAULT_MODEL_IDS: readonly (readonly string[])[] = [
   ['MiniMax-M2.7', 'MiniMax-M2.7-highspeed', 'MiniMax-M3'],
   ['MiniMax-M2.7', 'MiniMax-M2.7-highspeed', 'MiniMax-M3', 'MiniMax-M3.1-Flash'],
+  ['MiniMax-M2.7', 'MiniMax-M2.7-highspeed', 'MiniMax-M3', 'MiniMax-M3.1-Flash', 'MiniMax-M4'],
 ]
 
 /**

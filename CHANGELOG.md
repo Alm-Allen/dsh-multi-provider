@@ -4,6 +4,19 @@ All notable changes to this package are recorded here.
 
 ## Unreleased
 
+## 1.44.0 - 2026-12-15
+
+### Added
+
+- **DeepSeek V4.1 Flash 1214 rollout.** Added the 1214 snapshot and its image/reasoning metadata to Alibaba Token Plan, Qianfan Token Plan, Qianwen Token Plan, OpenDesign and the shared model facts. OpenCode Zen keeps the upstream `max` effort and adds the Fast and Ultra Fast cold-start rows; Command Code adds the `deepseek/deepseek-v4.1-flash-ultrafast` overlay and default migration; Tencent TokenHub adds the direct `deepseek/deepseek-flash` alias; RelayOne and Sub2API complete their 1214 metadata. Qoder and WorkBuddy reasoning replay now share the exact DeepSeek V4.1 Flash family matcher, so dated snapshots and declared variants replay while unknown versions remain excluded.
+- **MiniMax Code DeepSeek-Flash.** Added the sixth shipped model with its 1M context, 393,216 output ceiling, text/image input and low/high/max effort ladder. Untouched five-model defaults migrate to the six-model default, while explicit selections are preserved; model facts record the provider alias to DeepSeek V4.1 Flash 1214.
+- **Codex image budgets and context accounting.** Per-request image limits are configurable from the Codex settings card, sticky omissions protect the prompt cache, large images are resized or byte-projected before sending, and native compaction uses the effective context window and server token counts.
+- **Shared request image budgeting.** Multi-provider request-image targets now support a byte-bounded fallback for an oversized single image, preserve the newest image during sticky trimming, and count nested tool-result images by their actual wire payload.
+
+### Changed
+
+- **Provider metadata corrections.** RelayOne's DeepSeek family is text-only; model facts and capability tables reflect the current catalogs; context-window and remote-compaction accounting follow user overrides and server usage across the affected lines.
+
 ## 1.39.1 - 2026-12-14
 
 ### Changed

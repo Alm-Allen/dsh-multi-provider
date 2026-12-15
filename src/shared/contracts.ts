@@ -224,6 +224,8 @@ export type LineProxiesDto = Partial<Record<LineProxyProviderId, LineProxyConfig
 export interface SubscriptionPreferencesDto {
   enabled?: boolean
   fastMode: boolean
+  /** Codex request image budget in bytes; null uses the shipped default. */
+  maxImageBytes?: number | null
   outputVerbosity: CodexOutputVerbosity | null
   reasoningSummary: CodexReasoningSummary | null
   visibleModelIds: string[]
@@ -254,6 +256,8 @@ export interface SubscriptionPreferencesDto {
 export interface SubscriptionPreferencesUpdateDto {
   enabled?: boolean
   fastMode?: boolean
+  /** Set the Codex request image budget; null restores the shipped default. */
+  maxImageBytes?: number | null
   outputVerbosity?: CodexOutputVerbosity | null
   reasoningSummary?: CodexReasoningSummary | null
   visibleModelIds?: string[]

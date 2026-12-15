@@ -8,6 +8,7 @@ import type { AttachmentStore, ImageAttachmentRef } from '@deepseek-ai/dsh-attac
 import { WorkBuddyAdapter } from '../src/host/workbuddy/adapter.ts'
 import { FileModelSettingsStore } from '../src/host/workbuddy/token-store.ts'
 import { createWorkBuddyStore } from './support/workbuddy-fixtures.ts'
+import { oversizedAttachment } from './support/request-image-fixtures.ts'
 import type { WorkBuddyModelEntry } from '../src/host/workbuddy/model-catalog.ts'
 
 /**
@@ -167,6 +168,18 @@ describe('WorkBuddy request image budget', () => {
     const urls = imageUrls(body)
     expect(urls).toHaveLength(1)
     expect(urls[0]).toContain(Buffer.from(scaled).toString('base64'))
+    expect(texts(body).join(' ')).not.toContain('image omitted')
+  })
+
+  it('缩小长边未超限但 base64 超限的图片，再写入聊天请求', async () => {
+    const { ref, attachments } = oversizedAttachment()
+    const target = new WorkBuddyAdapter().imageRequestTarget('workbuddy-subscription', 'glm-5.3', ref)
+    expect(target).toMatchObject({ width: 800, height: 600, maxBytes: 562_500, maxImageBytes: 562_500, imageTargetBytes: 562_500 })
+    const body = await send([{ role: 'user', content: [{ type: 'image', attachment: ref }] }], attachments)
+
+    expect(attachments.readImageRequest).toHaveBeenCalledWith(ref, target, expect.any(AbortSignal))
+    expect(attachments.readImage).not.toHaveBeenCalled()
+    expect(imageUrls(body)).toEqual(['data:image/webp;base64,AQID'])
     expect(texts(body).join(' ')).not.toContain('image omitted')
   })
 

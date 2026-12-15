@@ -737,6 +737,22 @@ describe('Claude sticky image budget (#116)', () => {
     expect(older.content[0]?.type).toBe('image')
   })
 
+  it('末尾超出单图上限的图片不抢占最新位置，重复出现的最近合法图片都保留', async () => {
+    const { store, settings } = await mount()
+    const { fn, calls } = recordingFetch(() => answerResponse())
+    const adapter = makeAdapter(store, settings, fn)
+    const repeated = image('A'.repeat(3 * mib))
+    const messages = [repeated, image('B'.repeat(3 * mib)), repeated, image('C'.repeat(6 * mib))]
+    await drain(adapter.stream(options('claude-sonnet-4-6', { messages })))
+
+    const body = JSON.stringify(calls[0]!.body.messages)
+    expect(countImages(calls[0]!.body)).toBe(2)
+    expect(body).toContain('A'.repeat(100))
+    expect(body).not.toContain('B'.repeat(100))
+    expect(body).not.toContain('C'.repeat(100))
+    expect(body).toContain('The same image will stay omitted in this conversation')
+  })
+
   it('leaves room for valid images when another inline image exceeds the per-image limit', async () => {
     const { store, settings } = await mount()
     const { fn, calls } = recordingFetch(() => answerResponse())

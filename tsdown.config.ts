@@ -9,8 +9,8 @@ const clientExternals = [
   '@deepseek-ai/cordis',
   '@deepseek-ai/dsh-client-ui-slots',
   // A platform word: the shell seeds one instance into the frozen module table
-  // (`PLATFORM_MODULES` in `@deepseek-ai/dsh-client-web`, present since at least
-  // 0.2.2-rc.3), so this bundle must resolve it through the loader's `require`.
+  // (`PLATFORM_MODULES` in `@deepseek-ai/dsh-client-web`), so this bundle must
+  // resolve it through the loader's `require`.
   // Bundling it would give this plugin its own Tooltip and its own copy of the
   // `--dsw-*` primitives — a second styling universe inside one page.
   '@deepseek-ai/dsh-client-ui-primitives',
@@ -32,12 +32,8 @@ const host: UserConfig = {
   dts: false,
   clean: false,
   deps: {
-    neverBundle: [
-      '@deepseek-ai/cordis',
-      '@deepseek-ai/dsh-host-webserver',
-      '@deepseek-ai/dsh-attachment',
-      '@deepseek-ai/dsh-llm',
-    ],
+    // 宿主注入的运行时由宿主解析；外置清单不能依赖 peerDependencies 自动推导
+    neverBundle: [/^@deepseek-ai\//],
   },
 }
 

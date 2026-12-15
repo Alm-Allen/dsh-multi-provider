@@ -12,6 +12,7 @@ import {
   type QianwenCredentials,
 } from '../src/host/qianwen-token-plan/token-store.ts'
 import { getQianwenTokenPlanWebStatus } from '../src/host/qianwen-token-plan/routes.ts'
+import { catalogModelOptions } from '../src/host/qianwen-token-plan/model-catalog.ts'
 
 const temporary: string[] = []
 afterEach(async () => {
@@ -44,6 +45,17 @@ describe('Qwen settings persistence', () => {
     const next = mergeQianwenSettings(current, { cacheTtl: '1h', defaultReasoningEffort: 'minimal', imageDetail: 'high', maxPixels: 1_048_576, contextWindowOverrides: { 'qwen4-max': null } })
     expect(next).toMatchObject({ cacheTtl: '1h', defaultReasoningEffort: 'minimal', imageDetail: 'high', maxPixels: 1_048_576, contextWindowOverrides: {} })
   })
+  it('keeps an explicit selection of the previous 23 models after a restart', async () => {
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'qwen-settings-')); temporary.push(directory)
+    const file = path.join(directory, 'settings.json')
+    const previousIdList = catalogModelOptions().map(model => model.id).filter(id => id !== 'deepseek-v4.1-flash-1214')
+    expect(previousIdList).toHaveLength(23)
+    await new QianwenSettingsStore(file).updateSettings({ enabledModelIds: previousIdList })
+
+    const restored = await new QianwenSettingsStore(file).read()
+    expect(restored.enabledModelIds).toEqual(previousIdList)
+    expect(catalogModelOptions(restored).filter(model => !model.enabled).map(model => model.id)).toEqual(['deepseek-v4.1-flash-1214'])
+  })
   it('round-trips the production writer, including an explicit empty selection', async () => {
     const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'qwen-settings-')); temporary.push(directory)
     const store = new QianwenSettingsStore(path.join(directory, 'settings.json'))
@@ -56,7 +68,9 @@ describe('Qwen settings persistence', () => {
     const file = path.join(directory, 'settings.json')
     await fs.writeFile(file, JSON.stringify({ enabledModelIds: ['qwen4-max', 'qwen4-max-preview', 'qwen4.0-max-preview'] }), 'utf8')
     const store = new QianwenSettingsStore(file)
-    expect((await store.read()).enabledModelIds).toBeNull()
+    const migrated = await store.read()
+    expect(migrated.enabledModelIds).toBeNull()
+    expect(catalogModelOptions(migrated)).toContainEqual(expect.objectContaining({ id: 'deepseek-v4.1-flash-1214', enabled: true }))
     const disk = JSON.parse(await fs.readFile(file, 'utf8'))
     expect(disk).toMatchObject({ selectionVersion: 2, enabledModelIds: null })
   })

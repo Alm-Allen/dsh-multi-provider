@@ -51,18 +51,37 @@ describe('ChatGPT API contracts and catalog', () => {
   it('parses a live listing into known and unknown chat models only', () => {
     const entries = parseLiveChatGptApiModelEntries({ data: [
       { id: 'gpt-6.2-sol', object: 'model' },
+      { id: 'gpt-6.3-astra', object: 'model' },
+      { id: 'gpt-6.9-new', object: 'model' },
       { id: 'gpt-new-family', object: 'model' },
       { id: 'text-embedding-3-large', object: 'model' },
       { id: 'gpt-audio', object: 'model' },
       { id: 'gpt-6.2-sol', object: 'model' },
     ] })
-    expect(entries?.map(entry => entry.id)).toEqual(['gpt-6.2-sol', 'gpt-new-family'])
-    expect(entries?.[0]?.name).toBe('6.2 Sol')
-    expect(entries?.[1]?.supportsServerCompaction).toBe(true)
+    expect(entries).toMatchObject([
+      { id: 'gpt-6.2-sol', name: '6.2 Sol', contextWindow: 500_000 },
+      { id: 'gpt-6.3-astra', name: '6.3 Astra', contextWindow: 500_000 },
+      { id: 'gpt-6.9-new', supportsServerCompaction: true, contextWindow: 272_000 },
+      { id: 'gpt-new-family', supportsServerCompaction: true, contextWindow: 128_000 },
+    ])
     const fallback = chatGptApiFallbackEntries()
+    expect(fallback.find(entry => entry.id === 'gpt-6.3-astra')?.contextWindow).toBe(500_000)
     expect(fallback.find(entry => entry.id === 'gpt-6.2-sol')?.contextWindow).toBe(500_000)
     expect(fallback.find(entry => entry.id === 'gpt-5.6-sol')?.contextWindow).toBe(272_000)
     expect(fallback.find(entry => entry.id === 'gpt-5.4')?.contextWindow).toBe(272_000)
+  })
+
+  it('动态 GPT 目录区分默认窗口与用户覆盖，移除覆盖即恢复默认值', () => {
+    const entries = parseLiveChatGptApiModelEntries({ data: [{ id: 'gpt-6.9-new' }] })
+    if (!entries?.[0]) throw new Error('动态 GPT 模型未进入目录')
+    const legacyEntry = { ...entries[0], contextWindow: 128_000 }
+    const settings = { ...defaultChatGptApiSettings(), contextWindowOverrides: { [legacyEntry.id]: 872_000 } }
+    expect(chatGptApiModelOptions([legacyEntry], settings, true)).toMatchObject([
+      { id: legacyEntry.id, contextWindow: 872_000, defaultContextWindow: 272_000 },
+    ])
+    expect(chatGptApiModelOptions([legacyEntry], defaultChatGptApiSettings(), true)).toMatchObject([
+      { id: legacyEntry.id, contextWindow: 272_000, defaultContextWindow: 272_000 },
+    ])
   })
 
   it('round-trips the production snapshot codec', () => {

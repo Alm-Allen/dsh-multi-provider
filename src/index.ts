@@ -1299,6 +1299,7 @@ export function apply(ctx: Context, pluginConfig: Config = {}): void {
       outputVerbosity: () => preferences.status().outputVerbosity,
       fastMode: () => preferences.status().fastMode,
       reasoningSummary: () => preferences.status().reasoningSummary,
+      maxImageBytes: () => preferences.status().maxImageBytes ?? null,
       codexStreamIdleTimeoutMs: pluginConfig.codexStreamIdleTimeoutMs,
       promptCache: promptCacheOverrides['codex-chatgpt'],
     })

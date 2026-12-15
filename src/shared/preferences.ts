@@ -19,6 +19,7 @@ export const PREFERENCES_NAMESPACE = 'dsh-chatgpt-subscription'
 export const DEFAULT_PREFERENCES: Omit<SubscriptionPreferencesDto, 'writable'> = {
   enabled: true,
   fastMode: false,
+  maxImageBytes: null,
   outputVerbosity: null,
   reasoningSummary: 'auto',
   visibleModelIds: [...DEFAULT_VISIBLE_CODEX_MODEL_IDS],

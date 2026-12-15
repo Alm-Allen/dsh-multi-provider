@@ -52,6 +52,36 @@ function createPreferenceStore(initial: unknown = {}) {
 }
 
 describe('subscription preferences', () => {
+  it('Codex 图片预算可按字节保存、重启后读取并恢复默认值', async () => {
+    const store = registerPreferenceStore(undefined)
+    await store.hydrate()
+    expect(store.status().maxImageBytes ?? null).toBeNull()
+    expect((await store.update({ maxImageBytes: 8 * 1024 * 1024 })).maxImageBytes).toBe(8 * 1024 * 1024)
+    await store.update({ fastMode: true })
+
+    const restarted = registerPreferenceStore(undefined)
+    await restarted.hydrate()
+    expect(restarted.status().maxImageBytes).toBe(8 * 1024 * 1024)
+    await restarted.update({ maxImageBytes: null })
+    const restored = registerPreferenceStore(undefined)
+    await restored.hydrate()
+    expect(restored.status()).toMatchObject({ maxImageBytes: null, fastMode: true })
+  })
+
+  it('Codex 图片预算拒绝非正整数和不安全整数，失败时保留原值', async () => {
+    const store = createPreferenceStore({ maxImageBytes: 1 })
+    for (const maxImageBytes of [0, -1, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
+      await expect(store.update({ maxImageBytes })).rejects.toThrow('maxImageBytes')
+      expect(store.status().maxImageBytes).toBe(1)
+    }
+  })
+
+  it('Codex 加载既有配置时同样校验图片预算', () => {
+    for (const maxImageBytes of [0, -1, 1.5, '100', Number.MAX_SAFE_INTEGER + 1]) {
+      expect(() => createPreferenceStore({ maxImageBytes }), String(maxImageBytes)).toThrow()
+    }
+  })
+
   it('requests an automatic summary for an untouched profile and respects saved choices', async () => {
     const store = createPreferenceStore({ fastMode: true })
     expect(store.status().reasoningSummary).toBe('auto')

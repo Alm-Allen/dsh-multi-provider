@@ -11,6 +11,7 @@ import { ClinePassAccountPool } from '../src/host/cline-pass/account-pool.ts'
 import { createClinePassStore } from '../src/host/cline-pass/store.ts'
 import { ClinePassModelSettingsStore, FileCredentialStore, type ClinePassCredentials } from '../src/host/cline-pass/token-store.ts'
 import { createClinePassEngine } from './cline-pass-test-helpers.ts'
+import { oversizedAttachment, screenshotMessages } from './support/request-image-fixtures.ts'
 import { POOL_COOLDOWN_MS } from '../src/host/cline-pass/types.ts'
 
 const MODEL = 'cline-pass/glm-5.3'
@@ -403,6 +404,42 @@ describe('ClinePassAdapter image budget', () => {
       return new Response(SSE_OK, { status: 200, headers: { 'content-type': 'text/event-stream' } })
     }) as typeof fetch
   }
+
+  it('工具截图仅字节超限时，保留工具调用对应关系并发送缩小的图片', async () => {
+    await pool.addAccount({ apiKey: 'sk-a', alias: 'main' })
+    await settings.update({ enabledModelIds: [MODEL] })
+    const { ref, attachments } = oversizedAttachment()
+    const adapter = adapterWith(recordingFetch(), undefined, attachments)
+    for await (const chunk of adapter.stream({
+      provider: 'cline-pass', model: MODEL,
+      messages: screenshotMessages('cline-pass', MODEL, ref),
+    })) void chunk
+
+    expect(attachments.readImageRequest).toHaveBeenCalledWith(ref, expect.objectContaining({ maxImageBytes: 562_500 }), expect.any(AbortSignal))
+    expect(attachments.readImage).not.toHaveBeenCalled()
+    expect(calls[0]?.messages).toContainEqual(expect.objectContaining({ role: 'tool', tool_call_id: 'call_1' }))
+    expect(wireImages()).toEqual([{ url: 'data:image/webp;base64,AQID' }])
+  })
+
+  it('派生期间调用方中止时不回读原图，也不向网关发送请求', async () => {
+    await pool.addAccount({ apiKey: 'sk-a', alias: 'main' })
+    await settings.update({ enabledModelIds: [MODEL] })
+    const { ref, attachments } = oversizedAttachment()
+    const controller = new AbortController()
+    attachments.readImageRequest.mockImplementationOnce(async () => {
+      controller.abort()
+      throw new Error('projection interrupted')
+    })
+    const adapter = adapterWith(recordingFetch(), undefined, attachments)
+    const stream = adapter.stream({
+      provider: 'cline-pass', model: MODEL, signal: controller.signal,
+      messages: [{ role: 'user', content: [{ type: 'image', attachment: ref }] }],
+    })
+    await expect(stream[Symbol.asyncIterator]().next()).rejects.toMatchObject({ code: 'ABORTED' })
+    expect(attachments.readImageRequest).toHaveBeenCalledOnce()
+    expect(attachments.readImage).not.toHaveBeenCalled()
+    expect(calls).toHaveLength(0)
+  })
 
   it('keeps an image whose STORED bytes exceed the budget once its request version fits', async () => {
     await pool.addAccount({ apiKey: 'sk-a', alias: 'main' })

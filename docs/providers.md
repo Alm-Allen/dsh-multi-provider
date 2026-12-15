@@ -50,21 +50,21 @@
 | `codex-chatgpt` | Codex（ChatGPT 订阅） | OpenAI Responses / Responses Lite | 浏览器 OAuth（`localhost:1455`）/ 设备码 / 只读导入 Codex CLI | 实时 `/backend-api/codex/models` + 随包兜底 | `/api/dsh-multi-provider` |
 | `claude-subscription` | Claude（订阅） | Anthropic Messages | PKCE 手动粘贴 `<code#state>` / loopback 回调 / 只读收编 Claude Code | 实时 `/v1/models` + 随包能力表 | `/claude/api` |
 | `kimi-code` | Kimi Code | OpenAI Chat Completions（可选 Anthropic Messages） | RFC 8628 设备码（`auth.kimi.com` / `.ai`）/ 套餐 API Key | 实时 `/v1/models` + 随包兜底 | `/kimi-code/api` |
-| `minimax-code` | MiniMax Code（编程订阅） | Anthropic Messages | 复用/导入桌面端 `auth.json` 或 RFC 8628 设备码 | 随包硬编码目录（4 款模型） | `/minimax-code/api` |
+| `minimax-code` | MiniMax Code（编程订阅） | Anthropic Messages | 复用/导入桌面端 `auth.json` 或 RFC 8628 设备码 | 随包硬编码目录（6 款模型，含 `DeepSeek-Flash`） | `/minimax-code/api` |
 | `command-code` | Command Code | Anthropic Messages（`claude-*`）/ OpenAI Chat Completions（其余） | 浏览器 loopback OAuth（`127.0.0.1:5959+`）或粘贴 API Key | 实时 `/provider/v1/models` + 官方 109 条能力表 | `/command-code/api` |
 | `glm-coding-plan` | GLM（ZCode 账号） | Anthropic Messages（Coding Plan 端点） | ZCode 浏览器轮询 OAuth / 手工粘贴 / 只读导入 ZCode | 随包目录（转录自官方 `zcode-builtin.json`） | `/glm-coding-plan/api` |
 | `step-code` | Step Code（Step Plan 订阅） | OpenAI Chat Completions | 云端轮询浏览器授权 / Platform API Key / 只读导入 `stepcode` | 纯实时运行时发现 | `/step-code/api` |
 | `cline-pass` | Cline Pass | OpenAI Chat Completions | WorkOS 设备码 OAuth（自动续期）/ API Key 兼容回退 | 随包兜底 + `recommended-models` / models.dev / 网关目录 | `/cline-pass/api` |
 | `qoder` | Qoder（订阅） | Qoder 自有（COSY 签名 + 信封 SSE） | 浏览器设备流（全球区）/ 粘贴 PAT / 只读导入 `qodercli` | 实时 COSY 签名发现 + 随包能力兜底表 | `/qoder/api` |
-| `opendesign` | OpenDesign | OpenAI Chat Completions | AMR 浏览器设备授权（签发控制 Key + 运行时 Key）/ 粘贴 API Key | 随包 41 模型表 + AMR 控制面与实时 `/v1/models` | `/opendesign/api` |
+| `opendesign` | OpenDesign | OpenAI Chat Completions | AMR 浏览器设备授权（签发控制 Key + 运行时 Key）/ 粘贴 API Key | 随包 43 模型表 + AMR 控制面与实时 `/v1/models` | `/opendesign/api` |
 | `workbuddy-subscription` | WorkBuddy（CodeBuddy 订阅） | OpenAI `/v2/chat/completions`；国区 Claude 走 `/v1/messages` | 浏览器轮询授权 / 只读采纳 CodeBuddy 桌面端登录态 | 实时 `/v3/config` + 本地快照与随包兜底 | `/workbuddy/api` |
 | `ollama` | Ollama | Ollama Native `/api/chat` + OpenAI `/v1/chat/completions` | 粘贴 Ollama Cloud API Key | 实时 `/api/tags` + `/api/show` 按模型元数据探测 | `/ollama/api` |
-| `qianwen-token-plan` | Qwen Token Plan（千问） | OpenAI Chat Completions | 单个 Token Plan 专属 API Key，系统加密存储；无账号池 | 官方个人版/团队版 23 个文本与视觉理解模型静态能力表 | `/qianwen-token-plan/api` |
+| `qianwen-token-plan` | Qwen Token Plan（千问） | OpenAI Chat Completions | 单个 Token Plan 专属 API Key，系统加密存储；无账号池 | 官方个人版/团队版 24 个文本与视觉理解模型静态能力表 | `/qianwen-token-plan/api` |
 | `relayone` | MOSBRIDGE | Responses / Chat / Anthropic Messages | 多 API Key 存储 + 手动切换，系统加密存储 | 当前 Key live listing + 分组/端点元数据 + 凭据隔离快照 | `/relayone/api` |
 | `claude-api` | Claude API | Anthropic Messages（官方 Claude Code 形态） | 加密账号池；每账号独立 API Key + 端点，主备/轮询/粘性调度 | 主账号 live listing + 随包能力表 + 凭据隔离快照 | `/claude-api/api` |
 | `copilot` | GitHub Copilot（订阅） | OpenAI Chat Completions | GitHub 设备码 OAuth（Copilot 编辑器同款 OAuth App）+ 会话令牌换取 | 实时 `api.githubcopilot.com/models` + 落盘快照 + 随包兜底 | `/copilot/api` |
 | `volcengine-ark` | 火山方舟（Ark 套餐） | OpenAI Chat Completions | 套餐专属推理 Key；账号 AccessKey ID/Secret 仅用于签名查询套餐窗口 | 随包套餐目录（Coding/Agent 两套端点） | `/volcengine-ark/api` |
-| `qianfan-token-plan` | 千帆 Token Plan（百度） | OpenAI Chat Completions | 套餐专属 API Key（个人版 / 企业版） | 随包 13 模型表（套餐无 listing） | `/qianfan-token-plan/api` |
+| `qianfan-token-plan` | 千帆 Token Plan（百度） | OpenAI Chat Completions | 套餐专属 API Key（个人版 / 企业版） | 随包 14 模型表（套餐无 listing） | `/qianfan-token-plan/api` |
 | `longcat` | LongCat | OpenAI Chat Completions | 单一 API Key | 实时 `/models` + 落盘快照 + 随包兜底 | `/longcat/api` |
 | `xiaomi-mimo` | Xiaomi MiMo Token Plan（小米） | OpenAI Chat Completions | Token Plan API Key（三区域站点） | 随包区域模型表 | `/xiaomi-mimo/api` |
 | `tencent-tokenhub` | 腾讯 TokenHub（Token Plan） | OpenAI Chat Completions | 套餐 Key `sk-tp-`；额度可选账号 SecretId/SecretKey | 随包双站模型表（中国 / 全球） | `/tencent-tokenhub/api` |
@@ -124,8 +124,10 @@
   - 推理摘要默认 `auto`（未设置过偏好时；显式 `null` 仍表示跟随 provider，选 `none` 关闭）。支持摘要的模型才发送 `reasoning.summary: 'auto'`；网关以 400/422 明确拒绝该字段时，只去掉 `summary` 重试一次，并把拒绝范围按 URL、Key 与模型记住，避免每轮重复失败；
   - 输出详细程度默认按目录声明发 `low`（仅对声明 `supportsOutputVerbosity` 的模型发送）；
   - **原生 remote-v2 上下文压缩**：按模型目录的 `auto_compact_token_limit`（缺省为窗口 90%）在正常回合前发送 `compaction_trigger`，将不透明 checkpoint 随助手消息 `replayState` 持久化并用于后续线上投影；原生路径可用时跳过 DSH 的压力压缩与工具结果剪裁，明确 400/404 拒绝后恢复完整历史和宿主回退。设 `DSH_CODEX_REMOTE_COMPACTION=0` 可整体关闭；
+    - 窗口与告知 DSH 的一致：设置页的模型上下文窗口覆盖同时决定原生压缩点，占用显示与实际压缩用同一个窗口；
+    - 用量以服务端计数为准：每次回答随 `replayState` 记下服务端报告的 `input_tokens` 与本地对同一请求的估算，下一次请求按「上次服务端计数 + 估算增量」判断是否到达阈值（与官方客户端口径一致）；刚压缩后的回答不记录（其请求保留了后续请求不再发送的回合尾部）；没有这条记录时（首个请求、压缩后第一个请求、换模型、旧会话）退回整体估算；
   - **不发送 `max_output_tokens`**（订阅端点在多款模型上对显式 `max_output_tokens` 返回 400）；模型最大输出只在本地作为 DSH 上下文压缩的输出预留（`defaultMaxTokens`）。GPT 路由统一按最多 32,768 预留，非 GPT 路由沿用声明值；用户显式请求的 `maxTokens` 仍然优先；
-  - 单次请求图片内联负载默认上限 **2 MiB**（可通过 `DSH_CODEX_MAX_IMAGE_BYTES` 覆盖），超限按最旧优先替换为可见文字占位。
+  - 单次请求图片内联负载默认上限 **2 MiB**，可在设置页按 MiB 调整；部署环境变量 `DSH_CODEX_MAX_IMAGE_BYTES` 仍优先覆盖。超限时按最旧优先替换为可见文字占位，并记住已省略的图片，在后续请求中保持省略以保护前缀缓存；裁剪到低水位时仍会保留最新一张自身未超过上限的图片；请求前会按 GPT 高细节档把图片缩到长边不超过 2048、图块不超过 2500 个（32 px 一块），单张图片本身就超过上限时再向附件存储要一份按字节缩小的请求版本（约占上限一半），存储无法生成时仍按原规则占位。
 - **随包兜底模型表**：
   - GPT-6 家族：`gpt-6.3-astra`、`gpt-6.2-astra`、`gpt-6.2-sol`、`gpt-6.1-sol`、`gpt-6.1-terra` 默认窗口 **500K**；`gpt-6-astra`、`gpt-6-sol`、`gpt-6-luna` 默认 272K，最高可覆盖至 **872K**；档位 `low`/`medium`/`high`/`xhigh`/`max`，历史 `none`/`minimal` 自动折算为 `low`；
   - GPT-5.6 及更早家族：`gpt-5.6-sol`、`gpt-5.6-terra`、`gpt-5.6-luna`、`gpt-5.5`、`gpt-5.4`、`gpt-5.4-mini`、`gpt-5.3-codex-spark`（最高可覆盖至 **1M**）；
@@ -212,7 +214,7 @@
   - 优先只读复用本机桌面端 `~/.minimax/auth/<buildEnv>/<region>/mcode-public/auth.json`（或显式导入号池），无桌面端时使用 RFC 8628 设备码登录并存入 `$DSH_HOME/storages/minimax-code-credentials.json`；
   - 单次刷新令牌提前 5 分钟按身份单飞轮换，落盘前先核对磁盘是否已被桌面端刷新，避免跨进程误判失效。
 - **模型与思考能力**：
-  - 因上游订阅网关未开放 `GET /v1/models`，随包内置硬编码目录（`MiniMax-M2.7`、`MiniMax-M2.7-highspeed`、`MiniMax-M3`、`MiniMax-M3.1-Flash`、`MiniMax-M4`）；M4 原生 1M 上下文，随包默认 512K（可在模型卡按模型上调窗口），输出天花板 262,144、推荐请求默认 131,072，输入按官方声明为文本 + 图片；
+  - 因上游订阅网关未开放 `GET /v1/models`，随包内置硬编码目录（`MiniMax-M2.7`、`MiniMax-M2.7-highspeed`、`MiniMax-M3`、`MiniMax-M3.1-Flash`、`MiniMax-M4`、`DeepSeek-Flash`）；其中 `DeepSeek-Flash` 是 MiniMax M Plan 全档位提供的自托管 DeepSeek V4.1 Flash 1214，按 1M 上下文、393,216 输出上限及文本/图片输入登记，不继承 MiniMax 的视频或文件上传额度；M4 原生 1M 上下文，随包默认 512K（可在模型卡按模型上调窗口），输出天花板 262,144、推荐请求默认 131,072，输入按官方声明为文本 + 图片；
   - 宿主自动压缩对齐官方 `contextManagement.compactionTriggerAt` 的口径：扣除输出预留后按 95% 触发（DSH 策略为 `thresholdRatio: 0.95`、`headroomTokens: 0`）；用户在会话模型配置里显式写的策略仍优先，MiniMax 请求体不增加任何压缩字段；
   - 思考控制统一走 `output_config.effort`（M2.7 恒开无档位，M3 开关二态，M3.1 Flash 与 M4 强制开启并支持 `low`/`medium`/`high`/`xhigh`/`max`，未选档位时不发 `output_config`、由服务端默认）；携带 `interleaved-thinking-2025-05-14` 支持跨轮签名思考回放；
   - 请求体默认上限 **64 MB**，单次请求图片预算 **16 MB**（可通过 `DSH_MINIMAX_CODE_MAX_BODY_BYTES` / `DSH_MINIMAX_CODE_MAX_IMAGE_BYTES` 覆盖）；
@@ -233,7 +235,7 @@
   - 支持浏览器 loopback OAuth（`127.0.0.1:5959` 起顺延）或手动粘贴 Studio API Key，保存前均经 `/alpha/whoami` 校验；
   - 按模型 ID 自动分流：`claude-*` 走 Anthropic Messages（`/provider/v1/messages`，`system` 使用带 `ephemeral` 缓存断点的块数组，缺省 `max_tokens: 64000`），其余模型走 OpenAI Chat Completions（`/provider/v1/chat/completions`）。
 - **模型目录与隐私控制**：
-  - 实时目录取自公开 `/provider/v1/models`，多模态与思考档位查随包完整转录的官方 `command-code@1.88.4` 注册表（109 条模型记录，不做模型名前缀猜测），单次请求图片预算 **12 MiB**；
+  - 实时目录取自公开 `/provider/v1/models`，多模态与思考档位查随包完整转录的官方 `command-code@1.88.4` 注册表（109 条模型记录，不做模型名前缀猜测），单次请求图片预算 **12 MiB**；公开目录新增的 `deepseek/deepseek-v4.1-flash-ultrafast` 由覆盖表补入，其图文输入与 `off` / `low` / `high` / `max` 思考档位取自官方 CLI 对同一精确 ID 的声明，并自动扩展未编辑的默认选择；
   - Responses 面支持 GPT 推理摘要：支持的模型请求 `summary: 'auto'`，网关明确拒绝时去掉摘要重试一次；断流与裸失败帧归为可重试的 `SERVER_ERROR`，不会把已经开始的工具调用补成完整调用；
   - 支持零数据保留（Zero Data Retention）：设置 `DSH_COMMAND_CODE_ZDR=1`（或 `CMD_ZDR=1`）时强制附加 `x-cmd-zdr: 1`，若上游无满足 ZDR 的渠道（422 `cmd_zdr_no_providers`）则严格闭锁报错，绝不静默剥离隐私头重试；
   - 若 `command-code` 路由被内置 `llm-pi-ai` 同名配置占用，设置卡会清晰提示冲突并在移除占用后自动接管。
@@ -305,7 +307,7 @@
   - 登录入口：① 浏览器设备流（仅全球区支持）；② 粘贴 Personal Access Token（`pt-...`，两区均支持，自动兑换短期 `jt-...` job token 并在到期前 1 小时续期）；③ 只读导入本机 `~/.qoder/.auth/user`（自动双区探测归属）。
 - **协议与目录**：
   - 对接 Qoder 自有 `RemoteChatAsk` 信封 + 自定义 body codec + COSY 请求头签名 + 信封 SSE；生成请求纳入共享并发闸门，会话亲和 `session_id` 按账号 `uid + model` 隔离；
-  - 模型目录通过 COSY 签名实时发现并结合随包能力兜底表解析 `context_config`、`is_vl`、`thinking_config`；目录下发 `price_factor`，设置卡显示调用倍率、免费标记与错峰窗口（22:00–08:00 UTC+8）。
+  - 模型目录通过 COSY 签名实时发现并结合随包能力兜底表解析 `context_config`、`is_vl`、`thinking_config`；目录下发 `price_factor`，设置卡显示调用倍率、免费标记与错峰窗口（22:00–08:00 UTC+8）；DeepSeek V4.1 Flash 的思考回放共用线路作用域的精确家族识别，实时目录的 `DeepSeek-Flash`、兜底表的 `DeepSeek-V4-Flash`、上行键 `dfmodel` 以及上游直接下发的带日期快照（如 `DeepSeek-V4.1-Flash-1214`）可互通，未知版本与其他模型仍拒绝。
   - 默认上下文预算收紧到 500K（只压 1M 档，`DSH_QODER_CONTEXT_WINDOW_CAP` 可放宽）；随包表、目录解析与快照回读三处统一。
   - 请求体在签名之后压成 zstd 信封；小请求、VPC 端点、开关关闭与端点拒绝（按端点冷却 30 分钟）都保持原样发送。
   - 路由档（Auto / Ultimate / Performance / Fast / Efficient）是入口不是模型：随包表不对它们声明思考档位与图片能力，实时目录里的行仍是权威。
@@ -348,7 +350,7 @@
   - 支持国区 `copilot.tencent.com` 与国际区 `www.workbuddy.ai`（按凭据 `domain` 绑定区域）；
   - 支持浏览器轮询登录或只读采纳本机 CodeBuddy 桌面端登录态（桌面端账号只可隐藏、不可删除）；支持国区每日自动签到与本地用量护栏。
 - **协议与风控保护**：
-  - 常规模型走 `/v2/chat/completions`，国区 Claude 模型走 `/v1/messages`（保留签名 thinking 与 `output_config.effort`），目录取自 `/v3/config`；
+  - 常规模型走 `/v2/chat/completions`，国区 Claude 模型走 `/v1/messages`（保留签名 thinking 与 `output_config.effort`），目录取自 `/v3/config`；DeepSeek V4.1 Flash 走共享精确家族识别，实时配置新增的带日期快照（如 `deepseek-v4.1-flash-1214`）和已声明变体沿用同一回放规则；
   - 针对上游 `11128` 渠道校验实现窄指纹修正与单次头部指令搬移记忆；遇到 `11140` 账号受限立即停用该账号，若 30 分钟内第二个不同账号再遇 `11140`，整个号池自动熔断暂停 **30 分钟**以保护剩余账号。
   - 目录补齐 `minimax-m4`（国区，1M 上下文、128K 输出、`low`/`medium`/`high`/`xhigh`/`max`、默认 `high`）；`default-model`、`hy4-preview-x`、`hunyuan-chat`、`hy4std`、`hy4flash-free`、`hy4flash` 只是网关 id 而非已确认模型名，因此按 128K/32K 兜底，不声明图片输入与思考档位；
   - 上游流里的工具调用缺有效编号时不再把空编号交给宿主：编号缺失的调用等线上给出非空编号后才宣告，始终没有编号的在收尾时用 `call_<序号>` 宣告并避开流内已有编号；Messages 面按 `toolu_<序号>` 兜底；
@@ -377,7 +379,7 @@
 ## 15. Qwen Token Plan（千问）：`qianwen-token-plan`
 
 - **官方公开接入**：Token Plan 专属 API Key + `https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1`，OpenAI Chat Completions。单 Key、无 OAuth、无账号池；Key 只存于 Windows DPAPI / macOS Keychain / Linux Secret Service，状态 DTO 不回传。
-- **模型**：个人版/团队版共 23 个文本与视觉理解条目：Qwen4、Qwen3.8/3.7/3.6、DeepSeek V4、GLM 5.x、团队版 Kimi K2 与 MiniMax-M2.5，以及 Auto 动态路由；图像/语音/视频生成专用模型不混入 Chat Completions。stable Qwen4 输出上限 262,144，preview 采用官方 DSH 指南的保守 131,072。旧三模型默认选择经版本化迁移扩展到全目录，显式用户选择不变。
+- **模型**：随包静态能力表，共 24 个文本与视觉理解条目：Qwen4、Qwen3.8/3.7/3.6、DeepSeek V4、GLM 5.x、团队版 Kimi K2 与 MiniMax-M2.5，以及 Auto 动态路由；图像/语音/视频生成专用模型不混入 Chat Completions。目录不调用 `/models` 远程发现，也不落目录快照，离线回退就是这张表。`deepseek-v4.1-flash-1214` 是官方 2026-12-15 新上线的 Token Plan 快照，按独立 ID 保留；官方 2026-10-27 升级公告说明别名 `deepseek-v4.1-flash` 指向 `deepseek-v4.1-flash-1017`，两者不互相覆盖。stable Qwen4 输出上限 262,144，preview 采用官方 DSH 指南的保守 131,072。旧三模型默认选择经版本化迁移扩展到全目录，显式用户选择不变。
 - **思考与缓存**：七档 `none/minimal/low/medium/high/xhigh/max` 原样透传，绝不自动降档或同时发送 `thinking_budget`；`max_completion_tokens` 限制思考与回答总量。Qwen4-Max 默认启用 CoT 摘要和 encrypted_content 同模型回放，跨模型不复用密文。
 - **显式缓存**：自动断点加最多三个手动 `prompt_cache_breakpoint`，用户选 5m/1h；不混用 `cache_control`。冷启动 singleflight 与静态前缀排序已接入。
 - **视觉与统计**：图片 `detail=low/auto/high` 和可选 `max_pixels`；展示本机缓存读、未命中、5m/1h 写、思考 Token 和密文回放诊断。没有公开可验证的剩余 Credits API，所以不显示余额、金额或伪造的 0%。
@@ -391,7 +393,7 @@
 
 - **鉴权**：一个或多个 MOSBRIDGE `sk-` API Key，Bearer 鉴权；Windows DPAPI / macOS Keychain / Linux Secret Service（或设置里选的 DSH 凭据库）。每个 Key 入库前先向 `/v1/models` 验证。
 - **号池（手动切换，不轮询）**：一个 MOSBRIDGE token 按 Key 计费，所以一条请求悄悄落到用户没选的 Key 上是错误行为。设置卡里「切换到此 Key」决定后续所有请求用哪一把，选择持久化；401/403 只把该 Key 标为拒绝，429 只记 60 秒冷却，两者都不换号——请求失败，卡片提示切换。升级前保存的单 Key 文件投影为 `acc_primary` 并继续作为镜像目标，已有安装不需要重新录入。
-- **目录**：当前选中 Key 的 `GET /v1/models` 决定可用 id；公开 `/api/pricing` 只补充分组、端点、vendor 与媒体元数据。快照按 Key 指纹隔离，后台 TTL 刷新，内容变化才通知模型选择器。
+- **目录**：当前选中 Key 的 `GET /v1/models` 决定可用 id；公开 `/api/pricing` 只补充分组、端点、vendor 与媒体元数据。快照按 Key 指纹隔离，后台 TTL 刷新，内容变化才通知模型选择器。对话模型额外按厂商能力表显示上下文、输出上限、图片输入和思考档位（该线路的 DeepSeek 系列不接受图片输入，统一按纯文本显示）；目录外的未知 id 保持保守默认值。
 - **协议**：OpenAI 优先 `/v1/responses`，Claude 优先 `/v1/messages`，其他对话模型使用 `/v1/chat/completions`。仅明确协议不支持且在流输出前回退。
 - **额度**：通过官方 `GET /api/usage/token` 读取当前选中 Key 的授予/已用/剩余额度，结合 `/api/status` 的 `quota_per_unit` 显示百分比与美元；无限令牌与有限账户余额并存时取有效较小值。切换 Key 后会重新读取。
 - **会话粘性**：同一 Key、模型和 DSH 会话使用稳定的匿名标识：Responses 及 GPT 的 Chat 回退发送 `prompt_cache_key`，Anthropic Messages 发送 `metadata.user_id`。身份不明或辅助请求不共用主会话键。是否复用渠道取决于网关配置；缓存读取量以实际 `usage` 为准。
@@ -604,7 +606,7 @@
 
 - **鉴权与凭据**：套餐推理 Key（设置卡提示形如 `sk-sp-` 开头，`Bearer`）。一条线路三个部署，表驱动，不写三条分支：百炼中国站 `https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1`、阿里云国际站 `https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1`、Qwen Cloud `https://token-plan.maas.qwencloudapi.com/compatible-mode/v1`，各自接 `/chat/completions`；Anthropic 面 `.../apps/anthropic/v1/messages` 只作常量记录，本地没有接线。三种部署的 Key 互不通用。凭据落点 `$DSH_HOME/storages/alibaba-token-plan-credentials.json`（可另存账号 AccessKey 对），设置 `alibaba-token-plan-settings.json`，无账号池。
 - **协议与模型目录**：
-  - 只接 OpenAI Chat Completions。套餐不提供可用 listing：`/compatible-mode/v1` 是套餐自己的推理面，连 listing 也要套餐 Key；控制台按产品页而不是 API 列模型。随包 15 条静态表即目录：`auto` 动态路由、Qwen4 Max 与 Max Preview、Qwen3.8 Max / Flash、Qwen3.7 Max / Plus、Qwen3.6 Flash、DeepSeek V4.1 Flash（含 1017 快照）、V4 Pro（含 0813 快照）、V4 Flash 0731、GLM 5.3 / 5.2，三部署共用。
+  - 只接 OpenAI Chat Completions。套餐不提供可用 listing：`/compatible-mode/v1` 是套餐自己的推理面，连 listing 也要套餐 Key；控制台按产品页而不是 API 列模型。随包 16 条静态表即目录：`auto` 动态路由、Qwen4 Max 与 Max Preview、Qwen3.8 Max / Flash、Qwen3.7 Max / Plus、Qwen3.6 Flash、DeepSeek V4.1 Flash（含 1214、1017 快照）、V4 Pro（含 0813 快照）、V4 Flash 0731、GLM 5.3 / 5.2，三部署共用。
   - 窗口与输出是本机保守预算（如 GLM / DeepSeek 1M / 131072、Qwen3.8 Max 256K / 65536），每个模型都可在设置卡覆盖；图片只为有官方视觉说明的 Qwen 家族与 DeepSeek V4.1 Flash 等条目声明。
   - 思考是开关而不是梯子：`enable_thinking` 的 `none`（关闭）与 `high`（开启，强度交上游）。
 - **额度**：百炼与阿里云国际站两个部署可读。用账号 AccessKey 对按 `ACS3-HMAC-SHA256` 调 `GenerateCLIAccessToken`（version `2026-02-10`、路径 `/modelstudio/cli/generateAccessToken`）换 console token，再用它请求控制台网关 `zeldaHttp.apikeyMgr./tokenplan/personal/api/v2/usage`（product `sfm_bailian`）读 5 小时 / 周 / 月窗口。Qwen Cloud 在该来源里没有控制面路由，`quotaReadable: false`，卡片直接说明。推理 Key 本身被控制台拒绝，所以没有 AccessKey 时只给占位说明，不给 0。
@@ -662,10 +664,10 @@
 - **鉴权与凭据**：账号池内每个账号独立保存 OpenAI API Key 与 Base URL（默认 `https://api.openai.com`，可换成任意 http/https 端点）。只发 `Bearer`，不带 ChatGPT 订阅的账号头、beta 头或 turn-state。落点：号池 `chatgpt-api-pool.json`、设置 `chatgpt-api-settings.json`、会话亲和 `chatgpt-api-affinity.json`（只存会话哈希与账号 id）、目录快照 `chatgpt-api-catalog.json`。`401` / `403` 把账号标为失效，`429` / `5xx` / `408` 冷却后换号（`429` 遵守 `Retry-After`，上限 15 分钟），`400` 不跨账号重试。
 - **协议与模型目录**：
   - 只走 `/v1/responses`，没有 Chat Completions 回退：这条线路就是原生 Responses API，不是订阅端点。
-  - 请求体带 `include: [reasoning.encrypted_content]`、推理强度与摘要、`text.verbosity`、`max_output_tokens`；支持摘要的模型默认请求 `summary: 'auto'`，网关以 400/422 明确拒绝该字段时去掉摘要重试一次；图片以 data URL 内联，单次请求图片预算 32 MiB。
-  - 目录：当前账号 `GET /v1/models` + 按 Key 与端点指纹隔离的快照 + 随包兜底（复用 Codex 目录）；GPT-6.2 / 6.3 按 500K、其他已知 GPT-6 / GPT-5 按 Codex 水位或各自窗口，非 GPT 模型沿用自身窗口；未知 id 用 128K 上下文 / 16384 输出保守值，可在设置卡覆盖。GPT 路由的压缩输出预留最多 32,768，`compact_threshold` 随实际窗口计算。
+  - 请求体带 `include: [reasoning.encrypted_content]`、推理强度与摘要、`text.verbosity`、`max_output_tokens`；支持摘要的模型默认请求 `summary: 'auto'`，网关以 400/422 明确拒绝该字段时去掉摘要重试一次；图片以 data URL 内联，单次请求图片预算 **1,500,000 字节**（按实际发送的 base64 计），单图自身超限时先派生缩小版本再计算预算。
+  - 目录：当前账号 `GET /v1/models` + 按 Key 与端点指纹隔离的快照 + 随包兜底（复用 Codex 目录）；GPT-6.2 / 6.3 按 500K、其他已知 GPT-6 / GPT-5 按 Codex 水位或各自窗口，非 GPT 模型沿用自身窗口；未知 GPT-5/6 id 使用共享 272K 窗口，其他未知 id 用 128K 上下文 / 16384 输出保守值，可在设置卡覆盖。GPT 路由的压缩输出预留最多 32,768，`compact_threshold` 随实际窗口计算。
   - 缓存与优先级：GPT-5.6+ 用 `prompt_cache_options.ttl`（`30m` / `12h`），文档列出可用的旧模型才发 `prompt_cache_retention: 24h`，更旧的模型才发 `prompt_cache_key`；快速模式发 `service_tier: priority`。同一 DSH 会话优先复用上次账号，只有该账号冷却或失效才换号。
-  - 服务端压缩默认开：请求带 `context_management: [{ type: compaction, compact_threshold: 窗口的 90% }]`，响应里的加密 compaction 项随输出项保存并在下一轮历史最前回放，只回放本线路 provider 标记的项。端点以 400 明确拒绝该字段时，同一次调用内去掉字段重试，并把拒绝记到进程结束。
+  - 服务端压缩默认开：请求带 `context_management: [{ type: compaction, compact_threshold: 窗口的 90% }]`，窗口与告知 DSH 的值一致（用户覆盖优先，其次 GPT 共享默认和目录值）；响应里的加密 compaction 项随输出项保存并在下一轮历史最前回放，只回放本线路 provider 标记的项。端点以 400 明确拒绝该字段时，同一次调用内去掉字段重试，并把拒绝记到进程结束。
 - **额度**：本线路不显示额度或余额（也不显示输入框徽标，本地没有该 UI）；设置卡只有缓存读 / 写与命中率这类本机统计，没有明细的请求显示为未计量，不伪造 0%。
 
 ### 宿主路由（`/chatgpt-api/api`）
@@ -729,7 +731,7 @@
   - 四个端点是 `/v1/responses`、`/v1/chat/completions`、`/v1/messages` 与 `/v1beta/models/<model>:streamGenerateContent?alt=sse`。原生入口被上游明确拒绝（协议不支持一类的 4xx）时，在产生流输出前回退 Chat 并记住结果；上下文溢出、超限与普通 400 不算协议不支持。
   - 目录：当前 Key 的 `GET /v1/models`，OpenAI、Anthropic、Gemini 三种 listing 形状都能读；上游显式给出的上下文、输出与图片能力优先，缺失时对常见模型用内置事实补全（GPT-6.3 / 6.2 / 5.x、Claude、Gemini、DeepSeek、Kimi、GLM 等），未知模型仍用 128K 上下文 / 8192 输出保守值；快照按账号隔离。设置页可用「默认思考档位」覆盖全局默认，模型不支持时回退自身默认值。Responses 面对支持摘要的 GPT 模型请求 `summary: 'auto'`，网关明确拒绝时只重试一次不带摘要；带厂商前缀的 id 仍按同一模型做前缀缓存判断。
   - 号池允许不同模型组的 Key 共存：保存新 Key 不再要求覆盖当前目录；请求时先解析该 Key 的目录，不支持当前模型的账号会被跳过，继续尝试下一个账号。
-  - 缓存与压缩：Responses 与 OpenAI 模型的 Chat 面发稳定的 `prompt_cache_key`，Messages 面发 `metadata.user_id`；本地没有可确认的 TTL 或预热契约，因此不发 keepalive、不声称命中率。Responses 面在 GPT / Codex 模型上启用 remote compaction v2（`x-codex-beta-features: remote_compaction_v2`），检查点按 Key 与部署作用域随 assistant 回放；上游拒绝检查点时删掉该轮检查点、按完整历史重试。Anthropic Messages 在 `message_stop` 前断流按 `STREAM_CLOSED` 重试；Responses 面的裸失败帧、`upstream_stream_read_error`、`upstream_error` 与 `stream_error` 归为可重试的 `SERVER_ERROR`，断流发生在工具调用开始之后也不会补成完整调用。
+  - 缓存与压缩：Responses 与 OpenAI 模型的 Chat 面发稳定的 `prompt_cache_key`，Messages 面发 `metadata.user_id`；本地没有可确认的 TTL 或预热契约，因此不发 keepalive、不声称命中率。Responses 面在 GPT / Codex 模型上启用 remote compaction v2（`x-codex-beta-features: remote_compaction_v2`），检查点按 Key 与部署作用域随 assistant 回放；压缩窗口遵循用户覆盖，触发用量以上一次服务端计数加本地估算增量计算，刚压缩的回答不写计数锚点。上游拒绝检查点时删掉该轮检查点、按完整历史重试。Anthropic Messages 在 `message_stop` 前断流按 `STREAM_CLOSED` 重试；Responses 面的裸失败帧、`upstream_stream_read_error`、`upstream_error` 与 `stream_error` 归为可重试的 `SERVER_ERROR`，断流发生在工具调用开始之后也不会补成完整调用。
 - **额度**：推理网关没有套餐用量接口，状态 DTO 里也没有额度字段，卡片明确说明，不画额度条也不显示 0%。
 
 ### 宿主路由（`/sub2api/api`）
@@ -773,4 +775,3 @@
 所有写操作校验 `Origin` 与 `Host` 同源。
 
 - **验证边界**：登录、签名与聊天端点来自上游 dsh-codearts 1.4.18 与 CodeArts2API 的公开实现；本工作区没有华为云账号，真实登录与聊天未做外网验收。离线侧覆盖 mapper、签名/协议形状、adapter 与设置卡共 30 个用例，外加俄语字典与包完整性检查。
-

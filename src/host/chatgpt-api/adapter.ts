@@ -11,12 +11,13 @@ import {
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { localizedProviderName } from '../common/i18n/index.ts'
 import { LlmError, normalizeGenerateOptions, type GenerateOptions as CommonGenerateOptions } from '../common/llm-compat.ts'
-import { openAiGptContextWindow, openAiGptReservedOutputTokens } from '../common/openai-gpt-defaults.ts'
+import { openAiGptReservedOutputTokens } from '../common/openai-gpt-defaults.ts'
 import { outputReservation } from '../common/output-reservation.ts'
 import { STREAM_IDLE_TIMEOUT_CODE, STREAM_IDLE_TIMEOUT_MS, wrapStreamWithWatchdog, type StreamActivity } from '../common/idle-watchdog.ts'
 import { createPooledKeyRetryPolicy } from '../common/pooled-key-adapter.ts'
 import { buildResolvedRegionalModelInfo } from '../common/regional-adapter.ts'
 import {
+  MAX_REQUEST_IMAGE_BYTES,
   NO_RESOLVED_IMAGES,
   offloadOldestRequestImages,
   requestImageTargetOrOriginal,
@@ -26,6 +27,7 @@ import {
 import { promptCachePolicyOf, type PromptCacheOverride } from '../common/prompt-cache-policy.ts'
 import { parseResponsesStream } from '../responses-client.ts'
 import {
+  chatGptApiContextWindow,
   chatGptApiModelOptions,
   convergeChatGptApiSelection,
   resolveChatGptApiModel,
@@ -134,7 +136,7 @@ export class ChatGptApiAdapter extends LlmAdapter {
   providerRetryPolicy(): ResolvedRetryPolicy { return RETRY_POLICY }
   imageRequestPricing(): undefined { return undefined }
   imageRequestTarget(_provider: string, _model: string, image: ImageAttachmentRef) {
-    return requestImageTargetOrOriginal(image)
+    return requestImageTargetOrOriginal(image, undefined, MAX_REQUEST_IMAGE_BYTES)
   }
 
   async listModels(provider?: string): Promise<readonly LlmResolvedModelInfo[]> {
@@ -152,9 +154,7 @@ export class ChatGptApiAdapter extends LlmAdapter {
     const settings = await this.settingsStore.read()
     await this.catalog.warm()
     const entry = resolveChatGptApiModel(model, this.catalog.snapshot().entries)
-    const contextWindow = settings.contextWindowOverrides[entry.id]
-      ?? openAiGptContextWindow(entry.id)
-      ?? entry.contextWindow
+    const contextWindow = chatGptApiContextWindow(entry, settings.contextWindowOverrides)
     const reservedOutputTokens = openAiGptReservedOutputTokens(entry.id, entry.maxOutputTokens)
     return {
       ...this.modelInfo(provider, entry, settings),
@@ -166,7 +166,7 @@ export class ChatGptApiAdapter extends LlmAdapter {
   async prepareCall(provider: string, model: string, signal?: AbortSignal): Promise<PreparedAdapterCall> {
     const resolved = await this.resolveModel(provider, model, signal)
     const entry = resolveChatGptApiModel(resolved.id, this.catalog.snapshot().entries)
-    return { model: resolved, stream: options => this.streamWithEntry(options, entry) }
+    return { model: resolved, stream: options => this.streamWithEntry(options, entry, resolved.context?.contextWindow) }
   }
 
   async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
@@ -180,14 +180,18 @@ export class ChatGptApiAdapter extends LlmAdapter {
     // 组合方式在几条订阅线路上是同一套，各自手写一遍迟早会出现细微差异。
     return buildResolvedRegionalModelInfo({
       provider, model: entry.id, name: entry.name, supportsImages: entry.supportsImages,
-      contextWindowOverride: settings.contextWindowOverrides[entry.id], defaultContextWindow: entry.contextWindow,
+      contextWindowOverride: settings.contextWindowOverrides[entry.id], defaultContextWindow: chatGptApiContextWindow(entry),
       efforts: entry.reasoningEfforts, configuredEffort: settings.defaultReasoningEffort, toolUpdate: null,
     })
   }
 
-  private async *streamWithEntry(options: GenerateOptions, entry: ChatGptApiModelEntry): AsyncIterable<StreamChunk> {
+  private async *streamWithEntry(
+    options: GenerateOptions,
+    entry: ChatGptApiModelEntry,
+    contextWindowSnapshot?: number,
+  ): AsyncIterable<StreamChunk> {
     yield* wrapStreamWithWatchdog(
-      (signal, activity) => this.requestStream(options, entry, signal, activity),
+      (signal, activity) => this.requestStream(options, entry, signal, activity, contextWindowSnapshot),
       options.signal, STREAM_IDLE_TIMEOUT_MS, STREAM_IDLE_TIMEOUT_CODE, PROVIDER_NAME,
     )
   }
@@ -197,15 +201,24 @@ export class ChatGptApiAdapter extends LlmAdapter {
     entry: ChatGptApiModelEntry,
     signal: AbortSignal,
     activity?: StreamActivity,
+    contextWindowSnapshot?: number,
   ): AsyncIterable<StreamChunk> {
-    const settings = await this.settingsStore.read()
+    const storedSettings = await this.settingsStore.read()
+    // 准备调用固定它报告给 DSH 的窗口，其他模型和直接调用仍读当前设置
+    const settings = contextWindowSnapshot === undefined
+      ? storedSettings
+      : {
+          ...storedSettings,
+          contextWindowOverrides: { ...storedSettings.contextWindowOverrides, [entry.id]: contextWindowSnapshot },
+        }
     // DSH delivers each result as a role:'tool' message. Normalize at the
     // adapter boundary so the mapper answers that call with function_call_output
     // instead of forwarding an unsupported 'tool' role to the Responses API.
-    const commonOptions = offloadOldestRequestImages(normalizeGenerateOptions(options))
+    const normalized = normalizeGenerateOptions(options)
     const images = this.options.attachments === undefined
       ? NO_RESOLVED_IMAGES
-      : await resolveRequestImages(commonOptions, this.options.attachments, signal)
+      : await resolveRequestImages(normalized, this.options.attachments, signal, undefined, MAX_REQUEST_IMAGE_BYTES)
+    const commonOptions = offloadOldestRequestImages(normalized, MAX_REQUEST_IMAGE_BYTES, images)
     const sessionId = typeof (options as { sessionId?: unknown }).sessionId === 'string'
       ? (options as { sessionId: string }).sessionId : undefined
     const cacheKey = sessionCacheKey(sessionId)

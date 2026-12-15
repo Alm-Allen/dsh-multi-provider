@@ -18,7 +18,8 @@ import { codexModelUsesResponsesLite, resolveCodexCatalogEntry, resolveCodexFall
 import { DEFAULT_STREAM_IDLE_TIMEOUT_MS, wrapStreamWithWatchdog, type StreamActivity } from './common/idle-watchdog.ts'
 import { chatGPTConcurrency, type CodexAccountPool } from './codex-account-pool.ts'
 import { OAuthService } from './oauth-service.ts'
-import { buildResponsesPayload, CODEX_BASE_INSTRUCTIONS_KIND, withoutCodexToolChanges, type LocalRawImageOptions } from './responses-mapper.ts'
+import { buildResponsesPayload, CODEX_BASE_INSTRUCTIONS_KIND, maxRequestImageBytes, withoutCodexToolChanges, type LocalRawImageOptions } from './responses-mapper.ts'
+import { StickyImageBudgetStore } from './common/sticky-image-budget.ts'
 import { disableCodexToolUpdate } from './model-catalog.ts'
 import { LlmError, normalizeGenerateOptions } from './common/llm-compat.ts'
 import { withStaticPrefixOrdering } from './common/prefix-stability.ts'
@@ -30,9 +31,13 @@ import type { CodexOutputVerbosity, CodexReasoningSummary } from '../shared/cont
 import {
   checkpointFromOutputItems,
   codexCompactionReplayMetadata,
+  codexCompactionPressure,
+  codexRemoteCompactionEnabled,
+  estimateCodexPayloadTokens,
+  latestCodexContextAnchor,
   noteCodexRemoteCompactionFailure,
   projectFreshCodexCompaction,
-  shouldCompactCodexPayload,
+  shouldCompactCodexTokens,
   withCodexCompactionTrigger,
   type CodexRemoteCompactionCheckpoint,
 } from './codex-remote-compaction.ts'
@@ -83,6 +88,8 @@ export interface ResponsesClientOptions {
   capabilities?: CodexWireCapabilityResolver
   /** Optional deployment override for cache-prefix behaviour. */
   promptCache?: PromptCacheOverride
+  /** 线路设置里的请求图片预算，部署环境变量仍然优先 */
+  maxImageBytes?: () => number | null
 }
 
 /**
@@ -94,6 +101,19 @@ export interface ResponsesClientOptions {
 export type CodexWireCapabilityResolver = (model: string) => CodexWireCapabilities
 
 const codexPrefixRequests = new PrefixRequestCoordinator()
+
+// 每个预算独立保存丢弃集合，调高设置后之前省略的图片才能回来
+const codexStickyImages = new Map<number, StickyImageBudgetStore>()
+// 旧策略可能已把最新图片永久丢弃，换版本号让这些会话重新计算一次
+const CODEX_IMAGE_BUDGET_POLICY_VERSION = 2
+function stickyImagesForBudget(maxBytes: number): StickyImageBudgetStore {
+  let store = codexStickyImages.get(maxBytes)
+  if (store === undefined) {
+    store = new StickyImageBudgetStore(`codex-${maxBytes}-v${CODEX_IMAGE_BUDGET_POLICY_VERSION}`)
+    codexStickyImages.set(maxBytes, store)
+  }
+  return store
+}
 
 function codexColdGroupKey(
   payload: Record<string, unknown>,
@@ -123,6 +143,7 @@ export class ResponsesClient {
   private readonly accountPool: CodexAccountPool | null
   private readonly codexStreamIdleTimeoutMs: number
   private readonly capabilities: CodexWireCapabilityResolver | undefined
+  private readonly maxImageBytes: () => number | null
   /**
    * Opaque backend routing state, keyed by a unique model-request nonce.
    * The host does not expose a reliable human-turn identity, so this is the
@@ -142,7 +163,7 @@ export class ResponsesClient {
   private readonly turnStates = new Map<string, TurnStateEntry>()
   constructor(
     private readonly oauth: OAuthService,
-    private readonly attachments: Pick<AttachmentStore, 'readImage'> & Partial<Pick<AttachmentStore, 'imageLimits'>>,
+    private readonly attachments: Pick<AttachmentStore, 'readImage'> & Partial<Pick<AttachmentStore, 'imageLimits' | 'readFileStream' | 'readImageRequest'>>,
     private readonly options: ResponsesClientOptions = {},
   ) {
     this.fetchFn = options.fetchFn ?? fetch
@@ -154,6 +175,7 @@ export class ResponsesClient {
     this.accountPool = options.accountPool ?? null
     this.codexStreamIdleTimeoutMs = options.codexStreamIdleTimeoutMs ?? DEFAULT_STREAM_IDLE_TIMEOUT_MS
     this.capabilities = options.capabilities
+    this.maxImageBytes = options.maxImageBytes ?? (() => null)
   }
 
   private readonly localRawImages: LocalRawImageOptions
@@ -164,6 +186,8 @@ export class ResponsesClient {
   ): AsyncIterable<StreamChunk> {
     const options = withStaticPrefixOrdering('codex-chatgpt', normalizeGenerateOptions(rawOptions), this.options.promptCache)
     const sessionId = stableSessionId(options.sessionId)
+    const imageBudget = maxRequestImageBytes(process.env, this.maxImageBytes())
+    const stickyImages = stickyImagesForBudget(imageBudget)
     const resolveCapabilities = capabilities ?? this.capabilities ?? defaultWireCapabilities
     // No reliable host turn identity is available: do not infer it from history.
     // This conservative fallback never replays state across model requests.
@@ -175,6 +199,8 @@ export class ResponsesClient {
     let strippedToolChanges = false
     let nativeCompaction: CodexRemoteCompactionCheckpoint | undefined
     let remoteCompactionAttempted = false
+    // 记录实际发出请求的估算值，回答把它与服务端计数一起持久化，供下一请求接着算
+    let sentPayloadTokens: number | undefined
     const statesToolChange = (candidate: { readonly messages: readonly { readonly role: string; readonly content?: unknown }[] }): boolean =>
       candidate.messages.some((message) => message.role === 'developer'
         && Array.isArray(message.content)
@@ -204,12 +230,22 @@ export class ResponsesClient {
           useResponsesLite,
           idNamespace: sessionId,
           ...(wireCapabilities.compHash == null ? {} : { compHash: wireCapabilities.compHash }),
+          imageBudget,
+          priorDroppedImageKeys: stickyImages.priorDroppedKeys(sessionId),
+          onImageKeysDropped: (keys) => stickyImages.record(sessionId, keys),
         },
       )
+      // 只有主回合会调度原生压缩，也只有它们需要支付估算成本
+      const payloadTokens = options.purpose === undefined && codexRemoteCompactionEnabled()
+        ? estimateCodexPayloadTokens(payload)
+        : undefined
       if (!remoteCompactionAttempted
         && nativeCompaction === undefined
-        && options.purpose === undefined
-        && shouldCompactCodexPayload(payload, wireCapabilities)) {
+        && payloadTokens !== undefined
+        && shouldCompactCodexTokens(
+          codexCompactionPressure(payloadTokens, latestCodexContextAnchor(attemptOptions.messages, attemptOptions.model)),
+          wireCapabilities,
+        )) {
         remoteCompactionAttempted = true
         try {
           nativeCompaction = await this.remoteCompact(
@@ -232,6 +268,8 @@ export class ResponsesClient {
         const opened = await this.send(payload, sessionId, turnKey, options.signal, useResponsesLite)
         response = opened.response
         release = opened.release
+        // 刚投影的压缩请求保留了回合尾部，后续请求会为 checkpoint 回答去掉它，计数不能作为锚点
+        sentPayloadTokens = nativeCompaction === undefined ? payloadTokens : undefined
         break
       } catch (error) {
         if (error instanceof LlmError && (error.code === 'NOT_FOUND' || (error as unknown as { status?: number }).status === 404)) {
@@ -277,7 +315,11 @@ export class ResponsesClient {
           undefined,
           activity,
           nativeCompaction,
-          { provider: 'codex-chatgpt', model: options.model },
+          {
+            provider: 'codex-chatgpt',
+            model: attemptOptions.model,
+            ...(sentPayloadTokens === undefined ? {} : { payloadTokens: sentPayloadTokens }),
+          },
         ),
         options.signal,
         this.codexStreamIdleTimeoutMs,
@@ -686,6 +728,8 @@ export async function* parseResponsesStream(
     readonly model?: string
     /** 让网关从终态帧读取计费扩展，不用复制整条 SSE 流。 */
     readonly onUsage?: (usage: unknown) => void
+    /** 本地对本次请求的估算，随服务端计数一起写入锚点 */
+    readonly payloadTokens?: number
   },
 ): AsyncIterable<StreamChunk> {
   if (response.body === null) throw new LlmError('Codex returned no response stream.', 'PROVIDER_ERROR')
@@ -706,6 +750,8 @@ export async function* parseResponsesStream(
   /** Whether the terminal event was an incomplete response, whatever it maps to. */
   let terminalIncomplete = false
   let usage: TokenUsage | null = null
+  /** 服务端报告的整段输入计数，含缓存 token */
+  let serverInputTokens: number | undefined
   let replayOutput: Array<Record<string, unknown>> = nativeCompaction === undefined
     ? []
     : [structuredClone(nativeCompaction.item)]
@@ -864,6 +910,7 @@ export async function* parseResponsesStream(
       const completed = record(event.response)
       options?.onUsage?.(completed?.usage)
       usage = mapUsage(record(completed?.usage))
+      serverInputTokens = number(record(completed?.usage)?.input_tokens)
       const output = completed?.output
       if (Array.isArray(output)) {
         const terminalOutput = output.filter((item): item is Record<string, unknown> => record(item) !== null)
@@ -980,6 +1027,11 @@ export async function* parseResponsesStream(
     }
   }
   if (usage !== null) yield { type: 'usage', usage }
+  const payloadTokens = options?.payloadTokens
+  const contextAnchor = payloadTokens !== undefined && Number.isSafeInteger(payloadTokens) && payloadTokens > 0
+    && serverInputTokens !== undefined && Number.isSafeInteger(serverInputTokens) && serverInputTokens > 0
+    ? { inputTokens: serverInputTokens, payloadTokens }
+    : undefined
   yield {
     type: 'finish',
     reason: validToolCount > 0 ? { kind: 'tool-calls' } : finalReason,
@@ -991,6 +1043,7 @@ export async function* parseResponsesStream(
         ...(nativeCompaction === undefined
           ? {}
           : { nativeCompaction: codexCompactionReplayMetadata(nativeCompaction) }),
+        ...(contextAnchor === undefined ? {} : { contextAnchor }),
       },
     },
   }
@@ -1115,4 +1168,3 @@ function number(value: unknown): number | undefined {
 function acceptIdentity(current: string, incoming: unknown): string {
   return typeof incoming === 'string' && incoming.length > 0 ? incoming : current
 }
-

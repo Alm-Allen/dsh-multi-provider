@@ -21,6 +21,7 @@ import {
 } from '../src/host/relayone/types.ts'
 import { RELAYONE_PROVIDER_ID } from '../src/shared/relayone-contracts.ts'
 import { resetRelayOneRemoteCompaction } from '../src/host/relayone/remote-compaction.ts'
+import { createResponsesAnchorScenario } from './support/responses-context-anchor.ts'
 
 const models = {
   object: 'list', data: [
@@ -525,6 +526,20 @@ describe('RelayOne adapter protocol integration', () => {
       { role: 'assistant', content: [{ type: 'output_text', text: 'ok' }] },
       { role: 'user', content: [{ type: 'input_text', text: 'after' }] },
     ])
+  })
+
+  it('MOSBRIDGE Responses 按服务端计数调度压缩，刚压缩的回答不写锚点', async () => {
+    const model = 'gpt-6-astra'
+    const scenario = createResponsesAnchorScenario(RELAYONE_PROVIDER_ID, model)
+    const fetchFn = catalogFetch(scenario.fetchFn)
+    const stores = fakeStores()
+    const catalog = new RelayOneCatalogManager(stores.store, { fetchFn })
+    await catalog.refresh(true)
+    const adapter = new RelayOneAdapter(stores.store, stores.settingsStore, catalog, { fetchFn })
+    await scenario.verify((turn, contextWindow) => {
+      stores.setSettings({ ...defaultRelayOneSettings(), contextWindowOverrides: { [model]: contextWindow } })
+      return adapter.stream(turn)
+    })
   })
 
   it('recompacts accumulated history and advances from checkpoint A to B', async () => {

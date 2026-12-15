@@ -738,10 +738,10 @@ export function claudeOriginalToolName(name: string, names?: ClaudeToolNames): s
 
 /**
  * Attachment seam this route needs: verified bytes for one durable image, and a
- * downscaled request version of one that is too large for this request. Every
- * harness generation in the peer range declares readImageRequest; a backend
- * that cannot derive request versions rejects the call, and that rejection is
- * handled like any other unreadable image.
+ * downscaled request version of one that is too large for this request. The
+ * current harness declares readImageRequest; a backend that cannot derive
+ * request versions rejects the call, and that rejection is handled like any
+ * other unreadable image.
  */
 export type AttachmentImageReader = Pick<AttachmentStore, 'readImage' | 'readImageRequest'>
 

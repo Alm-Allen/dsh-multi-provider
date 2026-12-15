@@ -12,7 +12,7 @@
 
 import { createHash } from 'node:crypto'
 import type { ContentBlock, GenerateOptions } from "./llm-compat.ts"
-import type { AttachmentStore, ImageAttachmentRef, ImageRequestTarget } from "@deepseek-ai/dsh-attachment"
+import type { AttachmentStore, ImageAttachmentRef } from "@deepseek-ai/dsh-attachment"
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
@@ -39,11 +39,14 @@ function isAbort(error: unknown, signal?: AbortSignal): boolean {
  * Attachment seam this route needs: verified bytes for one durable image, and a
  * downscaled request version of one that does not fit the image budget.
  *
- * The host attachment store declares readImageRequest; a backend that cannot
- * derive request versions rejects the call, and that rejection is handled like
- * any other unreadable image.
+ * The current harness declares readImageRequest; a backend that cannot derive
+ * request versions rejects the call, and that rejection is handled like any
+ * other unreadable image.
  */
 export type AttachmentImageReader = Pick<AttachmentStore, 'readImage' | 'readImageRequest'>
+
+/** Older harness generations can omit request-version projection; resolution then falls back to stored bytes. */
+export type AttachmentImageSource = Pick<AttachmentStore, 'readImage'> & Partial<Pick<AttachmentStore, 'readImageRequest'>>
 
 /** One durable user image resolved for an in-flight request, or proven unreadable. */
 export type ResolvedRequestImage =
@@ -309,6 +312,68 @@ export const REQUEST_IMAGE_MAX_EDGE = 1024
 const REQUEST_IMAGE_VERSION_MAX_BYTES = 256 * 1024
 
 /**
+ * Cross-generation request-image target accepted by every harness in the peer
+ * range:
+ * - DSH `0.2.3-alpha.1+` reads `width`, `height`, `maxImageBytes`, and `imageTargetBytes`
+ * - DSH `0.1.3`..`0.2.2-rc.5` reads `width`, `height`, and `maxBytes`
+ * - DSH `0.1.2-alpha.5` reads `maxPixels` and `maxBytes`
+ */
+export interface CompatImageRequestTarget {
+  width: number
+  height: number
+  maxImageBytes: number
+  imageTargetBytes: number
+  maxBytes: number
+  maxPixels?: number
+}
+
+/** Optional model-side caps applied on top of the long-edge target. */
+export interface ImageTargetLimit {
+  /** Maximum pixel area (width * height) of the derived request version. */
+  readonly maxPixels?: number
+  /** Square patch size used with `maxPatches`; both are ignored unless both are positive integers. */
+  readonly patchSize?: number
+  readonly maxPatches?: number
+}
+
+function positiveInteger(value: number | undefined): number | undefined {
+  return value !== undefined && Number.isSafeInteger(value) && value > 0 ? value : undefined
+}
+
+function targetFitsLimit(width: number, height: number, limit: ImageTargetLimit): boolean {
+  const maxPixels = positiveInteger(limit.maxPixels)
+  if (maxPixels !== undefined && width * height > maxPixels) return false
+  const patchSize = positiveInteger(limit.patchSize)
+  const maxPatches = positiveInteger(limit.maxPatches)
+  if (patchSize !== undefined && maxPatches !== undefined) {
+    if (Math.ceil(width / patchSize) * Math.ceil(height / patchSize) > maxPatches) return false
+  }
+  return true
+}
+
+/** Largest aspect-preserving integer size inside the edge and the optional model-side caps. */
+function limitedTargetSize(width: number, height: number, edge: number, limit: ImageTargetLimit): { width: number; height: number } {
+  const safeEdge = Math.max(1, Math.floor(edge))
+  const at = (scale: number): { width: number; height: number } => ({
+    width: Math.max(1, Math.round(width * scale)),
+    height: Math.max(1, Math.round(height * scale)),
+  })
+  const fits = (scale: number): boolean => {
+    const size = at(scale)
+    return Math.max(size.width, size.height) <= safeEdge && targetFitsLimit(size.width, size.height, limit)
+  }
+  if (fits(1)) return { width, height }
+  let low = 0
+  let high = 1
+  for (let step = 0; step < 48; step += 1) {
+    const mid = (low + high) / 2
+    if (fits(mid)) low = mid
+    else high = mid
+  }
+  return at(low)
+}
+
+/**
  * Request-version target for one stored image whose long edge is over the
  * ceiling, or undefined when it fits and is sent as stored.
  *
@@ -318,26 +383,87 @@ const REQUEST_IMAGE_VERSION_MAX_BYTES = 256 * 1024
 export function requestImageTarget(
   ref: ImageAttachmentRef,
   edge: number = REQUEST_IMAGE_MAX_EDGE,
-): ImageRequestTarget | undefined {
+  limit?: ImageTargetLimit,
+): (CompatImageRequestTarget & { maxPixels: number }) | undefined {
   const { width, height } = ref
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0) return undefined
-  if (Math.max(width, height) <= edge) return undefined
+  if (!Number.isFinite(edge) || edge < 1) return undefined
+  const safeEdge = Math.floor(edge)
   const byteLimits = {
+    maxBytes: REQUEST_IMAGE_VERSION_MAX_BYTES,
     maxImageBytes: REQUEST_IMAGE_VERSION_MAX_BYTES,
     imageTargetBytes: REQUEST_IMAGE_VERSION_MAX_BYTES,
   }
+  if (limit !== undefined) {
+    const size = limitedTargetSize(width, height, safeEdge, limit)
+    if (size.width >= width && size.height >= height) return undefined
+    return { width: size.width, height: size.height, maxPixels: size.width * size.height, ...byteLimits }
+  }
+  if (Math.max(width, height) <= safeEdge) return undefined
+  const maxPixels = Math.max(1, Math.floor(safeEdge * safeEdge * (Math.min(width, height) / Math.max(width, height))))
   return width >= height
-    ? { width: edge, height: Math.max(1, Math.round(edge * height / width)), ...byteLimits }
-    : { width: Math.max(1, Math.round(edge * width / height)), height: edge, ...byteLimits }
+    ? { width: safeEdge, height: Math.max(1, Math.round(safeEdge * height / width)), maxPixels, ...byteLimits }
+    : { width: Math.max(1, Math.round(safeEdge * width / height)), height: safeEdge, maxPixels, ...byteLimits }
+}
+
+/** Byte-bounded target for one image that cannot fit the request by itself. */
+export function requestImageByteTarget(
+  ref: ImageAttachmentRef,
+  budgetBytes: number,
+  edge: number = REQUEST_IMAGE_MAX_EDGE,
+  limit?: ImageTargetLimit,
+): (CompatImageRequestTarget & { maxPixels: number }) | undefined {
+  const { width, height } = ref
+  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0) return undefined
+  if (!Number.isFinite(edge) || edge < 1 || !Number.isFinite(budgetBytes) || budgetBytes <= 0) return undefined
+  const safeEdge = Math.floor(edge)
+  const size = limit === undefined
+    ? (() => {
+        const scale = Math.min(1, safeEdge / Math.max(width, height))
+        return {
+          width: Math.max(1, Math.round(width * scale)),
+          height: Math.max(1, Math.round(height * scale)),
+        }
+      })()
+    : limitedTargetSize(width, height, safeEdge, limit)
+  // Raw bytes whose base64 payload takes about half the request budget.
+  const bytes = Math.max(1, Math.floor(budgetBytes * 3 / 8))
+  if (!Number.isSafeInteger(bytes)) return undefined
+  return {
+    width: size.width,
+    height: size.height,
+    maxPixels: size.width * size.height,
+    maxBytes: bytes,
+    maxImageBytes: bytes,
+    imageTargetBytes: bytes,
+  }
+}
+
+/** Preserve the dimension policy; add byte reduction only when one stored image cannot fit alone. */
+export function requestImageTargetWithinBudget(
+  ref: ImageAttachmentRef,
+  budgetBytes: number,
+  edge: number = REQUEST_IMAGE_MAX_EDGE,
+  limit?: ImageTargetLimit,
+): CompatImageRequestTarget | undefined {
+  const dimensions = requestImageTarget(ref, edge, limit)
+  if (dimensions !== undefined) return dimensions
+  return base64Length(ref.bytes) <= budgetBytes ? undefined : requestImageByteTarget(ref, budgetBytes, edge, limit)
 }
 
 export function requestImageTargetOrOriginal(
   ref: ImageAttachmentRef,
   edge: number = REQUEST_IMAGE_MAX_EDGE,
-): ImageRequestTarget {
-  return requestImageTarget(ref, edge) ?? {
+  budgetBytes?: number,
+  limit?: ImageTargetLimit,
+): CompatImageRequestTarget {
+  const target = budgetBytes === undefined
+    ? requestImageTarget(ref, edge, limit)
+    : requestImageTargetWithinBudget(ref, budgetBytes, edge, limit)
+  return target ?? {
     width: ref.width,
     height: ref.height,
+    maxBytes: ref.bytes,
     maxImageBytes: ref.bytes,
     imageTargetBytes: ref.bytes,
   }
@@ -583,21 +709,31 @@ export function offloadRequestImagesWithStickyBudget(
   // hosted reference also carries no inline bytes, but retaining its zero-byte
   // entry preserves the request order of the inline images around it.
   const pending = new Map<string, number>()
+  let newestInlineKey: string | undefined
   for (const occurrence of collectImageOccurrences(options, images, maxImageBytes)) {
     if (allDroppedKeys.has(occurrence.key)) continue
     const bytes = inlineExcludedKeys?.has(occurrence.key) ? 0 : occurrence.bytes
     pending.set(occurrence.key, (pending.get(occurrence.key) ?? 0) + bytes)
+    // Occurrence order, not map order: a reused identity first seen early can
+    // still be the newest picture on the wire.
+    if (bytes > 0) newestInlineKey = occurrence.key
   }
   let total = 0
   for (const bytes of pending.values()) total += bytes
 
   const newlyDroppedKeys: string[] = []
   if (total > maxBytes) {
+    const newestInlineBytes = newestInlineKey === undefined ? 0 : pending.get(newestInlineKey) ?? 0
+    const keepNewest = newestInlineKey !== undefined && newestInlineBytes <= maxBytes
     // Oldest first, and only as many as the low mark asks for: the slack
     // between the two marks is what keeps the retained count stable.
     for (const [key, bytes] of pending) {
       if (total <= lowBytes) break
       if (bytes === 0) continue
+      // The low mark is a trim target, not licence to erase the newest picture: one
+      // image can exceed the low mark yet fit the high one. A reused identity can
+      // also be both old and newest, so protect its key and drop older keys first.
+      if (keepNewest && key === newestInlineKey) continue
       allDroppedKeys.add(key)
       newlyDroppedKeys.push(key)
       total -= bytes
@@ -668,9 +804,11 @@ export function requestHasSendableImage(options: GenerateOptions, images?: Resol
  */
 export async function resolveRequestImages(
   options: GenerateOptions,
-  attachments: AttachmentImageReader | undefined,
+  attachments: AttachmentImageSource | undefined,
   signal?: AbortSignal,
   edge: number = REQUEST_IMAGE_MAX_EDGE,
+  budgetBytes?: number,
+  limit?: ImageTargetLimit,
 ): Promise<ResolvedRequestImages> {
   const refs = new Map<string, ImageAttachmentRef>()
   for (const message of options.messages) collectImageRefs(message.content, refs)
@@ -683,15 +821,28 @@ export async function resolveRequestImages(
       return
     }
     try {
-      const target = requestImageTarget(ref, edge)
-      if (target !== undefined) {
-        const version = await attachments.readImageRequest(ref, target, signal)
-        // The SAME effective ceiling that shaped the target: a version over it is
-        // a store that ignored the request, not a targeted downscale.
-        resolved.set(attachmentId, Math.max(version.width, version.height) > edge
-          ? { kind: 'unavailable' }
-          : { kind: 'inline', mediaType: version.mediaType, data: Buffer.from(version.data).toString('base64') })
-        return
+      const dimensions = requestImageTarget(ref, edge, limit)
+      const target = budgetBytes === undefined
+        ? dimensions
+        : requestImageTargetWithinBudget(ref, budgetBytes, edge, limit)
+      if (target !== undefined && attachments.readImageRequest !== undefined) {
+        try {
+          const version = await attachments.readImageRequest(ref, target, signal)
+          // Validate against the same effective ceiling used for the target; over it means
+          // the store ignored the request.
+          if (Math.max(version.width, version.height) <= Math.max(target.width, target.height)) {
+            resolved.set(attachmentId, { kind: 'inline', mediaType: version.mediaType, data: Buffer.from(version.data).toString('base64') })
+            return
+          }
+          if (dimensions !== undefined || budgetBytes === undefined) {
+            resolved.set(attachmentId, { kind: 'unavailable' })
+            return
+          }
+        } catch (error) {
+          if (dimensions !== undefined || budgetBytes === undefined || isAbort(error, signal)) throw error
+          // A byte-only projection is an optimisation. Fall back to the original so the
+          // ordinary budget pass can still omit it visibly instead of calling it unreadable.
+        }
       }
       const stored = await attachments.readImage(ref, signal)
       resolved.set(attachmentId, {

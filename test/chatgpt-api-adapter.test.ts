@@ -12,6 +12,7 @@ import { ChatGptApiCacheStats } from '../src/host/chatgpt-api/cache-stats.ts'
 import { ChatGptApiAffinityStore } from '../src/host/chatgpt-api/affinity-store.ts'
 import { ChatGptApiCatalogManager } from '../src/host/chatgpt-api/catalog-manager.ts'
 import { ChatGptApiSettingsStore, defaultChatGptApiSettings } from '../src/host/chatgpt-api/token-store.ts'
+import { oversizedAttachment, screenshotMessages } from './support/request-image-fixtures.ts'
 
 const MODEL = 'gpt-6.2-sol'
 let home = ''
@@ -79,6 +80,35 @@ describe('ChatGPT API adapter', () => {
     expect(body.stream).toBe(true)
     expect(body.store).toBe(false)
     expect(body.context_management).toEqual([{ type: 'compaction', compact_threshold: 450_000 }])
+  })
+
+  it('按图片预算向宿主申请请求版本，并把派生的 WebP 发到 Responses', async () => {
+    await pool.saveAccount({ baseUrl: 'https://api.openai.com', apiKey: 'sk-one' })
+    const { ref, attachments } = oversizedAttachment()
+    const fetchFn = vi.fn<typeof fetch>(async () => sse())
+    const adapter = new ChatGptApiAdapter(pool, settingsStore, catalog, { fetchFn, attachments })
+    const target = adapter.imageRequestTarget('chatgpt-api', MODEL, ref)
+    expect(target).toMatchObject({ width: 800, height: 600, maxBytes: 562_500, maxImageBytes: 562_500, imageTargetBytes: 562_500 })
+
+    await collect(adapter.stream({
+      ...options(), messages: [{ role: 'user', content: [{ type: 'image', attachment: ref }] }],
+    }))
+
+    expect(attachments.readImageRequest).toHaveBeenCalledWith(ref, target, expect.any(AbortSignal))
+    expect(attachments.readImage).not.toHaveBeenCalled()
+    const body = JSON.parse(String(fetchFn.mock.calls[0]?.[1]?.body))
+    expect(body.input).toContainEqual({ role: 'user', content: [{ type: 'input_image', image_url: 'data:image/webp;base64,AQID' }] })
+  })
+
+  it('把工具返回的超限截图缩小后随工具结果发送', async () => {
+    await pool.saveAccount({ baseUrl: 'https://api.openai.com', apiKey: 'sk-one' })
+    const { ref, attachments } = oversizedAttachment()
+    const fetchFn = vi.fn<typeof fetch>(async () => sse())
+    const adapter = new ChatGptApiAdapter(pool, settingsStore, catalog, { fetchFn, attachments })
+    await collect(adapter.stream({ ...options(), messages: screenshotMessages('chatgpt-api', MODEL, ref) }))
+    expect(attachments.readImageRequest).toHaveBeenCalledOnce()
+    const body = JSON.parse(String(fetchFn.mock.calls[0]?.[1]?.body))
+    expect(JSON.stringify(body.input)).toContain('data:image/webp;base64,AQID')
   })
 
   it('resolves a GPT model at the Codex-scale window and planning reservation', async () => {

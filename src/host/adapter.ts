@@ -81,12 +81,17 @@ export class CodexChatGptAdapter extends LlmAdapter {
     // fallback model resolved against a listing the request never saw is a
     // request whose shape was decided by a catalog that is no longer current.
     const catalog = await this.catalog(signal)
+    // 与本次列表一起读取覆盖值，原生压缩按与 DSH 计量相同的窗口调度
+    const overrides = { ...this.contextWindowOverrides() }
     return {
       model: resolveCodexModel(model, this.preferences, catalog),
       // The resolver takes the model, because a 404 fallback moves the request
       // to another one that may speak another protocol.
       // Follow the session's effort here, before the mapper builds the body.
-      stream: (options) => this.client.stream(this.effortMemory.follow(options), (id) => resolveCodexWireCapabilities(id, catalog)),
+      stream: (options) => this.client.stream(
+        this.effortMemory.follow(options),
+        (id) => resolveCodexWireCapabilities(id, catalog, overrides),
+      ),
     }
   }
 
@@ -94,7 +99,14 @@ export class CodexChatGptAdapter extends LlmAdapter {
     // The direct path cannot bind a listing to the call, so it uses the one
     // already held: no network call on the hot path, and the live listing
     // still outranks the shipped table.
-    return this.client.stream(this.effortMemory.follow(options), (id) => resolveCodexWireCapabilities(id, getCachedCatalog()))
+    return this.client.stream(
+      this.effortMemory.follow(options),
+      (id) => resolveCodexWireCapabilities(id, getCachedCatalog(), this.contextWindowOverrides()),
+    )
+  }
+
+  private contextWindowOverrides(): Readonly<Record<string, number>> | undefined {
+    return this.preferences?.status().contextWindowOverrides
   }
 }
 

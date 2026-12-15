@@ -46,7 +46,7 @@ export type CommandContribution = HarnessCommandContribution & {
  *
  * 它来自 `@deepseek-ai/dsh-client-ui-input-trigger/client` 的
  * `ClientSessionContext`，那个包同样只提供类型、同样不是本插件的直接依赖；而这个
- * 形状只有一个字段，抄一行比再挂一个 peer 便宜。
+ * 形状只有一个字段，抄一行比再挂一个开发依赖便宜。
  */
 export interface CommandSessionContext {
   /** 会话身份。宿主不交出 provider、也不交出 RPC —— 见 video-command.ts 顶部。 */

@@ -38,7 +38,7 @@ export const CODEARTS_FALLBACK_MODELS: readonly CodeartsCatalogEntry[] = [
   entry('OpenPangu-2.0-Flash', 'OpenPangu 2.0 Flash', 32_000, 4_000, true),
   entry('deepseek-v4-flash', 'DeepSeek V4 Flash', 131_072, 65_536, false),
   entry('deepseek-v4-pro', 'DeepSeek V4 Pro', 131_072, 65_536, false),
-  // 裸别名是 131K 的文本模型；只有带日期的 -1017 别名才是 1M 多模态变体。
+  // 裸别名是 131K 的文本模型；带日期的 -1017、-1214 等快照是单独的 1M 多模态变体，由实时目录发现。
   // 上游同样对裸别名拒收图片，所以这里既不给 1M 窗口也不声明图像
   entry('deepseek-v4.1-flash', 'DeepSeek V4.1 Flash', 131_072, 65_536, false),
   entry('Qwen3-VL-235B', 'Qwen3 VL 235B', 128_000, 8_000, true),

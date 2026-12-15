@@ -18,6 +18,7 @@ import {
   type OpenDesignCredentials,
 } from '../src/host/opendesign/token-store.ts'
 import type { GenerateOptions } from '@deepseek-ai/dsh-llm'
+import { oversizedAttachment } from './support/request-image-fixtures.ts'
 
 class MemoryBackend<T> {
   private data: unknown = null
@@ -370,7 +371,7 @@ describe('OpenDesignAdapter plan filter', () => {
 /**
  * The wire-level seams that live at the adapter boundary rather than in the
  * mapper: the tool-update capability it advertises, the request image budget it
- * applies before resolving attachments, and the ordering refusal it raises
+ * applies after resolving attachments, and the ordering refusal it raises
  * before a request can leave the process.
  */
 describe('OpenDesignAdapter wire seams', () => {
@@ -380,6 +381,22 @@ describe('OpenDesignAdapter wire seams', () => {
     expect((resolved as unknown as { toolUpdate?: string }).toolUpdate).toBe('in-history')
   })
 
+  it('长边未超限时仍按单图字节预算缩小，再发送派生版本', async () => {
+    await pool.addAccount({ kind: 'api-key', apiKey: 'od_good' }, 'main')
+    const { ref, attachments } = oversizedAttachment()
+    const fetchFn = vi.fn<typeof fetch>(async () => sse('data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n'))
+    const adapter = new OpenDesignAdapter(settings, { fetchFn, accountPool: pool, attachments })
+    await collect(adapter, {
+      provider: 'opendesign', model: 'gpt-6-luna', signal: new AbortController().signal,
+      messages: [{ role: 'user', content: [{ type: 'image', attachment: ref }] }],
+    })
+
+    expect(attachments.readImageRequest).toHaveBeenCalledWith(ref, expect.objectContaining({ maxImageBytes: 562_500 }), expect.any(AbortSignal))
+    expect(attachments.readImage).not.toHaveBeenCalled()
+    const body = JSON.parse(String(fetchFn.mock.calls[0]?.[1]?.body))
+    expect(body.messages).toContainEqual({ role: 'user', content: [{ type: 'image_url', image_url: { url: 'data:image/webp;base64,AQID' } }] })
+  })
+
   it('drops the oldest image when the request payload really exceeds the shared budget', async () => {
     await pool.addAccount({ kind: 'api-key', apiKey: 'od_good' }, 'main')
     let sent: Record<string, unknown> | undefined
@@ -387,9 +404,7 @@ describe('OpenDesignAdapter wire seams', () => {
       sent = JSON.parse(String(init?.body)) as Record<string, unknown>
       return sse('data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n')
     }) as unknown as typeof fetch
-    // 1.2 MB stored encodes to ~1.6 MB of base64 on the wire: that is the length
-    // the budget is about, and both images are sent as stored (both fit the
-    // long-edge ceiling, so no smaller request version exists).
+    // 派生失败后，原图的 1.6 MB base64 仍需参与预算
     const big = Buffer.alloc(1_200_000, 9)
     const small = Buffer.alloc(1024, 7)
     const attachments = {
@@ -400,9 +415,7 @@ describe('OpenDesignAdapter wire seams', () => {
           data,
         }
       },
-      async readImageRequest() {
-        throw new Error('no downscale is expected for an image inside the long-edge ceiling')
-      },
+      readImageRequest: vi.fn(async () => { throw new Error('projection unavailable') }),
     }
     const adapter = new OpenDesignAdapter(settings, {
       fetchFn,
@@ -426,6 +439,7 @@ describe('OpenDesignAdapter wire seams', () => {
       },
     ]
     await collect(adapter, { model: 'gpt-6-luna', signal: new AbortController().signal, messages } as unknown as GenerateOptions)
+    expect(attachments.readImageRequest).toHaveBeenCalledOnce()
     const wire = JSON.stringify(sent?.messages)
     // The oldest occurrence is the one replaced, and it is replaced by the
     // shared placeholder rather than by an unreadable-image notice.

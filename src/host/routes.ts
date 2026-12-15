@@ -13,6 +13,7 @@ import type {
 } from '../shared/contracts.ts'
 import { contextWindowLimitForModel, isCodexModelId } from '../shared/model-catalog.ts'
 import { LINE_PROXY_PROVIDER_IDS } from '../shared/contracts.ts'
+import { isCodexImageByteBudget } from '../shared/codex-image-budget.ts'
 import {
   isCodexReasoningSummary,
   normalizeNoProxyList,
@@ -471,6 +472,12 @@ function readPreferencesUpdate(value: Record<string, unknown>, current: ReturnTy
   if ('enabled' in value) {
     if (typeof value.enabled !== 'boolean') throw new PreferenceError('enabled must be a boolean.')
     patch.enabled = value.enabled
+  }
+  if ('maxImageBytes' in value) {
+    if (value.maxImageBytes !== null && !isCodexImageByteBudget(value.maxImageBytes)) {
+      throw new PreferenceError('maxImageBytes must be a positive integer, or null to restore the default.')
+    }
+    patch.maxImageBytes = value.maxImageBytes
   }
   if ('visibleModelIds' in value) {
     if (!Array.isArray(value.visibleModelIds) || !value.visibleModelIds.every(isCodexModelId)) throw new PreferenceError('visibleModelIds must be an array of supported Codex models.')

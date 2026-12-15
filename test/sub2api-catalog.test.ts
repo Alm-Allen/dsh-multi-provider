@@ -19,6 +19,21 @@ function settings(overrides: Partial<Sub2ApiSettings> = {}): Sub2ApiSettings {
 }
 
 describe('Sub2API catalog', () => {
+  it('fills exact 1214 metadata without inheriting it into other DeepSeek ids', () => {
+    const [current, previous, unknown] = parseSub2ApiModelListing({ data: [
+      { id: 'deepseek-v4.1-flash-1214' },
+      { id: 'deepseek-v4.1-flash-1017' },
+      { id: 'deepseek-v4.1-flash-1214-fast' },
+    ] })
+    expect(current).toMatchObject({
+      id: 'deepseek-v4.1-flash-1214', name: 'DeepSeek V4.1 Flash 1214', vendor: 'deepseek', protocol: 'chat',
+      contextWindow: 1_000_000, maxOutputTokens: 128_000, supportsImages: true,
+      reasoningEfforts: ['low', 'high', 'max'], defaultReasoningEffort: 'high',
+    })
+    expect(previous).toMatchObject({ contextWindow: 128_000, maxOutputTokens: 8_192, supportsImages: false, reasoningEfforts: [] })
+    expect(unknown).toMatchObject({ contextWindow: 128_000, maxOutputTokens: 8_192, supportsImages: false, reasoningEfforts: [] })
+  })
+
   it('normalizes a deployment URL and strips the documented /v1 suffix', () => {
     expect(normalizeSub2ApiBaseUrl('https://sub2api.example.com/v1/')).toEqual({ ok: true, value: 'https://sub2api.example.com' })
     expect(normalizeSub2ApiBaseUrl('http://127.0.0.1:8080/gateway/v1')).toEqual({ ok: true, value: 'http://127.0.0.1:8080/gateway' })

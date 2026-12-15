@@ -8,6 +8,8 @@ import { CommandCodeAccountPool, parseCommandCodePoolData } from '../src/host/co
 import { FileCredentialStore, FileModelSettingsStore, type CommandCodeCredentials } from '../src/host/command-code/token-store.ts'
 import { clearCachedCatalog } from '../src/host/command-code/client.ts'
 import { PROVIDER_URL } from './support/command-code-fixtures.ts'
+import { oversizedAttachment, screenshotMessages } from './support/request-image-fixtures.ts'
+import type { AttachmentImageReader } from '../src/host/common/request-images.ts'
 
 function tmp(prefix: string): string {
   return path.join(os.tmpdir(), `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2)}.json`)
@@ -65,6 +67,7 @@ function buildAdapter(
     contextWindowOverrides?: Record<string, number>
     defaultReasoningEffort?: 'low' | 'medium' | 'high' | 'max' | null
     zeroDataRetention?: boolean
+    attachments?: AttachmentImageReader
   } = {},
   accountPool?: CommandCodeAccountPool,
 ) {
@@ -80,6 +83,7 @@ function buildAdapter(
   const adapter = new CommandCodeAdapter(store, modelSettings, undefined, {
     loadCatalog: async () => CATALOG,
     zeroDataRetention: overrides.zeroDataRetention,
+    attachments: overrides.attachments,
   }, accountPool)
   return { adapter, store, modelSettings }
 }
@@ -233,6 +237,29 @@ describe('CommandCodeAdapter catalog', () => {
     const resolved = await adapter.resolveModel('command-code', 'gpt-6-astra')
     expect(resolved.context).toEqual({ contextWindow: 272_000 })
     expect(resolved.defaultMaxTokens).toBe(32_768)
+  })
+
+  it('工具截图的 base64 超过 12 MiB 时按本线路预算派生请求版本', async () => {
+    const { ref, attachments } = oversizedAttachment(9 * 1024 * 1024 + 1)
+    const { adapter, store } = buildAdapter({ attachments })
+    vi.spyOn(store, 'read').mockResolvedValue({ apiKey: 'cmd_key' })
+    const fetchFn = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => sseResponse([
+      { type: 'response.completed', response: { output: [
+        { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'ok' }] },
+      ] } },
+    ]))
+    for await (const chunk of adapter.stream({
+      provider: 'command-code', model: RESPONSES_MODEL,
+      messages: screenshotMessages('command-code', RESPONSES_MODEL, ref),
+    })) void chunk
+
+    expect(attachments.readImageRequest).toHaveBeenCalledWith(ref, expect.objectContaining({
+      width: 800, height: 600, maxBytes: 4_718_592, maxImageBytes: 4_718_592, imageTargetBytes: 4_718_592,
+    }), expect.any(AbortSignal))
+    expect(attachments.readImage).not.toHaveBeenCalled()
+    const body = JSON.parse(String(fetchFn.mock.calls[0]?.[1]?.body))
+    expect(body.input).toContainEqual(expect.objectContaining({ type: 'function_call_output', call_id: 'call_1' }))
+    expect(body.input).toContainEqual({ role: 'user', content: [{ type: 'input_image', image_url: 'data:image/webp;base64,AQID' }] })
   })
 
   it('sends an inline image to a vision-capable open-weight model', async () => {

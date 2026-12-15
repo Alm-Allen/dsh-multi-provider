@@ -3,12 +3,16 @@ import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
 import { OAuthService } from '../src/host/oauth-service.ts'
 import { ResponsesClient } from '../src/host/responses-client.ts'
 import { MemoryTokenStore } from '../src/host/token-store.ts'
+import type { Message } from '../src/host/common/llm-compat.ts'
+import { createResponsesAnchorScenario } from './support/responses-context-anchor.ts'
 import {
   checkpointFromMetadata,
   checkpointFromOutputItems,
+  codexCompactionPressure,
   codexRemoteCompactionEnabled,
   codexRemoteCompactionThreshold,
   estimateCodexPayloadTokens,
+  latestCodexContextAnchor,
   projectFreshCodexCompaction,
   resetCodexRemoteCompaction,
   shouldCompactCodexPayload,
@@ -48,6 +52,55 @@ describe('Codex remote compaction v2', () => {
     const tool = { input: [{ type: 'function_call_output', output: [large, large] }] }
     expect(estimateCodexPayloadTokens(tool)).toBeGreaterThan(estimate * 1.9)
     expect(estimateCodexPayloadTokens(tool)).toBeLessThan(estimate * 2.1)
+  })
+
+  it('按服务端计数加估算增量计算压力，历史缩短时限制扣减比例', () => {
+    const overestimated = { inputTokens: 60_000, payloadTokens: 100_000 }
+    expect(codexCompactionPressure(120_000, null)).toBe(120_000)
+    expect(codexCompactionPressure(100_000, overestimated)).toBe(60_000)
+    expect(codexCompactionPressure(110_000, overestimated)).toBe(70_000)
+    expect(codexCompactionPressure(50_000, overestimated)).toBe(30_000)
+    expect(codexCompactionPressure(90_000, { inputTokens: 120_000, payloadTokens: 100_000 })).toBe(110_000)
+  })
+
+  it('按校正后的压力判断是否达到窗口的 90%，保留目录给出的更低阈值', () => {
+    const payload = { input: [{ role: 'user', content: 'x'.repeat(4_000) }] }
+    const payloadTokens = estimateCodexPayloadTokens(payload)
+    const window = { contextWindow: 1_000 }
+    expect(shouldCompactCodexPayload(payload, window, {})).toBe(true)
+    expect(shouldCompactCodexPayload(payload, window, {}, { inputTokens: 899, payloadTokens })).toBe(false)
+    expect(shouldCompactCodexPayload(payload, window, {}, { inputTokens: 900, payloadTokens })).toBe(true)
+    expect(shouldCompactCodexPayload(payload, { ...window, autoCompactTokenLimit: 800 }, {}, { inputTokens: 800, payloadTokens })).toBe(true)
+    expect(shouldCompactCodexPayload(payload, { contextWindow: 2_000 }, {}, { inputTokens: 1_800, payloadTokens })).toBe(true)
+  })
+
+  it('只认最近一次回答，换线路、换模型或缺失有效计数时不回溯旧锚点', () => {
+    const model = 'gpt-6.3-astra'
+    const provider = 'codex-chatgpt'
+    const anchor = { inputTokens: 10, payloadTokens: 20 }
+    const answer = (response: unknown, sourceProvider = provider): Message => ({
+      role: 'assistant', content: [],
+      source: { kind: 'model', provider: sourceProvider, replayState: { response } },
+    })
+    const response = { provider, model, contextAnchor: anchor }
+    const user: Message = { role: 'user', content: [{ type: 'text', text: 'next' }] }
+    const history = [answer(response), user]
+    expect(latestCodexContextAnchor([user], model)).toBeNull()
+    expect(latestCodexContextAnchor(history, model)).toEqual(anchor)
+    const newer = { inputTokens: 60, payloadTokens: 80 }
+    expect(latestCodexContextAnchor([...history, answer({ ...response, contextAnchor: newer }), user], model)).toEqual(newer)
+    const invalidAnswerList: Message[] = [
+      { role: 'assistant', content: [] },
+      answer({ provider, model }),
+      answer({ ...response, model: 'gpt-6.2-astra' }),
+      answer(response, 'sub2api'),
+      answer({ ...response, provider: 'relayone' }),
+      answer({ ...response, contextAnchor: { ...anchor, inputTokens: 0 } }),
+      answer({ ...response, contextAnchor: { ...anchor, payloadTokens: 1.5 } }),
+    ]
+    for (const latest of invalidAnswerList) {
+      expect(latestCodexContextAnchor([...history, latest, user], model), JSON.stringify(latest)).toBeNull()
+    }
   })
 
   it('keeps the static head and latest user turn around a fresh checkpoint', () => {
@@ -179,6 +232,29 @@ describe('Codex remote compaction v2', () => {
     expect(thirdInput.filter(item => item.type === 'compaction')).toEqual([compaction])
     expect(JSON.stringify(thirdInput)).not.toContain('old task')
     expect(JSON.stringify(thirdInput)).toContain('next task')
+  })
+
+  it('Codex Responses 按服务端计数调度压缩，刚压缩的回答不写锚点', async () => {
+    const scenario = createResponsesAnchorScenario('codex-chatgpt', 'gpt-6.2-astra')
+    const client = await clientWith(scenario.fetchFn)
+    await scenario.verify((turn, contextWindow) => client.stream(turn, () => ({
+      ...capabilities, contextWindow, autoCompactTokenLimit: null,
+    })))
+  })
+
+  it('404 回退后按实际回答的模型记录计数锚点', async () => {
+    const requestedModelList: string[] = []
+    const client = await clientWith(async (_url, init) => {
+      const { model } = JSON.parse(String(init?.body))
+      requestedModelList.push(model)
+      if (model === 'gpt-5.6-sol') return new Response('model not found', { status: 404 })
+      return sse([{ type: 'response.completed', response: { output: [], usage: { input_tokens: 200, output_tokens: 1 } } }])
+    })
+    const chunks = await collect(client.stream({ ...options('hello'), model: 'gpt-5.6-sol' }))
+    expect(requestedModelList).toEqual(['gpt-5.6-sol', 'gpt-5.6-terra'])
+    expect(chunks.find(chunk => chunk.type === 'finish')?.replayState?.response).toMatchObject({
+      model: 'gpt-5.6-terra', contextAnchor: { inputTokens: 200 },
+    })
   })
 
   it('falls back to the untouched full window after a definite remote-v2 refusal', async () => {

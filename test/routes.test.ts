@@ -12,7 +12,7 @@ import { PoolStorageSettings } from '../src/host/common/pool-storage-settings.ts
 import { configurePoolStorage, resetPoolStorage } from '../src/host/common/pool-storage.ts'
 import { MemoryTokenStore } from '../src/host/token-store.ts'
 import { UsageService } from '../src/host/usage-service.ts'
-import type { SubscriptionPreferenceStore } from '../src/host/preferences.ts'
+import { registerPreferenceStore, type SubscriptionPreferenceStore } from '../src/host/preferences.ts'
 
 const servers: http.Server[] = []
 const fixtures: string[] = []
@@ -29,6 +29,49 @@ afterEach(async () => {
 })
 
 describe('host routes', () => {
+  it('Codex 图片预算经同源 API 保存和清除，拒绝非法值且不改变既有设置', async () => {
+    const preferences = registerPreferenceStore()
+    await preferences.hydrate()
+    const oauth = new OAuthService(new MemoryTokenStore())
+    const usage = new UsageService(oauth, { fetchFn: async () => Response.json({}) })
+    const routeList: Array<{ kind: string; handler: http.RequestListener }> = []
+    const ctx = {
+      webServer: {
+        register(route: { kind: string; handler: http.RequestListener }) {
+          routeList.push(route)
+          return () => undefined
+        },
+      },
+    }
+    const dispose = registerRoutes(ctx as never, oauth, usage, preferences, undefined, undefined, undefined, undefined, { adoptPaths: [] })
+    try {
+      const { server, origin } = await serve(routeList.find(route => route.kind === 'prefix')!.handler)
+      servers.push(server)
+      const update = (maxImageBytes: unknown, requestOrigin = origin) => fetch(`${origin}${ROUTE_PREFIX}/preferences/update`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: requestOrigin },
+        body: JSON.stringify({ maxImageBytes }),
+      })
+      const saved = await update(8_388_608)
+      expect(saved.status).toBe(200)
+      expect(await saved.json()).toMatchObject({ ok: true, value: { maxImageBytes: 8_388_608 } })
+      expect((await update(1, 'https://other.example')).status).toBe(403)
+      for (const invalid of [0, -1, 1.5, '4096', false, Number.MAX_SAFE_INTEGER + 1]) {
+        const rejected = await update(invalid)
+        expect(rejected.status).toBe(400)
+        expect(await rejected.json()).toMatchObject({ ok: false, error: { code: 'bad-request', message: expect.stringContaining('maxImageBytes') } })
+      }
+      const status = await fetch(`${origin}${ROUTE_PREFIX}/status`)
+      expect(await status.json()).toMatchObject({ ok: true, value: { preferences: { maxImageBytes: 8_388_608 } } })
+      const cleared = await update(null)
+      expect(cleared.status).toBe(200)
+      expect(await cleared.json()).toMatchObject({ ok: true, value: { maxImageBytes: null } })
+    } finally {
+      dispose()
+      oauth.dispose()
+    }
+  })
+
   it('returns masked status and rejects cross-origin mutations', async () => {
     const store = new MemoryTokenStore()
     await store.save({

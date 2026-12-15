@@ -297,6 +297,8 @@ export class OpenDesignAdapter extends LlmAdapter {
       normalized,
       this.options.attachments as AttachmentImageReader | undefined,
       signal,
+      undefined,
+      MAX_REQUEST_IMAGE_BYTES,
     ).catch((error) => {
       if (signal.aborted) throw new LlmError('OpenDesign request aborted by caller', 'ABORTED', { cause: error })
       return NO_RESOLVED_IMAGES

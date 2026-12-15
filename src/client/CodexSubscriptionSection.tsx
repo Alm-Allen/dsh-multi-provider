@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import type { CodexReasoningSummary, DeviceLoginDto, PluginStatusDto, PoolStorageDto, PoolStorageMode, QuotaBucketDto, QuotaWindowDto, SearchProviderPreference, SubscriptionPreferencesUpdateDto } from '../shared/contracts.ts'
 import { CODEX_MODEL_CATALOG, DEFAULT_VISIBLE_CODEX_MODEL_IDS, GPT_56_MAX_CONTEXT_WINDOW, contextWindowLimitForModel, resolveCodexCatalogEntry } from '../shared/model-catalog.ts'
+import { DEFAULT_CODEX_MAX_IMAGE_BYTES } from '../shared/codex-image-budget.ts'
 import type { CodexModelId } from '../shared/model-catalog.ts'
 import { SubscriptionApi, parseLoginEvent } from './api.ts'
 import { LineProxySection, type LineProxySnapshot } from './common/LineProxySection.tsx'
@@ -98,6 +99,7 @@ export function CodexSubscriptionSection({ t }: Props): React.JSX.Element {
   const [resetCreditNotice, setResetCreditNotice] = useState<string | null>(null)
   const [connection, setConnection] = useState<{ latencyMs: number; checkedAt: number } | null>(null)
   const [contextDrafts, setContextDrafts] = useState<Record<string, string>>({})
+  const [imageBudgetDraft, setImageBudgetDraft] = useState<string | null>(null)
 
   const load = useCallback(async (quiet = false) => {
     if (!quiet) setError(null)
@@ -358,6 +360,22 @@ export function CodexSubscriptionSection({ t }: Props): React.JSX.Element {
     setContextDrafts((drafts) => ({ ...drafts, [model]: formatCapacity(resolveCodexCatalogEntry(model).contextWindow) }))
   }
 
+  const updateImageBudget = async (): Promise<void> => {
+    const effective = status?.preferences.maxImageBytes ?? DEFAULT_CODEX_MAX_IMAGE_BYTES
+    const parsed = parseImageBudgetMb(imageBudgetDraft ?? formatImageBudgetMb(effective))
+    if (parsed === null) {
+      setError(t('imageBudgetInvalid'))
+      return
+    }
+    await updatePreferences({ maxImageBytes: parsed })
+    setImageBudgetDraft(null)
+  }
+
+  const resetImageBudget = async (): Promise<void> => {
+    await updatePreferences({ maxImageBytes: null })
+    setImageBudgetDraft(null)
+  }
+
   /** Clear every stored override, including models the picker no longer shows. */
   const resetAllContextWindows = async (): Promise<void> => {
     const models = Object.keys(status?.preferences.contextWindowOverrides ?? {})
@@ -558,6 +576,10 @@ export function CodexSubscriptionSection({ t }: Props): React.JSX.Element {
   // Only checked models get a context row, in catalog order.
   const contextModels = CODEX_MODEL_CATALOG.filter((entry) => visibleModelIds.some((id) => id === entry.id))
   const overrideCount = Object.keys(preferences?.contextWindowOverrides ?? {}).length
+  const effectiveImageBytes = preferences?.maxImageBytes ?? DEFAULT_CODEX_MAX_IMAGE_BYTES
+  const imageBudgetValue = imageBudgetDraft ?? formatImageBudgetMb(effectiveImageBytes)
+  const imageBudgetDirty = imageBudgetDraft !== null
+    && imageBudgetDraft.trim() !== formatImageBudgetMb(effectiveImageBytes)
   return <section className="dsha-page" aria-labelledby="dsh-codex-title">
     <header>
       <h2 id="dsh-codex-title" className="dsh-codex-title">{t('title')}</h2>
@@ -836,6 +858,31 @@ export function CodexSubscriptionSection({ t }: Props): React.JSX.Element {
             <option value="none">{t('summaryNone')}</option>
           </select>
         </div>
+        <div className="dsha-pref-row">
+          <div>
+            <strong>{t('imageBudget')}</strong>
+            <p className="dsha-muted">{t('imageBudgetHint').replace('{default}', formatImageBudgetMb(DEFAULT_CODEX_MAX_IMAGE_BYTES))}</p>
+          </div>
+          <span className="dsha-capacity-control">
+            <input
+              id="dsh-codex-image-budget"
+              type="text"
+              inputMode="decimal"
+              value={imageBudgetValue}
+              disabled={busy !== null}
+              aria-label={t('imageBudget')}
+              onChange={(event) => setImageBudgetDraft(event.currentTarget.value)}
+              onKeyDown={(event) => {
+                if (event.key !== 'Enter' || !imageBudgetDirty) return
+                event.preventDefault()
+                void updateImageBudget()
+              }}
+            />
+            <small>{t('imageBudgetUnit')}</small>
+            <button className="dsha-context-save" type="button" aria-label={t('imageBudget') + ' ' + t('save')} disabled={busy !== null || !imageBudgetDirty} onClick={() => void updateImageBudget()}>{t('save')}</button>
+            <button className="dsha-context-save dsha-context-reset" type="button" aria-label={t('imageBudget') + ' ' + t('contextWindowReset')} disabled={busy !== null || preferences?.maxImageBytes == null} onClick={() => void resetImageBudget()}>{t('contextWindowReset')}</button>
+          </span>
+        </div>
         <div className="dsha-context-settings">
           <div>
             <strong>{t('contextWindows')}</strong>
@@ -1032,6 +1079,26 @@ export function windowLabel(minutes: number | null | undefined, t: Translate): s
   } catch {
     return `${value} ${t('limitWindow')}`
   }
+}
+
+export function parseImageBudgetMb(value: string): number | null {
+  const trimmed = value.trim()
+  if (trimmed === '') return null
+  const megabytes = Number(trimmed)
+  if (!Number.isFinite(megabytes) || megabytes <= 0) return null
+  const bytes = Math.round(megabytes * 1024 * 1024)
+  return Number.isSafeInteger(bytes) && bytes > 0 ? bytes : null
+}
+
+export function formatImageBudgetMb(bytes: number): string {
+  const megabytes = bytes / (1024 * 1024)
+  if (Number.isInteger(megabytes)) return String(megabytes)
+  // 先找能经 parseImageBudgetMb 回到原字节的最短 MiB 文本，避免 toFixed(3) 抹掉小额预算
+  for (let digits = 1; digits <= 20; digits += 1) {
+    const candidate = Number(megabytes.toFixed(digits))
+    if (Math.round(candidate * 1024 * 1024) === bytes) return String(candidate)
+  }
+  return String(megabytes)
 }
 
 export function parsePositiveCapacity(value: string): number | null {

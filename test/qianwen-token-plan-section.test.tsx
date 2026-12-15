@@ -97,6 +97,18 @@ describe('Qwen Token Plan settings UI', () => {
     expect(JSON.parse(String(call?.[1]?.body))).toEqual({ enabledModelIds: [] })
     expect(container.querySelectorAll('.dsh-mcl-option[aria-checked="true"]')).toHaveLength(0)
   })
+  it('selects the 1214 snapshot independently of the Flash alias and 1017', async () => {
+    current.models = current.models.map(model => ({ ...model, enabled: false }))
+    await render()
+    const snapshot = container.querySelector<HTMLButtonElement>('.dsh-mcl-option[title="deepseek-v4.1-flash-1214"]')!
+    expect(snapshot.textContent).toContain('DeepSeek V4.1 Flash 1214')
+    await act(async () => snapshot.click())
+
+    const call = vi.mocked(globalThis.fetch).mock.calls.find(([url]) => String(url).endsWith('/settings'))
+    expect(JSON.parse(String(call?.[1]?.body))).toEqual({ enabledModelIds: ['deepseek-v4.1-flash-1214'] })
+    expect([...container.querySelectorAll<HTMLButtonElement>('.dsh-mcl-option[aria-checked="true"]')].map(button => button.title))
+      .toEqual(['deepseek-v4.1-flash-1214'])
+  })
   it('renders no local stats block for a zero cache denominator', async () => {
     current.cacheStats = { requests: 1, missedInputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWrite5mTokens: 0, cacheWrite1hTokens: 0, outputTokens: 0, reasoningTokens: 0, encryptedReplays: 0, missingEncryptedContent: 0 }
     expect(qianwenCacheHitRatio(current.cacheStats)).toBeNull()

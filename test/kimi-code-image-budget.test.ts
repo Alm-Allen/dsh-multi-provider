@@ -298,6 +298,39 @@ describe('offloadRequestImagesWithStickyBudget', () => {
     expect(imageBlocksOf(result.options)).toEqual({ images: 1, omitted: 2 })
   })
 
+  it('最后一张托管图片不占内联预算，最近的内联图超过低水位仍保留', () => {
+    const oldest = inlineImage('A'.repeat(600))
+    const latest = inlineImage('B'.repeat(600))
+    const hosted = inlineImage('C'.repeat(600))
+    const hostedKeys = new Set(collectRemainingImageKeys(options({ messages: [hosted] })))
+    const request = options({ messages: [oldest, latest, hosted] })
+    const result = offloadRequestImagesWithStickyBudget(request, 1_000, 500, undefined, undefined, hostedKeys)
+
+    expect(result.remainingBytes).toBe(600)
+    expect(requestInlineImageBytes(result.options, undefined, hostedKeys)).toBe(600)
+    expect(result.options.messages.slice(1)).toEqual([latest, hosted])
+    expect(imageBlocksOf(result.options)).toEqual({ images: 2, omitted: 1 })
+  })
+
+  it('同一内联图片重复出现时按合计大小判断能否保留最新图', () => {
+    const repeated = inlineImage('A'.repeat(300))
+    const other = inlineImage('B'.repeat(500))
+    const request = options({ messages: [repeated, other, repeated] })
+    const result = offloadRequestImagesWithStickyBudget(request, 1_000, 500)
+    expect(result.newlyDroppedKeys).toEqual(collectRemainingImageKeys(options({ messages: [other] })))
+    expect(result.remainingBytes).toBe(600)
+    expect(imageBlocksOf(result.options)).toEqual({ images: 2, omitted: 1 })
+  })
+
+  it('同一图片的所有副本合计超过高水位时一并省略，身份只记录一次', () => {
+    const request = options({ messages: [inlineImage('A'.repeat(600)), inlineImage('A'.repeat(600))] })
+    const result = offloadRequestImagesWithStickyBudget(request, 1_000, 500)
+    expect(result.newlyDroppedKeys).toHaveLength(1)
+    expect(result.droppedCount).toBe(2)
+    expect(result.remainingBytes).toBe(0)
+    expect(imageBlocksOf(result.options)).toEqual({ images: 0, omitted: 2 })
+  })
+
   it('keeps an image an earlier turn dropped dropped, even under the high mark', () => {
     const request = options({
       messages: [inlineImage('A'.repeat(400)), inlineImage('B'.repeat(400)), inlineImage('C'.repeat(400))],

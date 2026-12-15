@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { GenerateOptions, Message } from '../src/host/common/llm-compat.ts'
+import { collectRemainingImageKeys, offloadRequestImagesWithStickyBudget } from '../src/host/common/request-images.ts'
 import {
   assertRequestBodyFits,
   assertStreamComplete,
@@ -449,6 +450,21 @@ describe('the image budget belongs to this route, not to Kimi Code', () => {
     const bounded = offloadOldestRequestImages(withImage(TEN_MB_RAW), DEFAULT_MAX_REQUEST_IMAGE_BYTES)
     const blocks = bounded.messages.flatMap((message) => message.content as unknown[])
     expect(blocks.some((block) => (block as { type?: string }).type === 'image')).toBe(true)
+  })
+
+  it('按 MiniMax 自身预算裁剪时保留超过低水位的最新 10 MB 图片', () => {
+    const older = withImage(TEN_MB_RAW, 'older')
+    const latest = withImage(TEN_MB_RAW, 'latest')
+    const request = options({ messages: [...older.messages, ...latest.messages] })
+    const trimmed = offloadRequestImagesWithStickyBudget(request, DEFAULT_MAX_REQUEST_IMAGE_BYTES)
+    expect(trimmed.remainingBytes).toBe(TEN_MB_BASE64)
+    expect(trimmed.newlyDroppedKeys).toEqual(['attachment:older'])
+    expect(collectRemainingImageKeys(trimmed.options)).toEqual(['attachment:latest'])
+
+    const next = offloadRequestImagesWithStickyBudget(older, DEFAULT_MAX_REQUEST_IMAGE_BYTES, undefined, undefined, trimmed.allDroppedKeys)
+    expect(next.remainingBytes).toBe(0)
+    expect(next.newlyDroppedKeys).toEqual([])
+    expect(next.droppedCount).toBe(1)
   })
 
   it('would have dropped that same image under the borrowed Kimi budget', () => {

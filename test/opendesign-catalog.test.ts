@@ -124,6 +124,16 @@ describe('resolveModelInfo', () => {
     expect(info.efforts).toEqual(['low', 'medium', 'high', 'xhigh', 'max'])
   })
 
+  it('ships the DeepSeek V4.1 Flash 1214 snapshot with its sibling capabilities', () => {
+    expect(DEFAULT_MODELS).toContain('deepseek-v4.1-flash-1214')
+    const info = resolveModelInfo('deepseek-v4.1-flash-1214', { synced: [] })
+    expect(info.displayName).toBe('DeepSeek V4.1 Flash 1214')
+    expect(info.pricing).toEqual({ input: 0.3, output: 1.2 })
+    expect(info.contextWindow).toBe(1_000_000)
+    expect(info.input).toEqual(['text', 'image'])
+    expect(info.efforts).toEqual(['none', 'low', 'high', 'max'])
+  })
+
   it('the user override beats every published window', () => {
     const info = resolveModelInfo('gpt-6-luna', {
       synced: [{ id: 'gpt-6-luna', contextWindow: 272_000 }],

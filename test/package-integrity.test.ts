@@ -128,4 +128,24 @@ describe('Package Integrity & BOM Checks', () => {
     ).toBe(true)
   })
 
+
+  it('宿主入口保留外部模块导入，不内联宿主实现', () => {
+    const content = fs.readFileSync(path.join(ROOT_DIR, 'lib', 'index.js'), 'utf8')
+    const hostImports = content.matchAll(/^import\s+[^;"']+\s+from\s+["'](@deepseek-ai\/[^"']+)["']/gm)
+    const hostImportList = Array.from(hostImports, (match) => match[1])
+    expect(hostImportList).toEqual(expect.arrayContaining([
+      '@deepseek-ai/dsh-llm',
+      '@deepseek-ai/dsh-settings',
+      '@deepseek-ai/dsh-timeout',
+      '@deepseek-ai/dsh-tools',
+      '@deepseek-ai/dsh-web',
+      '@deepseek-ai/schemastery',
+    ]))
+    expect(content.match(/node_modules[/\\]@deepseek-ai[/\\][^/\\\s]+/g)).toBeNull()
+  })
+
+  it('ensures built lib/index.js does not statically import CallId from @deepseek-ai/dsh-llm', () => {
+    const content = fs.readFileSync(path.join(ROOT_DIR, 'lib', 'index.js'), 'utf8')
+    expect(content).not.toMatch(/import\s*\{[^}]*\bCallId\b[^}]*\}\s*from\s*["']@deepseek-ai\/dsh-llm["']/)
+  })
 })

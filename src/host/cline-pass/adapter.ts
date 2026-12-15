@@ -54,6 +54,7 @@ import {
 } from '../common/idle-watchdog.ts'
 import { ConcurrencyGate } from '../common/concurrency-gate.ts'
 import {
+  MAX_REQUEST_IMAGE_BYTES,
   offloadOldestRequestImages,
   resolveRequestImages,
   NO_RESOLVED_IMAGES,
@@ -272,6 +273,8 @@ export class ClinePassAdapter extends LlmAdapter {
       normalized,
       this.options.attachments as AttachmentImageReader | undefined,
       signal,
+      undefined,
+      MAX_REQUEST_IMAGE_BYTES,
     ).catch((error) => {
       if (signal.aborted) throw new LlmError('Cline Pass request aborted by caller', 'ABORTED', { cause: error })
       return NO_RESOLVED_IMAGES
@@ -279,12 +282,12 @@ export class ClinePassAdapter extends LlmAdapter {
     // The oldest inline images become a visible placeholder once one request
     // would carry more than the SHARED image budget (1.5 MiB). The budget stays
     // shared on purpose: two lines that budget differently send different bytes
-    // for the same picture — so the second argument stays undefined and the
-    // shared default applies. The SAME resolved map reaches both the
-    // measurement and the replacement, so index N keeps naming the Nth measured
-    // occurrence, and it is the one buildClinePassBody reads below: no second
-    // resolution exists to disagree with.
-    const options: GenerateOptions = offloadOldestRequestImages(normalized, undefined, images)
+    // for the same picture — so resolution above and trimming here use the
+    // same shared budget, allowing one oversized image to be byte-bounded.
+    // The SAME resolved map reaches both the measurement and the replacement,
+    // so index N keeps naming the Nth measured occurrence, and it is the one
+    // buildClinePassBody reads below: no second resolution exists to disagree with.
+    const options: GenerateOptions = offloadOldestRequestImages(normalized, MAX_REQUEST_IMAGE_BYTES, images)
     const connection: ClinePassConnection = {
       baseURL: settings.baseURL,
       displayName: PROVIDER_NAME,

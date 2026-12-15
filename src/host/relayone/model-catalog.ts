@@ -231,24 +231,25 @@ function modelFactsForBase(model: string, protocol: RelayOneProtocol | null): Pi
   if (model === 'qwen3.7-max') {
     return { contextWindow: 1_000_000, maxOutputTokens: 65_536, supportsImages: false, reasoningEfforts: QWEN_REASONING }
   }
-  if (model === 'deepseek-v4.1-flash' || model === 'deepseek-v4.1-flash-1017') {
-    return { contextWindow: 1_000_000, maxOutputTokens: 393_216, supportsImages: true, reasoningEfforts: DEEPSEEK_REASONING }
+  // 本线路的 DeepSeek 系列不接受图片输入，不能沿用厂商 V4.1 Flash 的视觉能力
+  if (model === 'deepseek-v4.1-flash' || model === 'deepseek-v4.1-flash-1017' || model === 'deepseek-v4.1-flash-1214') {
+    return { contextWindow: 1_000_000, maxOutputTokens: 393_216, supportsImages: false, reasoningEfforts: DEEPSEEK_REASONING }
   }
   if (model === 'deepseek-v4-pro') {
     return { contextWindow: 1_000_000, maxOutputTokens: 393_216, supportsImages: false, reasoningEfforts: DEEPSEEK_REASONING }
   }
   // DeepSeek 现在的 id 与几个旧名都是同一份 V4.1 Flash 契约，不能落到下面 256K/32K 的通用行。
   if (model === 'deepseek-flash' || model === 'deepseek-v4-flash' || model === 'deepseek-v4-flash-vision-exp') {
-    return { contextWindow: 1_000_000, maxOutputTokens: 393_216, supportsImages: true, reasoningEfforts: DEEPSEEK_REASONING }
+    return { contextWindow: 1_000_000, maxOutputTokens: 393_216, supportsImages: false, reasoningEfforts: DEEPSEEK_REASONING }
   }
   if (model === 'deepseek-v4-flash-0731') {
-    return { contextWindow: 1_000_000, maxOutputTokens: 393_216, supportsImages: true, reasoningEfforts: DEEPSEEK_REASONING }
+    return { contextWindow: 1_000_000, maxOutputTokens: 393_216, supportsImages: false, reasoningEfforts: DEEPSEEK_REASONING }
   }
   if (model === 'deepseek-v4-pro-0813') {
     return { contextWindow: 1_000_000, maxOutputTokens: 393_216, supportsImages: false, reasoningEfforts: DEEPSEEK_REASONING }
   }
   if (model === 'deepseek-v4.1-flash-pj' || model === 'deepseek-v4.1-flash-abliterated') {
-    return { contextWindow: 1_000_000, maxOutputTokens: 393_216, supportsImages: true, reasoningEfforts: DEEPSEEK_REASONING }
+    return { contextWindow: 1_000_000, maxOutputTokens: 393_216, supportsImages: false, reasoningEfforts: DEEPSEEK_REASONING }
   }
   if (model === 'glm-5.2') {
     return { contextWindow: 1_000_000, maxOutputTokens: 131_072, supportsImages: true, reasoningEfforts: ['none', 'high', 'max'] }
@@ -280,8 +281,11 @@ function modelFactsForBase(model: string, protocol: RelayOneProtocol | null): Pi
   if (model.includes('gemini') || model.includes('banana')) {
     return { contextWindow: 1_000_000, maxOutputTokens: 32_768, supportsImages: true, reasoningEfforts: DEFAULT_REASONING }
   }
-  if (model.includes('qwen') || model.includes('deepseek') || model.includes('kimi')) {
+  if (model.includes('qwen') || model.includes('kimi')) {
     return { contextWindow: 256_000, maxOutputTokens: 32_768, supportsImages: true, reasoningEfforts: DEFAULT_REASONING }
+  }
+  if (model.includes('deepseek')) {
+    return { contextWindow: 256_000, maxOutputTokens: 32_768, supportsImages: false, reasoningEfforts: DEFAULT_REASONING }
   }
   if (model.includes('glm') || model.includes('minimax') || model.includes('step')) {
     return { contextWindow: 200_000, maxOutputTokens: 16_384, supportsImages: false, reasoningEfforts: DEFAULT_REASONING }

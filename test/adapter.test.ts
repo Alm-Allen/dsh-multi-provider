@@ -1,5 +1,10 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { CodexChatGptAdapter, PROVIDER_ID } from '../src/host/adapter.ts'
+import { resolveCodexModel, resolveCodexWireCapabilities } from '../src/host/model-catalog.ts'
+import { OAuthService } from '../src/host/oauth-service.ts'
+import { ResponsesClient } from '../src/host/responses-client.ts'
+import { MemoryTokenStore } from '../src/host/token-store.ts'
+import { CODEX_MODEL_CATALOG } from '../src/shared/model-catalog.ts'
 import { DEFAULT_PREFERENCES } from '../src/shared/preferences.ts'
 
 describe('CodexChatGptAdapter', () => {
@@ -190,6 +195,52 @@ describe('CodexChatGptAdapter', () => {
     // A model the listing says nothing about still falls back to the shipped table.
     expect(resolve?.('gpt-5.5')).toMatchObject({ useResponsesLite: false })
   })
+
+  it('Codex 已准备的调用保留原窗口，直接调用按最新设置调度压缩', async () => {
+    const model = 'gpt-6.3-astra'
+    const preferences = { ...DEFAULT_PREFERENCES, writable: true, contextWindowOverrides: { [model]: 872_000 } }
+    const client = new ResponsesClient(new OAuthService(new MemoryTokenStore()), {
+      readImage: async () => { throw new Error('unused') },
+    })
+    const stream = vi.spyOn(client, 'stream').mockImplementation(async function* noChunks() {})
+    const adapter = new CodexChatGptAdapter(client, {
+      status: () => preferences,
+      update: async () => preferences,
+      watch: () => () => undefined,
+    })
+    const prepared = await adapter.prepareCall(PROVIDER_ID, model)
+    expect(prepared.model.context?.contextWindow).toBe(872_000)
+    preferences.contextWindowOverrides[model] = 300_000
+    const options = { provider: PROVIDER_ID, model, messages: [] }
+    for await (const _chunk of prepared.stream(options)) { /* 读完整条流 */ }
+    expect(stream.mock.calls[0]?.[1]?.(model).contextWindow).toBe(872_000)
+    expect(stream.mock.calls[0]?.[1]?.('gpt-6.2-astra').contextWindow).toBe(500_000)
+    for await (const _chunk of adapter.stream(options)) { /* 读完整条流 */ }
+    expect(stream.mock.calls[1]?.[1]?.(model).contextWindow).toBe(300_000)
+  })
+
+  it('内置模型和实时目录模型在 DSH 与原生压缩中使用相同的窗口', () => {
+    const live = ['gpt-6.9-new', 'gpt-6.3-new', 'codex-new'].map(id => ({
+      id, name: id, contextWindow: 400_000, inputModalities: ['text'] as const,
+    }))
+    const expectedWindowMap = new Map<string, number>(CODEX_MODEL_CATALOG.map(entry => [entry.id, entry.contextWindow]))
+    expectedWindowMap.set('gpt-6.9-new', 272_000)
+    expectedWindowMap.set('gpt-6.3-new', 500_000)
+    expectedWindowMap.set('codex-new', 400_000)
+    for (const [model, defaultWindow] of expectedWindowMap) {
+      expect(resolveCodexModel(model, undefined, live).context?.contextWindow, model).toBe(defaultWindow)
+      expect(resolveCodexWireCapabilities(model, live).contextWindow, model).toBe(defaultWindow)
+      const preferences = { ...DEFAULT_PREFERENCES, writable: true, contextWindowOverrides: { [model]: 872_000 } }
+      const resolved = resolveCodexModel(model, {
+        status: () => preferences,
+        update: async () => preferences,
+        watch: () => () => undefined,
+      }, live)
+      expect(resolved.context?.contextWindow, model).toBe(872_000)
+      expect(resolveCodexWireCapabilities(model, live, preferences.contextWindowOverrides).contextWindow, model).toBe(872_000)
+    }
+  })
+
   it('returns empty model list when disabled or visibleModelIds is empty', async () => {
     const disabledPrefs = {
       status: () => ({ ...DEFAULT_PREFERENCES, enabled: false, writable: true }),
