@@ -186,7 +186,7 @@ describe('WorkBuddy settings card', () => {
     const hint = row.querySelector('.dsh-mcl-hint')?.textContent ?? ''
     expect(hint).toContain('1M')
     expect(hint).toContain(zh.imageSupport)
-    expect(hint).toContain('low/high/max')
+    expect(hint).toContain('Low/High/Max')
     expect(row.getAttribute('title')).toBe('glm-5.3')
   })
 
@@ -217,7 +217,7 @@ describe('WorkBuddy settings card', () => {
     // account never pays. The rate trails the capability facts, which are what
     // the model accepts; the multiplier is what it costs.
     expect(hints).toEqual([
-      ['GLM-5.3', '1M · 图片 · low/high/max · 倍率 0.79x'],
+      ['GLM-5.3', '1M · 图片 · Low/High/Max · 倍率 0.79x'],
       ['DeepSeek V4.1 Flash', '128K · 纯文本 · 倍率 0.11x'],
     ])
   })
@@ -228,7 +228,7 @@ describe('WorkBuddy settings card', () => {
     await render()
 
     const hint = container.querySelector('.dsh-mcl-hint')?.textContent ?? ''
-    expect(hint).toBe('1M · 图片 · low/high/max')
+    expect(hint).toBe('1M · 图片 · Low/High/Max')
     expect(hint).not.toContain(zh.creditMultiplier)
     // No placeholder and no doubled separator: the row did not grow a slot it
     // could not fill.
@@ -263,8 +263,8 @@ describe('WorkBuddy settings card', () => {
     )
     // cn is named first and both entries carry their qualifier; the equal pair
     // collapses to the single value, because there is nothing to disambiguate.
-    expect(hints[0]).toBe('300K · 图片 · low/high/max · 倍率 0.11x（国区） / 0.00x（国际区）')
-    expect(hints[1]).toBe('1M · 图片 · low/high/max · 倍率 0.79x')
+    expect(hints[0]).toBe('300K · 图片 · Low/High/Max · 倍率 0.11x（国区） / 0.00x（国际区）')
+    expect(hints[1]).toBe('1M · 图片 · Low/High/Max · 倍率 0.79x')
   })
 
   it('shows the empty state through the shared card, not a panel of its own', async () => {
@@ -481,11 +481,11 @@ describe('WorkBuddy whole-pool state', () => {
 
     const parks = [...container.querySelectorAll('.dsh-wb-park')]
     expect(parks).toHaveLength(1)
-    expect(parks[0]!.textContent).toContain('glm-5.3')
+    expect(parks[0]!.textContent).toContain('GLM-5.3')
     expect(parks[0]!.textContent).toContain('后解除')
     // A lift-time in the past is not a park: listing it would tell the user an
     // eligible model is unavailable.
-    expect(container.textContent).not.toContain('hunyuan-t1')
+    expect(container.textContent?.toLowerCase()).not.toContain('hunyuan-t1')
     // The row keeps its quota block beside the park.
     expect(container.querySelectorAll('.dsha-account-quota')).toHaveLength(2)
   })

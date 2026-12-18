@@ -13,6 +13,7 @@ import type {
   KimiCodeWire,
 } from '../../shared/kimi-code-contracts.ts'
 import { KIMI_CODE_REASONING_EFFORTS } from '../../shared/kimi-code-contracts.ts'
+import { formatEffortName } from '../../shared/effort-display-name.ts'
 import type { KimiCodeDict } from './locales.ts'
 
 /**
@@ -32,7 +33,7 @@ export function effortLabel(effort: KimiCodeReasoningEffort, t: KimiCodeDict): s
     case 'high': return t.effortHigh
     case 'max': return t.effortMax
     case 'none': return t.effortNone
-    default: return effort
+    default: return formatEffortName(effort)
   }
 }
 

@@ -25,6 +25,7 @@ import type {
 import type { AccountPoolLabels } from '../common/AccountPoolSection.tsx'
 import { contextDraftsFor } from '../common/ContextWindowEditor.tsx'
 import { formatCapacity, parsePositiveCapacity } from '../common/format.ts'
+import { formatModelDisplayName } from '../../shared/model-display-name.ts'
 import { createQuotaFollowUp, type QuotaFollowUp } from '../common/quota-follow-up.ts'
 import { fetchResetCards, get, messageOf, post, useResetCard } from './api.ts'
 import { zh } from './locales.ts'
@@ -746,7 +747,7 @@ export function useMinimaxCodeSection({ onModelChange }: MinimaxCodeSectionProps
       if (result.ok === true) {
         setConnectionNotice(result.model === undefined || result.model === ''
           ? t('testSuccess')
-          : t('testSuccessModel').replace('{model}', result.model))
+          : t('testSuccessModel').replace('{model}', formatModelDisplayName(result.model)))
         return
       }
       setConnectionNotice(result.error === undefined || result.error === ''

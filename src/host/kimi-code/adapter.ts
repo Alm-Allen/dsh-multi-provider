@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { localizedProviderName } from '../common/i18n/index.ts'
+import { formatModelDisplayName } from '../../shared/model-display-name.ts'
 import {
   cooldownFromReset,
   SINGLE_REFRESH_ATTEMPT,
@@ -123,7 +124,7 @@ import {
 // keeps the two media kinds symmetric and the dependency one hop shorter.
 import type { ResolvedRequestVideos } from '../common/video-request.ts'
 import { LlmError } from '../common/llm-compat.ts'
-import { orderReasoningEfforts } from '../common/reasoning-efforts.ts'
+import { orderReasoningEfforts, toReasoningEffort } from '../common/reasoning-efforts.ts'
 
 /**
  * Rebuild attempts allowed while shrinking a request into its body ceiling.
@@ -1479,7 +1480,7 @@ export class KimiCodeAdapter extends LlmAdapter {
     return available.map((model) => ({
       provider: prov,
       id: model.id,
-      name: model.name ?? model.id,
+      name: formatModelDisplayName(model.name ?? model.id),
       // Video rides through the real modality channel, so DSH's own capability
       // gates (image admission, read_image, subagent delegation) see exactly
       // what this model accepts instead of a hardcoded guess.
@@ -1525,7 +1526,7 @@ export class KimiCodeAdapter extends LlmAdapter {
         ? {}
         : {
             reasoning: {
-              efforts: efforts.map((effort) => ({ id: ReasoningEffortId(effort), name: effort })),
+              efforts: efforts.map(toReasoningEffort),
               ...(defaultEffortId === undefined ? {} : { defaultEffort: defaultEffortId }),
             },
           }),

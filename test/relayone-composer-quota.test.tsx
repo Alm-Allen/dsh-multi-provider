@@ -192,6 +192,45 @@ describe('RelayOneComposerQuota', () => {
     expect([...badge.children].map(child => child.getAttribute('class'))).toEqual(['dshro-quota-value'])
   })
 
+  it('按小数点对齐余额，进位和精度变化时只轮转新增和换字的数位', async () => {
+    let totalAvailable = 49_750_000
+    globalThis.fetch = vi.fn(async () => Response.json({ ok: true, value: statusOf(quota({ totalAvailable })) }))
+    await mount()
+    const badge = container.querySelector<HTMLButtonElement>('.dshro-quota')!
+    const before = badge.querySelectorAll<HTMLElement>('.dshro-quota-digit')
+    expect(badge.textContent).toBe('$99.500')
+    expect([...before].map(digit => digit.style.animationDelay)).toEqual(['0ms', '70ms', '140ms', '210ms', '280ms'])
+    expect(badge.querySelector('[data-previous]')).toBeNull()
+
+    totalAvailable = 99_755_000
+    await act(async () => badge.click())
+    const after = badge.querySelectorAll<HTMLElement>('.dshro-quota-digit')
+    expect(badge.textContent).toBe('$199.51')
+    expect(badge.getAttribute('aria-label')).toBe('余额 $199.51')
+    expect(after[1]).toBe(before[0])
+    expect(after[2]).toBe(before[1])
+    expect(after[3]).toBe(before[2])
+    expect(badge.querySelectorAll('[data-previous]')).toHaveLength(1)
+    expect(after[4]?.querySelector('[data-previous]')?.getAttribute('data-previous')).toBe('0')
+
+    await act(async () => badge.click())
+    const same = badge.querySelectorAll('.dshro-quota-digit')
+    after.forEach((digit, index) => expect(same[index]).toBe(digit))
+  })
+
+  it('百分比只轮转数字，无限额度保持静态', async () => {
+    let snapshot = quota({ quotaPerUnit: null })
+    globalThis.fetch = vi.fn(async () => Response.json({ ok: true, value: statusOf(snapshot) }))
+    await mount()
+    const badge = container.querySelector<HTMLButtonElement>('.dshro-quota')!
+    expect(badge.textContent).toBe('75%')
+    expect(badge.querySelectorAll('.dshro-quota-digit')).toHaveLength(2)
+    snapshot = quota({ state: 'unlimited', totalAvailable: null, remainingPercent: null })
+    await act(async () => badge.click())
+    expect(badge.textContent).toBe('∞')
+    expect(badge.querySelector('.dshro-quota-reel')).toBeNull()
+  })
+
   it('polls only the quota every five visible seconds, independent of directory reloads', async () => {
     vi.useFakeTimers()
     const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
@@ -440,7 +479,10 @@ describe('RelayOneComposerQuota', () => {
     expect(css).toContain('.dshro-quota-stale{')
     expect(css).toContain('.dshro-quota-sr{')
     expect(css).toContain('@media(hover:hover)')
-    expect(css).toContain('@media(prefers-reduced-motion:reduce)')
+    expect(css).toContain('dshro-quota-in 500ms cubic-bezier(.34,1.45,.64,1)')
+    const reducedMotion = css.split('@media(prefers-reduced-motion:reduce)')[1]
+    expect(reducedMotion).toContain('.dshro-quota-digit>span{animation:none}')
+    expect(reducedMotion).toContain('.dshro-quota-digit>[data-previous]{display:none}')
     expect(document.getElementById(STYLE_ID)?.getAttribute('data-plugin-css')).toBe('@alm-allen/dsh-multi-provider/relayone')
   })
 })

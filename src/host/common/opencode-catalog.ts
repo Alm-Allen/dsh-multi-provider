@@ -9,6 +9,7 @@ import {
   writeCatalogSnapshot,
 } from './catalog-snapshot.ts'
 import { isRecord } from './json-utils.ts'
+import { formatEffortName } from '../../shared/effort-display-name.ts'
 import { LlmError } from './llm-compat.ts'
 
 export interface OpenCodeBaseModelEntry<TEffort extends string, TProtocol extends string> {
@@ -130,7 +131,7 @@ export function buildOpenCodeModelOptionBase<TEffort extends string, TProtocol e
     entry.protocol,
     ...(extraTags?.beforeEffort ?? []),
   ]
-  if (entry.reasoningEfforts.length > 0) capabilities.push('effort ' + entry.reasoningEfforts.join('/'))
+  if (entry.reasoningEfforts.length > 0) capabilities.push('effort ' + entry.reasoningEfforts.map(formatEffortName).join('/'))
   if (!entry.supportsTools) capabilities.push('no tools')
   if (extraTags?.afterTools !== undefined) capabilities.push(...extraTags.afterTools)
   return {

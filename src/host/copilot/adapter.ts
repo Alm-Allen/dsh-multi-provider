@@ -17,6 +17,8 @@ import { fetchWithContextBudgetRecovery } from '../common/context-budget-fetch.t
 import { STREAM_IDLE_TIMEOUT_CODE, STREAM_IDLE_TIMEOUT_MS, wrapStreamWithWatchdog, type StreamActivity } from '../common/idle-watchdog.ts'
 import { promptCachePolicyOf, type PromptCacheOverride } from '../common/prompt-cache-policy.ts'
 import { outputReservation } from '../common/output-reservation.ts'
+import { toReasoningEffort } from '../common/reasoning-efforts.ts'
+import { formatModelDisplayName } from '../../shared/model-display-name.ts'
 import { fetchWithPrefixCoordination, PrefixRequestCoordinator } from '../common/prefix-request-coordinator.ts'
 import { sharedPrefixGroupKey, withStaticPrefixOrdering } from '../common/prefix-stability.ts'
 import { requestImageTargetOrOriginal } from '../common/request-images.ts'
@@ -120,7 +122,7 @@ export class CopilotAdapter extends LlmAdapter {
     return models.map(model => ({
       provider: provider ?? PROVIDER_ID,
       id: model.id,
-      name: model.name,
+      name: formatModelDisplayName(model.name),
       inputModalities: model.supportsImages ? ['text', 'image'] : ['text'],
     }))
   }
@@ -144,7 +146,7 @@ export class CopilotAdapter extends LlmAdapter {
       ...outputReservation(contextWindow, entry.maxOutputTokens),
       ...(entry.reasoningEfforts.length === 0 ? {} : {
         reasoning: {
-          efforts: entry.reasoningEfforts.map(effort => ({ id: ReasoningEffortId(effort), name: effort })),
+          efforts: entry.reasoningEfforts.map(toReasoningEffort),
           ...(defaultEffort === undefined ? {} : { defaultEffort }),
         },
       }),

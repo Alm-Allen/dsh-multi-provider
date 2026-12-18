@@ -5,6 +5,8 @@ import {
 } from '@deepseek-ai/dsh-llm'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { localizedProviderName, t } from '../common/i18n/index.ts'
+import { toReasoningEffort } from '../common/reasoning-efforts.ts'
+import { formatModelDisplayName } from '../../shared/model-display-name.ts'
 import { STREAM_IDLE_TIMEOUT_CODE, STREAM_IDLE_TIMEOUT_MS, wrapStreamWithWatchdog, type StreamActivity } from '../common/idle-watchdog.ts'
 import { LlmError, normalizeGenerateOptions } from '../common/llm-compat.ts'
 import { outputReservation } from '../common/output-reservation.ts'
@@ -70,7 +72,7 @@ export class CodeartsAdapter extends LlmAdapter {
     void this.catalog.warm()
     return catalogModelOptions(this.catalog.current(), settings, this.catalog.isLive())
       .filter(model => model.enabled)
-      .map(model => ({ provider: provider || PROVIDER_ID, id: model.id, name: model.name, inputModalities: inputModalities(model.supportsImages) }))
+      .map(model => ({ provider: provider || PROVIDER_ID, id: model.id, name: formatModelDisplayName(model.name), inputModalities: inputModalities(model.supportsImages) }))
   }
   async resolveModel(provider: string, model: string, signal?: AbortSignal): Promise<LlmResolvedModelInfo> {
     if (signal?.aborted) throw new LlmError(t('sc.modelResolveAborted', { provider: PROVIDER_NAME }), 'ABORTED')
@@ -88,7 +90,7 @@ export class CodeartsAdapter extends LlmAdapter {
       ...outputReservation(contextWindow, entry.maxOutputTokens),
       ...(entry.reasoningEfforts.length === 0 ? {} : {
         reasoning: {
-          efforts: entry.reasoningEfforts.map(effort => ({ id: ReasoningEffortId(effort), name: effort })),
+          efforts: entry.reasoningEfforts.map(toReasoningEffort),
           ...(defaultEffort === undefined ? {} : { defaultEffort }),
         },
       }),

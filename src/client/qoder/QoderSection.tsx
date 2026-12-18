@@ -32,6 +32,8 @@ import {
 } from '../../shared/qoder-contracts.ts'
 import { AccountPoolSection } from '../common/AccountPoolSection.tsx'
 import { ContextWindowEditor } from '../common/ContextWindowEditor.tsx'
+import { formatModelDisplayName } from '../../shared/model-display-name.ts'
+import { formatEffortName } from '../../shared/effort-display-name.ts'
 import { ModelChecklist } from '../common/ModelChecklist.tsx'
 import { formatCapacity, formatDate, formatTokenCount } from '../common/format.ts'
 import { adoptReasonText, quotaBucketText, regionText, zh, type QoderLocaleKey, NS_QODER } from './locales.ts'
@@ -111,7 +113,7 @@ export function qoderModelRowHint(model: QoderModelOption, t: typeof zh = zh): s
   const input = model.supportsImages ? 'text+image' : 'text'
   const efforts = model.reasoningEfforts.length === 0
     ? t.modelRowNoEfforts
-    : t.modelRowEfforts.replace('{list}', model.reasoningEfforts.join('/'))
+    : t.modelRowEfforts.replace('{list}', model.reasoningEfforts.map(formatEffortName).join('/'))
   const output = t.modelRowOutput.replace('{cap}', formatTokenCount(model.defaultMaxTokens))
   return `${capacity} · ${input} · ${efforts} · ${output}`
 }
@@ -449,7 +451,7 @@ export function QoderSection({ onModelChange }: QoderSectionProps = {}): React.J
                 t.testSuccess,
                 t.testLatency.replace('{ms}', String(connection.latencyMs)),
                 connection.account?.alias ?? connection.account?.accountName ?? null,
-                connection.model ?? null,
+                connection.model ? formatModelDisplayName(connection.model) : null,
               ].filter((part): part is string => part !== null && part !== '').join(' · ')
               : t.testFailedDetail.replace('{detail}', connection.error ?? '—')}
           </p>
@@ -569,7 +571,7 @@ export function QoderSection({ onModelChange }: QoderSectionProps = {}): React.J
           >
             <option value="">{t.defaultEffortModel}</option>
             {Object.entries(EFFORT_LABEL_KEYS).map(([effort, key]) => (
-              <option key={effort} value={effort}>{t[key as QoderLocaleKey]}</option>
+              <option key={effort} value={effort}>{formatEffortName(t[key as QoderLocaleKey])}</option>
             ))}
           </select>
         </div>

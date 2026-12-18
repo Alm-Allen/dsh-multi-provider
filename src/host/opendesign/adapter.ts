@@ -22,6 +22,8 @@ import {
   type StreamChunk,
 } from '@deepseek-ai/dsh-llm'
 import { localizedProviderName } from '../common/i18n/index.ts'
+import { toReasoningEffort } from '../common/reasoning-efforts.ts'
+import { formatModelDisplayName } from '../../shared/model-display-name.ts'
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { AttachmentStore } from '@deepseek-ai/dsh-attachment'
 import { LlmError, normalizeGenerateOptions, type GenerateOptions } from '../common/llm-compat.ts'
@@ -209,7 +211,7 @@ export class OpenDesignAdapter extends LlmAdapter {
       return {
         provider: prov,
         id,
-        name: info.displayName,
+        name: formatModelDisplayName(info.displayName),
         inputModalities: info.input as LlmModelInfo['inputModalities'],
       }
     }))
@@ -229,7 +231,7 @@ export class OpenDesignAdapter extends LlmAdapter {
       ...(info.reasoning && info.efforts.length > 0
         ? {
             reasoning: {
-              efforts: info.efforts.map((effort) => ({ id: ReasoningEffortId(effort), name: effort })),
+              efforts: info.efforts.map(toReasoningEffort),
               ...(info.defaultEffort === undefined ? {} : { defaultEffort: ReasoningEffortId(info.defaultEffort) }),
             },
           }

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react'
 import { AccountPoolSection } from '../common/AccountPoolSection.tsx'
 import { ModelChecklist } from '../common/ModelChecklist.tsx'
 import type { AccountRotationStrategy } from '../../shared/account-pool-contracts.ts'
+import { formatModelDisplayName } from '../../shared/model-display-name.ts'
 import {
   OLLAMA_REASONING_EFFORTS,
   type OllamaReasoningEffort,
@@ -23,10 +24,10 @@ const API = new OllamaApi()
  * nothing at all. The other three are spelled the way the models spell them.
  */
 const EFFORT_LABELS: Record<OllamaReasoningEffort, string> = {
-  none: 'none（关闭思考）',
-  low: 'low（低）',
-  medium: 'medium（中）',
-  high: 'high（高）',
+  none: 'None（关闭思考）',
+  low: 'Low（低）',
+  medium: 'Medium（中）',
+  high: 'High（高）',
 }
 
 /**
@@ -195,7 +196,7 @@ export function OllamaSection(props: Props): React.ReactElement {
           renderDetails={(account) => {
             const usage = account.usage
             return <>
-              {account.lastModelId !== undefined && <span>{t.lastModel}: {account.lastModelId}</span>}
+              {account.lastModelId !== undefined && <span>{t.lastModel}: {formatModelDisplayName(account.lastModelId)}</span>}
               {usage === undefined
                 ? <span>{t.usageNone}</span>
                 : <span>

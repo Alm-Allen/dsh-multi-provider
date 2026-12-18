@@ -2,6 +2,8 @@ import { readStreamLines } from '../common/sse-reader.ts'
 import { LlmAdapter, ReasoningEffortId, resolveRetryPolicy, type GenerateOptions, type LlmModelInfo, type LlmProviderInfo, type LlmResolvedModelInfo, type PreparedAdapterCall, type ResolvedRetryPolicy, type StreamChunk } from '@deepseek-ai/dsh-llm'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { localizedProviderName } from '../common/i18n/index.ts'
+import { toRegionalModelInfo } from '../common/regional-adapter.ts'
+import { toReasoningEffort } from '../common/reasoning-efforts.ts'
 import { LlmError, normalizeGenerateOptions } from '../common/llm-compat.ts'
 import { CONTEXT_OVERFLOW_CODE, isHttpContextOverflow } from '../common/context-overflow.ts'
 import { GatewaySummaryRequests } from '../common/gateway-responses.ts'
@@ -92,7 +94,7 @@ export class OpenCodeGoAdapter extends LlmAdapter {
     if (!settings.enabled || this.pool === null || !(await this.hasCredential())) return []
     const target = await this.pool.getEffectiveCredential(undefined, this.options.fetchFn ?? fetch, { preferAccountIds: settings.selectedAccountId === null ? undefined : [settings.selectedAccountId] })
     const entries = await this.catalog.warm(target, this.options.fetchFn ?? fetch)
-    return openCodeGoModelOptions(entries, settings).filter(model => model.enabled).map(model => ({ provider: provider || PROVIDER_ID, id: model.id, name: model.name, inputModalities: model.supportsImages ? ['text', 'image'] : ['text'] }))
+    return openCodeGoModelOptions(entries, settings).filter(model => model.enabled).map(model => toRegionalModelInfo(provider || PROVIDER_ID, model))
   }
 
   async resolveModel(provider: string, model: string, signal?: AbortSignal): Promise<LlmResolvedModelInfo> {
@@ -110,7 +112,7 @@ export class OpenCodeGoAdapter extends LlmAdapter {
       inputModalities: entry.supportsImages ? ['text', 'image'] : ['text'],
       context: { contextWindow },
       ...outputReservation(contextWindow, entry.maxOutputTokens),
-      ...(entry.reasoningEfforts.length === 0 ? {} : { reasoning: { efforts: entry.reasoningEfforts.map(effort => ({ id: ReasoningEffortId(effort), name: effort })), ...(defaultEffort === undefined ? {} : { defaultEffort }) } }),
+      ...(entry.reasoningEfforts.length === 0 ? {} : { reasoning: { efforts: entry.reasoningEfforts.map(toReasoningEffort), ...(defaultEffort === undefined ? {} : { defaultEffort }) } }),
     }
   }
 

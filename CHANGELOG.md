@@ -4,6 +4,14 @@ All notable changes to this package are recorded here.
 
 ## Unreleased
 
+## 1.53.2 - 2026-12-18
+
+### Changed
+
+- **MOSBRIDGE balance.** The composer capsule and settings page now roll digits into view on first display. Subsequent refreshes animate only new or changed digits. Currency symbols and decimal points stay still, and the animation respects the system’s reduced-motion setting.
+- **Model names.** The model picker and settings now use consistent capitalization across all 28 provider lines, including `GPT-6.3-Astra`, `DeepSeek-V4.1-Flash 1214` and `Qwen`. Hover over a model in the settings checklist to see its original ID.
+- **Reasoning effort.** English effort labels now start with a capital letter, such as `Low`, `Medium`, `High` and `Xhigh`. Model IDs, effort values and saved selections are unchanged. No configuration changes are required.
+
 ## 1.53.1 - 2026-12-18
 
 ### Added

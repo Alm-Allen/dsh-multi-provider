@@ -37,6 +37,8 @@ import {
   type StreamChunk,
 } from '@deepseek-ai/dsh-llm'
 import { localizedProviderName, t } from '../common/i18n/index.ts'
+import { toRegionalModelInfo } from '../common/regional-adapter.ts'
+import { toReasoningEffort } from '../common/reasoning-efforts.ts'
 import { readStreamLines } from '../common/sse-reader.ts'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { fetchWithContextBudgetRecovery } from '../common/context-budget-fetch.ts'
@@ -396,13 +398,7 @@ export class StepCodeAdapter extends LlmAdapter {
     const noFilter = selected.length === 0
     return available
       .filter((model) => noFilter || selected.includes(model.id))
-      .map((model) => ({
-        provider: prov,
-        id: model.id,
-        name: model.name,
-        // 收不收图按目录逐行声明（enable_vision_input），不从模型名推断。
-        inputModalities: model.supportsImages ? ['text', 'image'] : ['text'],
-      }))
+      .map((model) => toRegionalModelInfo(prov, model))
   }
 
   async resolveModel(provider: string, model: string, signal?: AbortSignal): Promise<LlmResolvedModelInfo> {
@@ -445,7 +441,7 @@ export class StepCodeAdapter extends LlmAdapter {
         ? {}
         : {
             reasoning: {
-              efforts: efforts.map((effort) => ({ id: ReasoningEffortId(effort), name: effort })),
+              efforts: efforts.map(toReasoningEffort),
               ...(defaultEffortId === undefined ? {} : { defaultEffort: defaultEffortId }),
             },
           }),

@@ -31,11 +31,21 @@ export function installRelayOneStyles(): void {
 .dshro-quota:active{background-color:color-mix(in srgb,var(--dshro-quota-tint) 32%,transparent)}
 .dshro-quota:focus-visible{outline:2px solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:2px}
 .dshro-quota-value{flex:none;letter-spacing:-.01em}
+.dshro-quota-reel{font-variant-numeric:tabular-nums;white-space:nowrap}
+.dshro-quota-digit{display:inline-block;position:relative}
+.dshro-quota-digit>span{display:block;animation:dshro-quota-in 500ms cubic-bezier(.34,1.45,.64,1) backwards;animation-delay:inherit}
+.dshro-quota-digit>[data-previous]{position:absolute;inset:0;animation-name:dshro-quota-out;animation-fill-mode:both}
+/* 旧数字只参与绘制，复制余额时只取当前值 */
+.dshro-quota-digit>[data-previous]::before{content:attr(data-previous)}
+@keyframes dshro-quota-in{from{transform:translateY(6px);opacity:0}to{transform:none;opacity:1}}
+@keyframes dshro-quota-out{from{transform:none;opacity:1}to{transform:translateY(-6px);opacity:0}}
 .dshro-quota-alert{line-height:1}
 .dshro-quota-stale{color:var(--dsw-alias-label-secondary);font-size:11px}
 .dshro-quota-sr{clip:rect(0 0 0 0);clip-path:inset(50%);height:1px;overflow:hidden;position:absolute;white-space:nowrap;width:1px}
 @media(prefers-reduced-motion:reduce){
 .dshro-quota{transition:none}
+.dshro-quota-digit>span{animation:none}
+.dshro-quota-digit>[data-previous]{display:none}
 }
 @media(max-width:640px){
 .dshro-key-row{grid-template-columns:minmax(0,1fr)}

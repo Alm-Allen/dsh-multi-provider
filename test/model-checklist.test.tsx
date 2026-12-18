@@ -61,6 +61,16 @@ describe('ModelChecklist', () => {
     expect(container.querySelector('.dsh-mcl-count')?.textContent).toBe('已启用 2/4')
   })
 
+  it('formats only the visible name and keeps the original id for lookup and toggling', async () => {
+    const id = 'deepseek-v4.1-flash'
+    const { onToggle } = await render({ items: [{ id, name: `${id} 1214`, enabled: false }] })
+    const row = rows()[0]!
+    expect(row.querySelector('.dsh-mcl-name')?.textContent).toBe('DeepSeek-V4.1-Flash 1214')
+    expect(row.title).toBe(id)
+    await act(async () => row.click())
+    expect(onToggle).toHaveBeenCalledWith(id, true)
+  })
+
   it('draws a vendor mark for ids a rule claims and none for the rest', async () => {
     await render()
     expect(rows()[0]!.querySelector('svg')).not.toBeNull() // gpt → openai

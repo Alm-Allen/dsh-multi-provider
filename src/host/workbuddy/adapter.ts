@@ -1,6 +1,8 @@
 import { readStreamLines } from '../common/sse-reader.ts'
 import { fetchWithContextBudgetRecovery } from '../common/context-budget-fetch.ts'
 import { localizedProviderName } from '../common/i18n/index.ts'
+import { toReasoningEffort } from '../common/reasoning-efforts.ts'
+import { formatModelDisplayName } from '../../shared/model-display-name.ts'
 import { CONTEXT_OVERFLOW_CODE, isHttpContextOverflow } from '../common/context-overflow.ts'
 import { openAiGptReservedOutputTokens } from '../common/openai-gpt-defaults.ts'
 import { outputReservation } from '../common/output-reservation.ts'
@@ -391,7 +393,7 @@ export class WorkBuddyAdapter extends LlmAdapter {
       .map((model) => ({
         provider: prov,
         id: model.id,
-        name: model.name,
+        name: formatModelDisplayName(model.name),
         // No `description`: the other four routes advertise a name only, and a
         // description here made the shared composer model picker show a second
         // capability line for this route alone.
@@ -432,7 +434,7 @@ export class WorkBuddyAdapter extends LlmAdapter {
         ? {}
         : {
             reasoning: {
-              efforts: efforts.map((effort) => ({ id: ReasoningEffortId(effort), name: effort })),
+              efforts: efforts.map(toReasoningEffort),
               ...(defaultEffortId === undefined ? {} : { defaultEffort: defaultEffortId }),
             },
           }),

@@ -15,6 +15,7 @@ import {
 import { AccountPoolSection } from '../common/AccountPoolSection.tsx'
 import { ContextWindowEditor } from '../common/ContextWindowEditor.tsx'
 import { ModelChecklist } from '../common/ModelChecklist.tsx'
+import { formatEffortName } from '../../shared/effort-display-name.ts'
 import { formatCapacity, formatDate } from '../common/format.ts'
 import { LineProxySection } from '../common/LineProxySection.tsx'
 import {
@@ -327,7 +328,7 @@ export function MinimaxCodeSection({ onModelChange }: MinimaxCodeSectionProps): 
           >
             <option value="">{t('defaultEffortAuto')}</option>
             {MINIMAX_CODE_REASONING_EFFORTS.map((effort) => (
-              <option key={effort} value={effort}>{effort}</option>
+              <option key={effort} value={effort}>{formatEffortName(effort)}</option>
             ))}
           </select>
         </div>

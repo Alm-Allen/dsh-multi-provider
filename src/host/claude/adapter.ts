@@ -124,6 +124,8 @@
 import { readStreamLines } from '../common/sse-reader.ts'
 import { fetchWithContextBudgetRecovery } from '../common/context-budget-fetch.ts'
 import { localizedProviderName } from '../common/i18n/index.ts'
+import { toReasoningEffort } from '../common/reasoning-efforts.ts'
+import { formatModelDisplayName } from '../../shared/model-display-name.ts'
 import { CONTEXT_OVERFLOW_CODE, isHttpContextOverflow } from '../common/context-overflow.ts'
 import { outputReservation } from '../common/output-reservation.ts'
 import { sharedPrefixGroupKey, withStaticPrefixOrdering } from '../common/prefix-stability.ts'
@@ -572,7 +574,7 @@ export class ClaudeAdapter extends LlmAdapter {
       .map((model) => ({
         provider: prov,
         id: model.id,
-        name: model.name,
+        name: formatModelDisplayName(model.name),
         // No `description`: the sibling routes advertise a name only, and a
         // description here would make the shared picker show a second line for
         // this route alone.
@@ -612,7 +614,7 @@ export class ClaudeAdapter extends LlmAdapter {
       // body's own `system` field and never as a message, so this route cannot
       // read a later system message as the effective prompt.
       //
-      // The ladder is passed through VERBATIM. ReasoningEffortId is an
+      // The ladder IDs are passed through VERBATIM. ReasoningEffortId is an
       // unconstrained brand and the catalog's values are the wire's own effort
       // strings — including 'xhigh' and 'max', which a convergence table would
       // silently collapse. Converting here would advertise a rung the model does
@@ -621,7 +623,7 @@ export class ClaudeAdapter extends LlmAdapter {
         ? {}
         : {
             reasoning: {
-              efforts: efforts.map((effort) => ({ id: ReasoningEffortId(effort), name: effort })),
+              efforts: efforts.map(toReasoningEffort),
               ...(defaultEffortId === undefined ? {} : { defaultEffort: defaultEffortId }),
             },
           }),

@@ -1,9 +1,10 @@
 import { outputReservation } from './common/output-reservation.ts'
 import { openAiGptContextWindow, openAiGptReservedOutputTokens } from './common/openai-gpt-defaults.ts'
-import { orderReasoningEfforts } from './common/reasoning-efforts.ts'
+import { orderReasoningEfforts, toReasoningEffort } from './common/reasoning-efforts.ts'
 import { ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import type { LlmModelInfo, LlmResolvedModelInfo } from '@deepseek-ai/dsh-llm'
 import { CODEX_CHATGPT_PROVIDER_ID } from '../compat.ts'
+import { formatModelDisplayName } from '../shared/model-display-name.ts'
 import { CODEX_MODEL_CATALOG, GPT_56_REASONING_EFFORTS, codexModelMaxTokens, codexModelUsesResponsesLite, isCodexReasoningEffort, reasoningEffortsForModel, resolveCodexCatalogEntry, type CodexWireCapabilities } from '../shared/model-catalog.ts'
 import type { CodexCatalogEntry } from './codex-catalog.ts'
 import type { SubscriptionPreferenceStore } from './preferences.ts'
@@ -37,7 +38,7 @@ export function listCodexModels(
   return source.map((entry) => ({
     provider: PROVIDER_ID,
     id: entry.id,
-    name: entry.name,
+    name: formatModelDisplayName(entry.name),
     inputModalities: [...entry.inputModalities],
   }))
 }
@@ -98,10 +99,7 @@ export function resolveCodexModel(
     // the subscription backend by scripts/probe-codex-tool-updates.probe.ts.
     ...(codexToolUpdateMode() === undefined ? {} : { toolUpdate: codexToolUpdateMode() }),
     reasoning: {
-      efforts: orderReasoningEfforts(efforts, GPT_56_REASONING_EFFORTS).map((effort) => ({
-        id: ReasoningEffortId(effort),
-        name: effort,
-      })),
+      efforts: orderReasoningEfforts(efforts, GPT_56_REASONING_EFFORTS).map(toReasoningEffort),
       ...(defaultEffort ? { defaultEffort: ReasoningEffortId(defaultEffort) } : {}),
     },
   }

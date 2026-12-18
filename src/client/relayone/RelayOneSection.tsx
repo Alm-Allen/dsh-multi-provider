@@ -12,10 +12,12 @@ import { formatCapacity } from '../common/format.ts'
 import { LineProxySection } from '../common/LineProxySection.tsx'
 import { AccountProtocolSelect, LineProtocolSection } from '../common/LineProtocolSection.tsx'
 import { isAccountProtocolMode, isProtocolMode } from '../../shared/protocol-preference.ts'
+import { formatModelDisplayName } from '../../shared/model-display-name.ts'
 import { useLineDict } from '../common/line-locale.ts'
 import { NS_RELAYONE, zh, type RelayOneLocaleKey } from './locales.ts'
 import { useRelayOneSection, type RelayOneSectionProps } from './useRelayOneSection.ts'
 import { relayOneQuotaAccountText } from './quota-format.ts'
+import RelayOneQuotaReel from './RelayOneQuotaReel.tsx'
 
 const EFFORT_KEYS: Record<RelayOneReasoningEffort, RelayOneLocaleKey> = {
   none: 'effortNone', minimal: 'effortMinimal', low: 'effortLow', medium: 'effortMedium', high: 'effortHigh', xhigh: 'effortXhigh', max: 'effortMax',
@@ -43,7 +45,12 @@ export function RelayOneSection(props: RelayOneSectionProps = {}): React.JSX.Ele
       </div></div>
       <p className="dsha-muted">{t.pageDesc}</p>
       <div className="dsha-pref-row"><div><strong>{t.enabled}</strong></div><input type="checkbox" aria-label={t.enabled} checked={status?.enabled !== false} disabled={busy !== null} onChange={event => void view.update({ enabled: event.currentTarget.checked }).catch(() => undefined)} /></div>
-      {status?.authenticated && status.quota !== undefined && status.quota.state !== 'idle' && <div className="dsha-row dshro-quota-row" title={status.quota.error ?? undefined}><span className="dsha-label">{t.quotaLabel}</span><span className="dsha-value">{relayOneQuotaAccountText(status.quota) ?? '—'}</span></div>}
+      {status?.authenticated && status.quota !== undefined && status.quota.state !== 'idle' && (
+        <div className="dsha-row dshro-quota-row" title={status.quota.error ?? undefined}>
+          <span className="dsha-label">{t.quotaLabel}</span>
+          <span className="dsha-value"><RelayOneQuotaReel key={status.activeAccountId} text={relayOneQuotaAccountText(status.quota) ?? '—'} /></span>
+        </div>
+      )}
       <p className="dsha-muted">{status?.serving === false && status.conflict ? t.routeConflict.replace('{detail}', status.conflict) : t.routeOwned}</p>
       {view.connection !== null && <p className={view.connection.connected ? 'dsha-muted' : 'dsha-notice'}>{view.connection.connected
         ? t.connectionOk + ' · ' + t.latency.replace('{ms}', String(view.connection.latencyMs)) + ' · ' + t.modelCount.replace('{count}', String(view.connection.modelCount))
@@ -141,10 +148,10 @@ export function RelayOneSection(props: RelayOneSectionProps = {}): React.JSX.Ele
       <p className="dsha-muted">{t.mediaHint}</p>
       {media.length === 0 ? <div className="dsha-empty">{t.mediaEmpty}</div> : <>
         <div className="dsha-pref-row dshro-media-row"><div><strong>{t.imageModel}</strong></div><select className="dsha-select" aria-label={t.imageModel} value={status?.imageModel ?? ''} disabled={busy !== null || images.length === 0} onChange={event => void view.setImageModel(event.currentTarget.value || null).catch(() => undefined)}>
-          <option value="">{t.mediaAuto}</option>{images.map(model => <option key={model.id} value={model.id}>{model.name}</option>)}
+          <option value="">{t.mediaAuto}</option>{images.map(model => <option key={model.id} value={model.id}>{formatModelDisplayName(model.name)}</option>)}
         </select></div>
         <div className="dsha-pref-row dshro-media-row"><div><strong>{t.videoModel}</strong></div><select className="dsha-select" aria-label={t.videoModel} value={status?.videoModel ?? ''} disabled={busy !== null || videos.length === 0} onChange={event => void view.setVideoModel(event.currentTarget.value || null).catch(() => undefined)}>
-          <option value="">{t.mediaAuto}</option>{videos.map(model => <option key={model.id} value={model.id}>{model.name}</option>)}
+          <option value="">{t.mediaAuto}</option>{videos.map(model => <option key={model.id} value={model.id}>{formatModelDisplayName(model.name)}</option>)}
         </select></div>
       </>}
       <details className="dshro-details"><summary>{t.moreNotes}</summary><p>{t.protocolNote}</p><p>{t.mediaNote}</p><p><a href="https://z1rry.cyou/docs" target="_blank" rel="noreferrer">{t.docs}</a><a href="https://z1rry.cyou/dashboard" target="_blank" rel="noreferrer">{t.dashboard}</a></p></details>

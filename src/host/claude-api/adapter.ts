@@ -13,6 +13,8 @@ import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { timeoutOf } from '@deepseek-ai/dsh-timeout'
 import { randomUUID } from 'node:crypto'
 import { localizedProviderName } from '../common/i18n/index.ts'
+import { toReasoningEffort } from '../common/reasoning-efforts.ts'
+import { formatModelDisplayName } from '../../shared/model-display-name.ts'
 import { LlmError, normalizeGenerateOptions, type GenerateOptions as NormalizedGenerateOptions } from '../common/llm-compat.ts'
 import { CONTEXT_OVERFLOW_CODE, isHttpContextOverflow } from '../common/context-overflow.ts'
 import { STREAM_IDLE_TIMEOUT_CODE, STREAM_IDLE_TIMEOUT_MS, wrapStreamWithWatchdog, type StreamActivity } from '../common/idle-watchdog.ts'
@@ -247,7 +249,10 @@ export class ClaudeApiAdapter extends LlmAdapter {
     if (!settings.enabled || account === null) return []
     const snapshot = this.catalog.snapshot()
     const allowed = convergeClaudeApiSelection(snapshot.entries, settings, snapshot.live)
-    return snapshot.entries.filter(entry => allowed.has(entry.id)).map(entry => this.modelInfo(provider || PROVIDER_ID, entry, settings, account.credentials.baseUrl))
+    return snapshot.entries.filter(entry => allowed.has(entry.id)).map(entry => ({
+      ...this.modelInfo(provider || PROVIDER_ID, entry, settings, account.credentials.baseUrl),
+      name: formatModelDisplayName(entry.name),
+    }))
   }
 
   async resolveModel(provider: string, model: string, signal?: AbortSignal): Promise<LlmResolvedModelInfo> {
@@ -274,7 +279,7 @@ export class ClaudeApiAdapter extends LlmAdapter {
         ? { toolUpdate: 'in-history' as const } : {}),
       ...(ladder.length === 0 ? {} : {
         reasoning: {
-          efforts: ladder.map(effort => ({ id: ReasoningEffortId(effort), name: effort })),
+          efforts: ladder.map(toReasoningEffort),
           ...(defaultEffort === undefined ? {} : { defaultEffort }),
         },
       }),

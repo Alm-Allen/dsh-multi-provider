@@ -17,6 +17,7 @@ import {
 } from '@deepseek-ai/dsh-llm'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { localizedProviderName } from './i18n/index.ts'
+import { toReasoningEffort } from './reasoning-efforts.ts'
 import { LlmError, normalizeGenerateOptions, type GenerateOptions } from './llm-compat.ts'
 import { SessionEffortMemory } from './session-effort-memory.ts'
 import { outputReservation } from './output-reservation.ts'
@@ -275,7 +276,7 @@ export abstract class PooledKeyAdapterBase<TSettings extends PooledKeyModelSetti
       ...(includeReasoning
         ? {
             reasoning: {
-              efforts: info.efforts.map((effort) => ({ id: ReasoningEffortId(effort), name: effort })),
+              efforts: info.efforts.map(toReasoningEffort),
               ...(info.defaultEffort === undefined ? {} : { defaultEffort: ReasoningEffortId(info.defaultEffort) }),
             },
           }

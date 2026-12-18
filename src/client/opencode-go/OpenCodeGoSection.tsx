@@ -10,6 +10,7 @@ import { AccountProtocolSelect, LineProtocolSection } from '../common/LineProtoc
 import type { AccountRotationStrategy } from '../../shared/account-pool-contracts.ts'
 import { OPENCODE_GO_PROTOCOLS, OPENCODE_GO_REASONING_EFFORTS, type OpenCodeGoProtocol, type OpenCodeGoReasoningEffort, type OpenCodeGoSettingsUpdateDto, type OpenCodeGoWebStatus } from '../../shared/opencode-go-contracts.ts'
 import type { AccountProtocolMode, ProtocolMode } from '../../shared/protocol-preference.ts'
+import { formatModelDisplayName } from '../../shared/model-display-name.ts'
 import { NS_OPENCODE_GO, zh } from './locales.ts'
 import { OpenCodeGoQuotaCard } from './OpenCodeGoQuotaCard.tsx'
 
@@ -156,7 +157,7 @@ export function OpenCodeGoSection({ onModelChange, loadModelDirectory }: Props):
 
     <section className="dsha-group"><div className="dsha-grouphead"><h3>{t.connection}</h3></div>
       <p className="dsha-notice">{status?.serving === false && status.conflict ? t.routeConflict.replace('{detail}', status.conflict) : t.routeOwned}</p>
-      {status?.connection !== null && status?.connection !== undefined && <p className="dsha-muted">{status.connection.connected ? t.testSuccess : t.testFailed}{status.connection.model === null ? '' : ' · ' + status.connection.model}{status.connection.error === undefined ? '' : ' · ' + status.connection.error}</p>}
+      {status?.connection !== null && status?.connection !== undefined && <p className="dsha-muted">{status.connection.connected ? t.testSuccess : t.testFailed}{status.connection.model === null ? '' : ' · ' + formatModelDisplayName(status.connection.model)}{status.connection.error === undefined ? '' : ' · ' + status.connection.error}</p>}
       <div className="dsha-actions"><button className="dsha-btn" disabled={busy !== null || !status?.authenticated} onClick={async () => {
         try { setBusy('connection'); setError(null); const result = await api.post<OpenCodeGoWebStatus['connection']>('/connection/test'); setStatus(current => current === null ? current : { ...current, connection: result }) }
         catch (err) { setError(err instanceof Error ? err.message : String(err)) } finally { setBusy(null) }

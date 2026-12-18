@@ -5,6 +5,7 @@ import { ContextWindowEditor } from '../common/ContextWindowEditor.tsx'
 import { ModelChecklist } from '../common/ModelChecklist.tsx'
 import { formatCapacity, parsePositiveCapacity } from '../common/format.ts'
 import type { AccountRotationStrategy } from '../../shared/account-pool-contracts.ts'
+import { formatModelDisplayName } from '../../shared/model-display-name.ts'
 import {
   clinePassAccountQuota,
   isClinePassAnonymousUpstream,
@@ -720,7 +721,7 @@ export function ClinePassSection(props: Props): React.ReactElement {
         {enabledModels.map((model) => (
           <details className="dshcp-model" key={model.id}>
             <summary>
-              <span className="dshcp-model-name" title={model.id}>{model.name}</span>
+              <span className="dshcp-model-name" title={model.id}>{formatModelDisplayName(model.name)}</span>
               <span className="dshcp-pill">{model.pipeline === '' ? '—' : model.pipeline}</span>
             </summary>
             <ModelTestPanel
@@ -786,7 +787,7 @@ export function ClinePassSection(props: Props): React.ReactElement {
               </div>
               {history.entries.map((entry, index) => (
                 <div className="dshcp-history-row" key={`${entry.ts}-${index}`}>
-                  <span className="dshcp-history-cell" title={entry.model}>{entry.model.replace(/^cline-pass\//, '')}</span>
+                  <span className="dshcp-history-cell" title={entry.model}>{formatModelDisplayName(entry.model.replace(/^cline-pass\//, ''))}</span>
                   <span className="dshcp-history-cell" title={entry.account}>{entry.account || '—'}</span>
                   <span className="dshcp-history-cell">
                     {entry.ttft > 0 ? `${entry.ttft} / ${entry.ms}ms` : `— / ${entry.ms}ms`}

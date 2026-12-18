@@ -76,7 +76,7 @@ describe('Kimi capability table', () => {
     const title = /title="([^"]*)"/.exec(html)?.[1] ?? ''
     expect(title).toContain('k3')
     expect(title).toContain('Moderato')
-    expect(title).toContain('high')
+    expect(title).toContain('默认思考档位: High')
   })
 
   it('marks a thinking-only model and states the 400 behind the missing level', () => {
@@ -92,7 +92,8 @@ describe('Kimi capability table', () => {
     const title = /title="([^"]*)"/.exec(html)?.[1] ?? ''
     expect(title).toContain('只支持思考')
     // The ladder is read from the model, not assumed from the wire or the id.
-    expect(title).toContain('档位 low / high / max')
+    expect(title).toContain('档位 Low / High / Max')
+    expect(title).toContain('默认思考档位: Max')
     expect(html).toContain('只支持思考」的模型不能关闭思考')
     expect(html).toContain('400')
   })

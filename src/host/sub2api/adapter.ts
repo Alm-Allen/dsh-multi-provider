@@ -19,7 +19,7 @@ import { sharedPrefixGroupKey, withStaticPrefixOrdering } from '../common/prefix
 import { promptCachePolicyOf, type PromptCacheOverride } from '../common/prompt-cache-policy.ts'
 import { fetchWithPrefixCoordination, isAuxiliaryRequest, PrefixRequestCoordinator } from '../common/prefix-request-coordinator.ts'
 import { requestImageTargetOrOriginal, offloadOldestRequestImages, resolveRequestImages, type AttachmentImageReader } from '../common/request-images.ts'
-import { buildResolvedRegionalModelInfo } from '../common/regional-adapter.ts'
+import { buildResolvedRegionalModelInfo, toRegionalModelInfo } from '../common/regional-adapter.ts'
 import { CONTEXT_OVERFLOW_CODE, isHttpContextOverflow } from '../common/context-overflow.ts'
 import { stableSessionId } from '../wire-auth.ts'
 import { parseResponsesStream } from '../responses-client.ts'
@@ -176,12 +176,7 @@ export class Sub2ApiAdapter extends LlmAdapter {
     for (const entry of entries) noteSub2ApiModelProtocol(entry.id, sub2ApiEffectiveProtocol(settings, stable.credentials, stable.id, entry.protocol).protocol)
     return sub2ApiModelOptions(entries, settings)
       .filter(model => model.enabled)
-      .map(model => ({
-        provider: provider || PROVIDER_ID,
-        id: model.id,
-        name: model.name,
-        inputModalities: model.supportsImages ? ['text', 'image'] : ['text'],
-      }))
+      .map(model => toRegionalModelInfo(provider || PROVIDER_ID, model))
   }
 
   async resolveModel(provider: string, model: string, signal?: AbortSignal): Promise<LlmResolvedModelInfo> {

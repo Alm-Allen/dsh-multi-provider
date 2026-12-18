@@ -37,6 +37,7 @@ import {
 } from '../../shared/step-code-contracts.ts'
 import { AccountPoolSection } from '../common/AccountPoolSection.tsx'
 import { ContextWindowEditor } from '../common/ContextWindowEditor.tsx'
+import { formatModelDisplayName } from '../../shared/model-display-name.ts'
 import { ModelChecklist } from '../common/ModelChecklist.tsx'
 import { formatCapacity, formatDate } from '../common/format.ts'
 import { adoptReasonText, campaignStateText, profileText, quotaCredentialSourceText, quotaKindText, quotaWindowKeyText, zh, type StepCodeLocaleKey, NS_STEP_CODE } from './locales.ts'
@@ -451,7 +452,7 @@ export function StepCodeSection({ onModelChange }: StepCodeSectionProps = {}): R
                 t.testSuccess,
                 t.testLatency.replace('{ms}', String(connection.latencyMs)),
                 connection.account?.alias ?? connection.account?.accountName ?? null,
-                connection.model ?? null,
+                connection.model ? formatModelDisplayName(connection.model) : null,
               ].filter((part): part is string => part !== null && part !== '').join(' · ')
               : t.testFailedDetail.replace('{detail}', connection.error ?? '—')}
           </p>
@@ -929,4 +930,3 @@ export function StepCodeSection({ onModelChange }: StepCodeSectionProps = {}): R
     </div>
   )
 }
-

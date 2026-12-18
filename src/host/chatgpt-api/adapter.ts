@@ -10,6 +10,7 @@ import {
 } from '@deepseek-ai/dsh-llm'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { localizedProviderName } from '../common/i18n/index.ts'
+import { formatModelDisplayName } from '../../shared/model-display-name.ts'
 import { LlmError, normalizeGenerateOptions, type GenerateOptions as CommonGenerateOptions } from '../common/llm-compat.ts'
 import { openAiGptReservedOutputTokens } from '../common/openai-gpt-defaults.ts'
 import { outputReservation } from '../common/output-reservation.ts'
@@ -147,7 +148,10 @@ export class ChatGptApiAdapter extends LlmAdapter {
     const snapshot = this.catalog.snapshot()
     const allowed = convergeChatGptApiSelection(snapshot.entries, settings, snapshot.live)
     return snapshot.entries.filter(entry => allowed.has(entry.id))
-      .map(entry => this.modelInfo(provider || PROVIDER_ID, entry, settings))
+      .map(entry => ({
+        ...this.modelInfo(provider || PROVIDER_ID, entry, settings),
+        name: formatModelDisplayName(entry.name),
+      }))
   }
 
   async resolveModel(provider: string, model: string, signal?: AbortSignal): Promise<LlmResolvedModelInfo> {

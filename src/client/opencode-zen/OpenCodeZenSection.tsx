@@ -7,6 +7,7 @@ import {
 } from '../../shared/opencode-zen-contracts.ts'
 import { LineProtocolSection } from '../common/LineProtocolSection.tsx'
 import { ModelChecklist } from '../common/ModelChecklist.tsx'
+import { formatEffortName } from '../../shared/effort-display-name.ts'
 import { ContextWindowEditor } from '../common/ContextWindowEditor.tsx'
 import { formatCapacity } from '../common/format.ts'
 import { LineProxySection } from '../common/LineProxySection.tsx'
@@ -73,7 +74,7 @@ export function OpenCodeZenSection(props: ZenSectionProps = {}): React.JSX.Eleme
     <section className="dsha-group dshzen-thinking">
       <div className="dsha-grouphead"><h3>{t.thinkingSection}</h3></div>
       <div className="dsha-pref-row"><div><strong>{t.defaultEffort}</strong><p className="dsha-muted">{t.effortHint}</p></div><select className="dsha-select" aria-label={t.defaultEffort} value={status?.defaultReasoningEffort ?? ''} disabled={busy !== null} onChange={event => { const value = event.currentTarget.value; void view.setDefaultEffort(isOpenCodeZenReasoningEffort(value) ? value : null).catch(() => undefined) }}>
-        <option value="">{t.effortDefault}</option>{OPENCODE_ZEN_REASONING_EFFORTS.map(effort => <option key={effort} value={effort}>{t[EFFORT_KEYS[effort]]}</option>)}
+        <option value="">{t.effortDefault}</option>{OPENCODE_ZEN_REASONING_EFFORTS.map(effort => <option key={effort} value={effort}>{formatEffortName(t[EFFORT_KEYS[effort]])}</option>)}
       </select></div>
     </section>
 

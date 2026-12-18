@@ -4,6 +4,7 @@ import type { CodexClientVersionSource, CodexReasoningSummary, DeviceLoginDto, P
 import { CODEX_MODEL_CATALOG, DEFAULT_VISIBLE_CODEX_MODEL_IDS, GPT_56_MAX_CONTEXT_WINDOW, contextWindowLimitForModel, resolveCodexCatalogEntry } from '../shared/model-catalog.ts'
 import { DEFAULT_CODEX_MAX_IMAGE_BYTES } from '../shared/codex-image-budget.ts'
 import type { CodexModelId } from '../shared/model-catalog.ts'
+import { formatModelDisplayName } from '../shared/model-display-name.ts'
 import { SubscriptionApi, parseLoginEvent } from './api.ts'
 import { LineProxySection, type LineProxySnapshot } from './common/LineProxySection.tsx'
 import { AccountPoolSection, type AccountPoolLabels } from './common/AccountPoolSection.tsx'
@@ -899,6 +900,7 @@ export function CodexSubscriptionSection({ t }: Props): React.JSX.Element {
           {contextModels.length === 0 ? <p className="dsha-muted">{t('contextWindowsNoneEnabled')}</p> : null}
           {contextModels.map((entry) => {
             const model = entry.id
+            const modelName = formatModelDisplayName(entry.name)
             const fallback = preferences?.contextWindowOverrides?.[model] ?? entry.contextWindow
             const draft = contextDrafts[model]
             const parsedDraft = draft === undefined ? fallback : parseCapacity(draft, contextWindowLimitForModel(model))
@@ -906,9 +908,9 @@ export function CodexSubscriptionSection({ t }: Props): React.JSX.Element {
             const overridden = preferences?.contextWindowOverrides?.[model] !== undefined
             const inputId = `dsh-codex-context-${model}`
             return <div className="dsha-context-row" key={model}>
-              <label htmlFor={inputId}>{entry.name}</label>
+              <label htmlFor={inputId}>{modelName}</label>
               <span className="dsha-capacity-control">
-                <input id={inputId} type="text" inputMode="numeric" value={draft ?? formatCapacity(fallback)} disabled={busy !== null} aria-label={entry.name + ' ' + t('contextWindow')} onChange={(event) => {
+                <input id={inputId} type="text" inputMode="numeric" value={draft ?? formatCapacity(fallback)} disabled={busy !== null} aria-label={modelName + ' ' + t('contextWindow')} onChange={(event) => {
                   const value = event.currentTarget.value
                   setContextDrafts((drafts) => ({ ...drafts, [model]: value }))
                 }} onKeyDown={(event) => {
@@ -917,8 +919,8 @@ export function CodexSubscriptionSection({ t }: Props): React.JSX.Element {
                   void updateContextWindow(model)
                 }} />
                 <small>{t('tokens')}</small>
-                <button className="dsha-context-save" type="button" data-model={model} aria-label={entry.name + ' ' + t('saveContextWindow')} disabled={busy !== null || !dirty} onClick={() => void updateContextWindow(model)}>{t('save')}</button>
-                <button className="dsha-context-save dsha-context-reset" type="button" data-reset-model={model} aria-label={entry.name + ' ' + t('contextWindowReset')} disabled={busy !== null || !overridden} onClick={() => void resetContextWindow(model)}>{t('contextWindowReset')}</button>
+                <button className="dsha-context-save" type="button" data-model={model} aria-label={modelName + ' ' + t('saveContextWindow')} disabled={busy !== null || !dirty} onClick={() => void updateContextWindow(model)}>{t('save')}</button>
+                <button className="dsha-context-save dsha-context-reset" type="button" data-reset-model={model} aria-label={modelName + ' ' + t('contextWindowReset')} disabled={busy !== null || !overridden} onClick={() => void resetContextWindow(model)}>{t('contextWindowReset')}</button>
               </span>
             </div>
           })}

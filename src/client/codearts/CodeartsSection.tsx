@@ -1,5 +1,6 @@
 import React from 'react'
 import type { CodeartsAccountSummaryDto } from '../../shared/codearts-contracts.ts'
+import { formatModelDisplayName } from '../../shared/model-display-name.ts'
 import { AccountPoolSection } from '../common/AccountPoolSection.tsx'
 import { ContextWindowEditor } from '../common/ContextWindowEditor.tsx'
 import { LineProxySection } from '../common/LineProxySection.tsx'
@@ -166,7 +167,7 @@ export function CodeartsSection({ onModelChange }: CodeartsSectionProps = {}): R
       </p>
       {connection !== null && <p className={connection.connected ? 'dsha-muted' : 'dsha-notice'}>
         {connection.connected
-          ? [t.connectionOk, t.connectionLatency.replace('{ms}', String(connection.latencyMs)), connection.model]
+          ? [t.connectionOk, t.connectionLatency.replace('{ms}', String(connection.latencyMs)), connection.model ? formatModelDisplayName(connection.model) : null]
               .filter((part): part is string => part !== null && part !== '').join(' · ')
           : t.connectionFailed.replace('{detail}', connection.error ?? '—')}
       </p>}

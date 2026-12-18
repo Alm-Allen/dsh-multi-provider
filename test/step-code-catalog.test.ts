@@ -356,7 +356,7 @@ describe('目录装配成设置面模型行', () => {
     const [entry] = parseStepCodeModelListing({
       data: [{ id: 'm-1', enable_reason: true, reasoning_effort_support_list: ['low', 'high'] }],
     })
-    expect(entry?.hint).toContain('档位 low/high')
+    expect(entry?.hint).toContain('档位 Low/High')
     expect(entry?.hint).toContain('上下文 ' + DEFAULT_CONTEXT_WINDOW)
     expect(undeclaredStepCodeModelEntry('m-x').hint.startsWith('未声明模型')).toBe(true)
   })

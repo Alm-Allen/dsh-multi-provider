@@ -1,5 +1,7 @@
 import { outputReservation } from '../common/output-reservation.ts'
 import { localizedProviderName } from '../common/i18n/index.ts'
+import { toReasoningEffort } from '../common/reasoning-efforts.ts'
+import { formatModelDisplayName } from '../../shared/model-display-name.ts'
 import {
   LlmAdapter,
   ReasoningEffortId,
@@ -217,7 +219,7 @@ export class OllamaAdapter extends LlmAdapter {
     return available.map((model) => ({
       provider: prov,
       id: model.id,
-      name: model.name ?? model.id,
+      name: formatModelDisplayName(model.name ?? model.id),
       inputModalities: ollamaModelSupportsImage(model.id) ? ['text', 'image'] : ['text'],
     }))
   }
@@ -247,7 +249,7 @@ export class OllamaAdapter extends LlmAdapter {
         ? {}
         : {
             reasoning: {
-              efforts: efforts.map((effort) => ({ id: ReasoningEffortId(effort.id), name: effort.name })),
+              efforts: efforts.map(toReasoningEffort),
               ...(defaultEffort === undefined ? {} : { defaultEffort: ReasoningEffortId(defaultEffort) }),
             },
           }),

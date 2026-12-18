@@ -60,7 +60,7 @@ describe('ChatGPT API settings section', () => {
     await act(async () => root.render(createElement(ChatGptApiSection)))
     await act(async () => { await Promise.resolve() })
     expect(container.querySelector('[data-provider="chatgpt-api"]')).not.toBeNull()
-    expect(container.textContent).toContain('gpt-6.2-sol')
+    expect(container.textContent).toContain('GPT-6.2-Sol')
     expect(container.textContent).toContain('Primary')
     expect(container.textContent).toContain('缓存命中率')
     expect(container.textContent).toContain('75%')

@@ -105,7 +105,7 @@ describe('GLM 目录逐模型能力表', () => {
     // 写回计划 §7 那个反例——那是基础规则的事，在本线路的端点上被覆盖掉了。
     expect(flash!.hint ?? describeGlmModel(flash!)).toContain('image')
     expect(flag!.hint ?? describeGlmModel(flag!)).toContain('image')
-    expect(flag!.hint ?? describeGlmModel(flag!)).toContain('档位 low/high/max')
+    expect(flag!.hint ?? describeGlmModel(flag!)).toContain('档位 Low/High/Max')
   })
 
   it('梯子逐模型不同，且空数组只落在「不发思考控制字段」那一行', () => {

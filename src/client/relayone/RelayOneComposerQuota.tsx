@@ -6,6 +6,7 @@ import type { SnapshotStore } from '../store.ts'
 import { useStore } from '../common/use-store.ts'
 import { get, messageOf, post } from './api.ts'
 import { relayOneQuotaAmount, relayOneQuotaIsUnlimited, relayOneQuotaText } from './quota-format.ts'
+import RelayOneQuotaReel from './RelayOneQuotaReel.tsx'
 import { NS_RELAYONE, zh, type RelayOneLocaleKey } from './locales.ts'
 
 const QUOTA_POLL_MS = 5_000
@@ -115,7 +116,7 @@ function QuotaCapsule({ label, text, tooltip, level, loading, alert = false, sta
       onMouseDown={(event) => { event.preventDefault() }}
       onClick={onRefresh}
     >
-      <span className="dshro-quota-value">{text}</span>
+      <span className="dshro-quota-value" aria-hidden="true"><RelayOneQuotaReel text={text} /></span>
       {stale !== '' && <span className="dshro-quota-stale">{stale}</span>}
       {alert && <span className="dshro-quota-alert" aria-hidden="true">!</span>}
     </button>

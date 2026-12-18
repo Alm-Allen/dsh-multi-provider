@@ -213,7 +213,7 @@ describe('OllamaSection', () => {
     }))
 
     const gemma = Array.from(el.querySelectorAll('.dsh-mcl-option'))
-      .find(node => node.textContent?.includes('gemma4:31b')) as HTMLElement | undefined
+      .find(node => node.textContent?.includes('Gemma4:31B')) as HTMLElement | undefined
     expect(gemma, 'the gemma row is on the list').not.toBeUndefined()
     await act(async () => {
       gemma?.click()
@@ -303,6 +303,7 @@ describe('OllamaSection', () => {
       expect(select.options[0]?.textContent).toBe(zh.defaultEffortAuto)
       expect(Array.from(select.options).slice(1).map(option => option.value))
         .toEqual([...OLLAMA_REASONING_EFFORTS])
+      expect(select.querySelector('option[value="high"]')?.textContent).toBe('High（高）')
       expect(el.textContent).toContain(zh.defaultReasoningEffort)
     })
 

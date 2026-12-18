@@ -67,9 +67,10 @@ describe('RelayOne settings section', () => {
     expect(container.querySelector('.dsha-page[data-provider="relayone"]')).not.toBeNull()
     expect(container.querySelectorAll('.dsha-group').length).toBeGreaterThanOrEqual(6)
     expect(container.querySelectorAll('.dshro-account .dsha-grouphead button')).toHaveLength(2)
-    expect(container.textContent).toContain('gpt-6-astra')
+    expect(container.querySelector('.dsh-mcl-name')?.textContent).toBe('GPT-6-Astra')
+    expect(container.querySelector('.dsha-context-row input')?.getAttribute('aria-label')).toMatch(/^GPT-6-Astra /)
     expect(container.textContent).toContain('OpenAI · Responses · openai')
-    expect(container.querySelector('.dshro-media select')).not.toBeNull()
+    expect(container.querySelector('.dshro-media select option[value="image-one"]')?.textContent).toBe('Image-One')
     // The line now holds several keys, so the shared account-pool card is part
     // of this skeleton; it used to be absent when the line held one key.
     expect(container.textContent).toContain('API Key 号池')
@@ -154,6 +155,17 @@ describe('RelayOne settings section', () => {
     expect(container.querySelector('.dshro-account')).not.toBeNull()
     expect(container.textContent).toContain('MOSBRIDGE')
   })
+  it('设置页的百分比和金额分别轮转，保留分隔符和四位小数', async () => {
+    mockFetch(status({
+      quota: { ...status().quota, state: 'ready', totalAvailable: 250_000, remainingPercent: 25, quotaPerUnit: 500_000 },
+    }))
+    await render()
+    const balance = container.querySelector('.dshro-quota-row .dsha-value')!
+    expect(balance.textContent).toBe('25% · $0.5000')
+    const readings = balance.querySelectorAll('.dshro-quota-reel')
+    expect([...readings].map(reading => reading.textContent)).toEqual(['25%', '$0.5000'])
+    for (const reading of readings) expect(reading.querySelector<HTMLElement>('.dshro-quota-digit')?.style.animationDelay).toBe('0ms')
+  })
   it('renders a 500K override as separate metadata instead of renaming the model', async () => {
     const base = status()
     mockFetch(status({
@@ -163,7 +175,7 @@ describe('RelayOne settings section', () => {
     await render()
     const meta = container.querySelector('.dshro-model-meta')
     expect(meta?.textContent).toBe('500K')
-    expect(meta?.previousSibling?.textContent).not.toBe('gpt-6-astra500K')
+    expect(meta?.previousSibling?.textContent).toBe('GPT-6-Astra')
   })
   it('pins a full-width key grid and the shared style ownership tag', () => {
     installRelayOneStyles()

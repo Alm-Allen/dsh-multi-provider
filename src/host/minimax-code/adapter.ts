@@ -15,6 +15,7 @@
 
 import { fetchWithContextBudgetRecovery } from '../common/context-budget-fetch.ts'
 import { localizedProviderName } from '../common/i18n/index.ts'
+import { formatModelDisplayName } from '../../shared/model-display-name.ts'
 import { CONTEXT_OVERFLOW_CODE, isHttpContextOverflow } from '../common/context-overflow.ts'
 import {
   LlmAdapter,
@@ -94,7 +95,7 @@ import { offloadRequestImagesWithStickyBudget } from '../common/request-images.t
 import { StickyImageBudgetStore } from '../common/sticky-image-budget.ts'
 import type { ProviderFailureClassification } from '../common/failure-classification.ts'
 import { wrapStreamWithWatchdog, type StreamActivity } from '../common/idle-watchdog.ts'
-import { orderReasoningEfforts } from '../common/reasoning-efforts.ts'
+import { orderReasoningEfforts, toReasoningEffort } from '../common/reasoning-efforts.ts'
 import { requestImageTargetOrOriginal } from '../common/request-images.ts'
 import { retryAfterMs } from '../wire-auth.ts'
 import { asRecord } from '../common/json-utils.ts'
@@ -889,7 +890,7 @@ export class MinimaxCodeAdapter extends LlmAdapter {
       .map((model) => ({
         provider: prov,
         id: model.id,
-        name: model.name,
+        name: formatModelDisplayName(model.name),
         inputModalities: [...model.inputModalities],
       }))
   }
@@ -936,7 +937,7 @@ export class MinimaxCodeAdapter extends LlmAdapter {
         ? {}
         : {
             reasoning: {
-              efforts: efforts.map((effort) => ({ id: ReasoningEffortId(effort), name: effort })),
+              efforts: efforts.map(toReasoningEffort),
               ...(defaultEffort === undefined ? {} : { defaultEffort: ReasoningEffortId(defaultEffort) }),
             },
           }),

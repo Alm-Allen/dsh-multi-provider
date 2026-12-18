@@ -319,7 +319,7 @@ describe('ollama reasoning ladder from model metadata', () => {
 
     const resolved = await adapter.resolveModel('ollama', 'glm-4.6:cloud')
     expect(resolved.reasoning?.efforts.map((effort) => effort.id)).toEqual(['low', 'high', 'none'])
-    expect(resolved.reasoning?.efforts.map((effort) => effort.name)).toEqual(['low', 'high', '关闭思考'])
+    expect(resolved.reasoning?.efforts.map((effort) => effort.name)).toEqual(['Low', 'High', '关闭思考'])
     expect(resolved.reasoning?.defaultEffort).toBe('low')
 
     for (const [effort, wire] of [['low', 'low'], ['high', 'high'], ['none', false]] as const) {

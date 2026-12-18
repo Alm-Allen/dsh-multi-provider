@@ -69,6 +69,7 @@ import type {
   GlmRegion,
   GlmWire,
 } from '../../shared/glm-coding-plan-contracts.ts'
+import { formatEffortName } from '../../shared/effort-display-name.ts'
 import { DEFAULT_CONTEXT_WINDOW, DEFAULT_MAX_TOKENS } from './types.ts'
 
 /**
@@ -595,7 +596,7 @@ export function describeGlmModel(entry: GlmModelEntry, prefix?: string): string 
   const thinking = entry.thinkingDisableable ? '思考可关闭' : '思考恒开'
   const effort = entry.reasoningEfforts.length === 0
     ? '无档位字段'
-    : '档位 ' + entry.reasoningEfforts.join('/')
+    : '档位 ' + entry.reasoningEfforts.map(formatEffortName).join('/')
   const modality = entry.supportsImages ? '输入 text + image' : '输入仅 text'
   const head = prefix === undefined || prefix === '' ? '' : prefix + '：'
   return head + [thinking, effort, modality, '上下文 ' + entry.defaultContextWindow].join('｜')

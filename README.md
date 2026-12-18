@@ -46,7 +46,7 @@
 | `opendesign` | OpenDesign（Go / Plus / Pro / Max） | OpenAI Chat Completions | AMR 浏览器设备授权（控制 Key + 运行时 Key）/ 粘贴 API Key | 随包模型表 + AMR 控制面与实时 `/v1/models` |
 | `workbuddy-subscription` | WorkBuddy（CodeBuddy 国区 / 国际区） | OpenAI Chat Completions / Responses / Anthropic Messages / Gemini Generate Content | 浏览器轮询授权 / 只读采纳 CodeBuddy 桌面登录态 | 实时 `/v3/config` + 本地快照与随包兜底 |
 | `qianwen-token-plan` | Qwen Token Plan（千问） | OpenAI Chat Completions | 单个套餐专属 API Key（主机加密存储，无账号池） | 官方个人版 / 团队版静态能力表 |
-| `relayone` | MOSBRIDGE | Responses / Chat Completions / Anthropic Messages 自动选择 | 单个 API Key（主机加密存储，无账号池） | 当前 Key 的 `/v1/models` + 公开分组与协议元数据 + 凭据隔离快照 |
+| `relayone` | MOSBRIDGE | Responses / Chat Completions / Anthropic Messages 自动选择 | 多个 API Key（主机加密存储，手动切换） | 当前 Key 的 `/v1/models` + 公开分组与协议元数据 + 凭据隔离快照 |
 | `opencode-go` | OpenCode Go 订阅 | 按模型：Chat Completions / Responses / Anthropic Messages / Gemini generateContent | OpenCode Console API Key（可多个，独立账号池） | 当前账号的 `/v1/models` + 按账号隔离快照 |
 | `copilot` | GitHub Copilot（订阅） | OpenAI Chat Completions | GitHub 设备码 OAuth（Copilot 编辑器同款 OAuth App）；加密账号池 | 实时 `api.githubcopilot.com/models` + 落盘快照 + 随包兜底 |
 | `volcengine-ark` | 火山方舟 Ark 套餐（Coding / Agent） | OpenAI Chat Completions | 套餐专属推理 Key（主机加密存储，无账号池）；额度可选账号 AccessKey | 随包套餐表（15 条，两套端点） |
@@ -73,6 +73,7 @@
 ### 1. 统一订阅中心与多账号池调度
 
 - **聚合总览页**：在 **设置 → 插件 → 本插件那一行的「配置」** 提供单页总览，每条线路一张卡片，集中显示启停状态、账号数与已勾选模型数；点开卡片进入该线路的详情页，那里是号池卡片、模型勾选、逐模型上下文窗口覆盖、网络代理与额度。
+- **模型名称与思考强度**：会话选择器和设置页统一模型名的大小写，例如 `GPT-6.3-Astra`、`DeepSeek-V4.1-Flash 1214` 和 `Qwen`。英文思考档位以大写字母开头，如 `Low`、`High` 和 `Xhigh`。在设置页的模型列表上悬停可查看原始 ID。升级后无需重新选择模型或档位。
 - **统一号池内核**：支持账号池的线路共享同一套实现，提供 **顺序耗尽（`sequential`）/ 轮流使用（`round-robin`）/ 固定当前（`sticky`）** 三种策略；账号级 429 按重置窗口冷却换号，全局瞬时过载原地指数退避，避免把号池抽干；401 把账号标记为失效。
 - **可配置 API 协议**：Sub2API、OpenCode Go、OpenCode Zen、MOSBRIDGE 与 WorkBuddy 可在设置页选择自动或具体协议，账号级也可单独覆盖；手动锁定严格按所选协议发送，自动模式保留原有按模型路由与协议不支持回退。
 - **本机登录态零侵入收编**：支持只读导入本机已登录的 Codex CLI、Claude Code、ZCode、StepCode、Qoder CLI、CodeBuddy 桌面端凭据，以及复用 MiniMax Code 桌面端登录态。导入前只做 `stat` 存在性检查，绝不修改或删除第三方客户端文件，也不跨进程抢刷单次轮换令牌。
@@ -106,10 +107,11 @@
 
 ### 5. MOSBRIDGE：动态分组与三协议中转
 
-- 单个 API Key，没有账号池；Key 只存于系统加密存储。
+- 支持保存多个 API Key，手动切换后，模型目录和余额都跟随当前选中的 Key。
 - **协议自动选择**：OpenAI 优先 `/v1/responses`，Claude 优先 `/v1/messages`，其余对话模型走 `/v1/chat/completions`；只在协议明确不支持且尚未产生流式输出时回退。设置页可选择线路默认协议并做账号级覆盖，手动锁定后严格按所选协议发送、不自动回退。
 - **动态目录**：可用模型由当前 Key 的 `/v1/models` 决定，公开 `/api/pricing` 只补充分组、端点与 vendor 元数据；快照按 Key 指纹隔离，内容变化才通知模型选择器。
-- **真实额度**：通过官方 `/api/usage/token` 读取当前 Key 的授予、已用与剩余额度，结合 `/api/status` 的 `quota_per_unit` 显示百分比与金额；无限令牌与有限账户余额并存时取有效较小值。当前会话选用 MOSBRIDGE 模型时，输入框模型选择器左侧显示液态玻璃余额胶囊，只显示余额读数、不带刷新图标：优先显示折算后的剩余金额，悬停可看授予、已用与过期提示；页面可见时每 5 秒刷新，也可点击胶囊手动刷新。
+- **查看余额**：选用 MOSBRIDGE 模型后，输入框模型选择器左侧的胶囊优先显示当前 Key 的剩余金额。悬停可查看授予、已用与过期提示。页面可见时每 5 秒刷新一次，也可点击胶囊手动刷新。
+- **余额动效**：输入框和设置页首次显示余额时，数字依次滚入；刷新时只有新增或变化的数位滚动。开启系统的「减少动态效果」后，余额直接更新。
 - **会话粘性**：同一 Key、模型与 DSH 会话使用稳定的匿名标识，Responses 及 Chat 回退发送 `prompt_cache_key`，Anthropic Messages 发送 `metadata.user_id`。
 - **GPT 本地策略**：GPT-6.2 / 6.3 默认上下文 500K，其他已知 GPT 按目录值或 272K 水位；推理档位原值透传，覆盖值作为独立元数据显示，不改变模型名。支持的模型默认请求推理摘要，网关拒绝时自动降级为不带摘要的请求。
 

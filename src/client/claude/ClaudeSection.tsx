@@ -14,6 +14,8 @@ import type {
   ClaudeReasoningEffort,
 } from '../../shared/claude-contracts.ts'
 import { CLAUDE_REASONING_EFFORTS } from '../../shared/claude-contracts.ts'
+import { formatModelDisplayName } from '../../shared/model-display-name.ts'
+import { formatEffortName } from '../../shared/effort-display-name.ts'
 import { AccountPoolSection } from '../common/AccountPoolSection.tsx'
 import { ContextWindowEditor } from '../common/ContextWindowEditor.tsx'
 import { ModelChecklist } from '../common/ModelChecklist.tsx'
@@ -51,7 +53,7 @@ function modelFacts(model: ClaudeModelOption, t: typeof zh): string[] {
     model.supportsImage ? t.capImage : t.capNoImage,
     thinking,
     ...(model.canDisableThinking ? [t.capThinkingOff] : []),
-    ...(model.reasoningEfforts.length > 0 ? [model.reasoningEfforts.join('/')] : []),
+    ...(model.reasoningEfforts.length > 0 ? [model.reasoningEfforts.map(formatEffortName).join('/')] : []),
   ]
 }
 
@@ -341,9 +343,9 @@ export function ClaudeSection({ onModelChange, loadModelDirectory }: ClaudeSecti
         <p className="dsha-muted" style={{ paddingTop: 10 }}>{t.modelLadders}</p>
         {status?.models.map((model) => (
           <div key={model.id} className="dsha-row">
-            <span className="dsha-label">{model.name}</span>
+            <span className="dsha-label">{formatModelDisplayName(model.name)}</span>
             <span className="dsha-value">
-              {model.reasoningEfforts.length === 0 ? t.modelLadderNone : model.reasoningEfforts.join(' · ')}
+              {model.reasoningEfforts.length === 0 ? t.modelLadderNone : model.reasoningEfforts.map(formatEffortName).join(' · ')}
             </span>
           </div>
         ))}

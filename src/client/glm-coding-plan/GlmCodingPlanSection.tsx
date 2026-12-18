@@ -18,6 +18,7 @@
  */
 import React from 'react'
 import type { GlmAccountSummaryDto, GlmModelOption, GlmRegion } from '../../shared/glm-coding-plan-contracts.ts'
+import { formatModelDisplayName } from '../../shared/model-display-name.ts'
 import { AccountPoolSection } from '../common/AccountPoolSection.tsx'
 import { ContextWindowEditor } from '../common/ContextWindowEditor.tsx'
 import { ModelChecklist } from '../common/ModelChecklist.tsx'
@@ -307,7 +308,7 @@ export function GlmCodingPlanSection({ onModelChange }: GlmCodingPlanSectionProp
                 t.testSuccess,
                 t.testLatency.replace('{ms}', String(connection.latencyMs)),
                 connection.account?.alias ?? connection.account?.accountName ?? null,
-                connection.model ?? null,
+                connection.model ? formatModelDisplayName(connection.model) : null,
               ].filter((part): part is string => part !== null && part !== '').join(' · ')
               : t.testFailedDetail.replace('{detail}', connection.error ?? '—')}
           </p>

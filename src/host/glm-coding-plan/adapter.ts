@@ -52,7 +52,8 @@ import {
   type AttachmentImageReader,
   type ResolvedRequestImages,
 } from '../common/request-images.ts'
-import { DEFAULT_REGIONAL_POOL_COOLDOWN_MS } from '../common/regional-adapter.ts'
+import { DEFAULT_REGIONAL_POOL_COOLDOWN_MS, toRegionalModelInfo } from '../common/regional-adapter.ts'
+import { toReasoningEffort } from '../common/reasoning-efforts.ts'
 import {
   PROVIDER_ID,
   PROVIDER_NAME,
@@ -432,13 +433,7 @@ export class GlmCodingPlanAdapter extends LlmAdapter {
     const enabled = new Set(canonicalGlmModelIds(settings.enabledModelIds, available))
     return available
       .filter((model) => model.wire !== null && enabled.has(model.id))
-      .map((model) => ({
-        provider: prov,
-        id: model.id,
-        name: model.name,
-        // 收不收图按目录逐行声明，不从模型名推断（计划 §1、§7）。
-        inputModalities: model.supportsImages ? ['text', 'image'] : ['text'],
-      }))
+      .map((model) => toRegionalModelInfo(prov, model))
   }
 
   async resolveModel(provider: string, model: string, signal?: AbortSignal): Promise<LlmResolvedModelInfo> {
@@ -475,7 +470,7 @@ export class GlmCodingPlanAdapter extends LlmAdapter {
         ? {}
         : {
             reasoning: {
-              efforts: efforts.map((effort) => ({ id: ReasoningEffortId(effort), name: effort })),
+              efforts: efforts.map(toReasoningEffort),
               ...(defaultEffortId === undefined ? {} : { defaultEffort: defaultEffortId }),
             },
           }),

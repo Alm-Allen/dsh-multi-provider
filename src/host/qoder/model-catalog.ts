@@ -22,6 +22,7 @@ import type {
   QoderReasoningEffort,
   QoderRegion,
 } from '../../shared/qoder-contracts.ts'
+import { formatEffortName } from '../../shared/effort-display-name.ts'
 import {
   QODER_DEFAULT_CONTEXT_WINDOW,
   QODER_DEFAULT_MAX_OUTPUT_TOKENS,
@@ -678,7 +679,7 @@ export function describeQoderModel(entry: QoderModelEntry, prefix?: string): str
     : (entry.thinkingDisableable ? '思考可关闭' : '思考恒开')
   const effort = entry.reasoningEfforts.length === 0
     ? '无档位字段'
-    : '档位 ' + entry.reasoningEfforts.join('/')
+    : '档位 ' + entry.reasoningEfforts.map(formatEffortName).join('/')
   const modality = entry.supportsImages ? '输入 text + image' : '输入仅 text'
   const price = entry.priceFactor === undefined
     ? undefined

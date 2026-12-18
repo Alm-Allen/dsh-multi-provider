@@ -1,6 +1,8 @@
 import { fetchWithContextBudgetRecovery } from '../common/context-budget-fetch.ts'
 import { GatewaySummaryRequests } from '../common/gateway-responses.ts'
 import { localizedProviderName } from '../common/i18n/index.ts'
+import { toReasoningEffort } from '../common/reasoning-efforts.ts'
+import { formatModelDisplayName } from '../../shared/model-display-name.ts'
 import { CONTEXT_OVERFLOW_CODE, isHttpContextOverflow } from '../common/context-overflow.ts'
 import { openAiGptContextWindow, openAiGptReservedOutputTokens } from '../common/openai-gpt-defaults.ts'
 import { outputReservation } from '../common/output-reservation.ts'
@@ -331,7 +333,7 @@ export class CommandCodeAdapter extends LlmAdapter {
     return available.map((model) => ({
       provider: prov,
       id: model.id,
-      name: model.name ?? model.id,
+      name: formatModelDisplayName(model.name ?? model.id),
       inputModalities: inputModalitiesFor(model.id),
     }))
   }
@@ -362,7 +364,7 @@ export class CommandCodeAdapter extends LlmAdapter {
         ? {}
         : {
             reasoning: {
-              efforts: efforts.map((effort) => ({ id: ReasoningEffortId(effort), name: effort })),
+              efforts: efforts.map(toReasoningEffort),
               ...(defaultEffortId === undefined ? {} : { defaultEffort: defaultEffortId }),
             },
           }),

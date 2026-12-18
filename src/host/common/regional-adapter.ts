@@ -14,6 +14,8 @@ import {
   type StreamChunk,
 } from '@deepseek-ai/dsh-llm'
 import { localizedProviderName } from './i18n/index.ts'
+import { toReasoningEffort } from './reasoning-efforts.ts'
+import { formatModelDisplayName } from '../../shared/model-display-name.ts'
 import { wrapStreamWithWatchdog, type StreamActivity } from './idle-watchdog.ts'
 import { LlmError } from './llm-compat.ts'
 import { openAiGptContextWindow, openAiGptReservedOutputTokens } from './openai-gpt-defaults.ts'
@@ -72,7 +74,7 @@ export function toRegionalModelInfo(
   return {
     provider,
     id: model.id,
-    name: model.name,
+    name: formatModelDisplayName(model.name),
     inputModalities: model.supportsImages ? ['text', 'image'] : ['text'],
   }
 }
@@ -120,7 +122,7 @@ export function buildResolvedRegionalModelInfo(params: {
       ? {}
       : {
           reasoning: {
-            efforts: params.efforts.map((effort) => ({ id: ReasoningEffortId(effort), name: effort })),
+            efforts: params.efforts.map(toReasoningEffort),
             ...(defaultEffortId === undefined ? {} : { defaultEffort: defaultEffortId }),
           },
         }),

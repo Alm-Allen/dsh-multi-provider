@@ -9,6 +9,8 @@
  */
 import React from 'react'
 import type { KimiCodeModelOption } from '../../shared/kimi-code-contracts.ts'
+import { formatModelDisplayName } from '../../shared/model-display-name.ts'
+import { formatEffortName } from '../../shared/effort-display-name.ts'
 import { useLineDict } from '../common/line-locale.ts'
 import { effortLadder, wireLabel } from './labels.ts'
 import { NS_KIMI_CODE, zh } from './locales.ts'
@@ -54,8 +56,8 @@ export function KimiModelCapabilities({ models }: KimiModelCapabilitiesProps): R
               // The declaration, not a guess: a thinking-only row is named as
               // such because its own entry says so, never because of its id.
               ...(model.thinkingType === 'only' ? [t.capThinkingOnly] : []),
-              ...(ladder.length === 0 ? [] : [t.capEfforts.replace('{list}', ladder.join(' / '))]),
-              ...(model.defaultReasoningEffort ? [t.defaultReasoningEffort + ': ' + model.defaultReasoningEffort] : []),
+              ...(ladder.length === 0 ? [] : [t.capEfforts.replace('{list}', ladder.map(formatEffortName).join(' / '))]),
+              ...(model.defaultReasoningEffort ? [t.defaultReasoningEffort + ': ' + formatEffortName(model.defaultReasoningEffort)] : []),
               ...(model.maxInputTokens === undefined
                 ? []
                 : [t.capInputCap.replace('{tokens}', String(model.maxInputTokens))]),
@@ -66,7 +68,7 @@ export function KimiModelCapabilities({ models }: KimiModelCapabilitiesProps): R
             ]
             return (
               <tr key={model.id}>
-                <td title={facts.join(' · ')}>{model.name}</td>
+                <td title={facts.join(' · ')}>{formatModelDisplayName(model.name)}</td>
                 <td>
                   <span className="dsha-cap-on">{t.capImageOnly}</span>
                 </td>

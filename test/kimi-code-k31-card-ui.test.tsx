@@ -168,8 +168,10 @@ describe('kimi-code K3.1 Pro card', () => {
 
   it('explains on the card why thinking off is missing, naming the models', async () => {
     const node = await mount(status())
+    const names = [...node.querySelectorAll('.dsh-mcl-name')].map(item => item.textContent)
+    expect(names).toEqual(['K3.1 Pro', 'K3.1 Pro HighSpeed'])
     const note = zh.effortThinkingOnlyNote
-      .replace('{models}', 'K3.1 Pro · K3.1 Pro Highspeed')
+      .replace('{models}', names.join(' · '))
     expect(node.textContent).toContain(note)
     // The reason is the service's own answer, and the card states it.
     expect(note).toContain('400')

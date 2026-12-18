@@ -367,7 +367,7 @@ describe('claude adapter model resolution', () => {
       .toEqual(['low', 'medium', 'high', 'xhigh', 'max'])
     expect(resolved.reasoning?.efforts.at(-2)?.id).toBe('xhigh')
     expect(resolved.reasoning?.efforts.at(-1)?.id).toBe('max')
-    expect(resolved.reasoning?.efforts.at(-2)?.name).toBe('xhigh')
+    expect(resolved.reasoning?.efforts.at(-2)?.name).toBe('Xhigh')
     expect(resolved.defaultMaxTokens).toBe(128_000)
     expect(resolved.context?.contextWindow).toBe(1_000_000)
   })

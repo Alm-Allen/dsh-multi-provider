@@ -1,6 +1,8 @@
 import { LlmAdapter, ReasoningEffortId, resolveRetryPolicy, type GenerateOptions, type LlmModelInfo, type LlmProviderInfo, type LlmResolvedModelInfo, type PreparedAdapterCall, type ResolvedRetryPolicy, type StreamChunk } from '@deepseek-ai/dsh-llm'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { localizedProviderName, t } from '../common/i18n/index.ts'
+import { toRegionalModelInfo } from '../common/regional-adapter.ts'
+import { toReasoningEffort } from '../common/reasoning-efforts.ts'
 import { fetchWithContextBudgetRecovery } from '../common/context-budget-fetch.ts'
 import { STREAM_IDLE_TIMEOUT_CODE, STREAM_IDLE_TIMEOUT_MS, wrapStreamWithWatchdog, type StreamActivity } from '../common/idle-watchdog.ts'
 import { LlmError, normalizeGenerateOptions, type GenerateOptions as NormalizedGenerateOptions } from '../common/llm-compat.ts'
@@ -69,7 +71,7 @@ export class GrokAdapter extends LlmAdapter {
     const snapshot = this.catalog.snapshot()
     return grokModelOptions(snapshot.entries, settings, snapshot.source)
       .filter(model => model.enabled)
-      .map(model => ({ provider: provider || PROVIDER_ID, id: model.id, name: model.name, inputModalities: model.supportsImages ? ['text', 'image'] : ['text'] }))
+      .map(model => toRegionalModelInfo(provider || PROVIDER_ID, model))
   }
   async resolveModel(provider: string, model: string, signal?: AbortSignal): Promise<LlmResolvedModelInfo> {
     if (signal?.aborted) throw new LlmError(t('sc.modelResolveAborted', { provider: PROVIDER_NAME }), 'ABORTED')
@@ -87,7 +89,7 @@ export class GrokAdapter extends LlmAdapter {
       ...outputReservation(contextWindow, entry.maxOutputTokens),
       ...(entry.reasoningEfforts.length === 0 ? {} : {
         reasoning: {
-          efforts: entry.reasoningEfforts.map(effort => ({ id: ReasoningEffortId(effort), name: effort })),
+          efforts: entry.reasoningEfforts.map(toReasoningEffort),
           ...(defaultEffort === undefined ? {} : { defaultEffort }),
         },
       }),

@@ -16,6 +16,7 @@
  * Everything the rows and callbacks need is therefore the whole interface: the
  * editor parses, seeds and stores nothing.
  */
+import { formatModelDisplayName } from '../../shared/model-display-name.ts'
 import { formatCapacity } from './format.ts'
 
 export interface ContextWindowRow {
@@ -105,16 +106,18 @@ export function ContextWindowEditor({
 }: Props): React.JSX.Element {
   return <div className="dsha-context-settings">
     {rows.length === 0 ? <p className="dsha-muted">{labels.empty}</p> : null}
-    {rows.map((row) => (
-      <div key={row.id} className="dsha-context-row">
+    {rows.map((row) => {
+      const name = formatModelDisplayName(row.name)
+      const inputLabel = row.inputLabel?.startsWith(row.name) ? name + row.inputLabel.slice(row.name.length) : row.inputLabel
+      return <div key={row.id} className="dsha-context-row">
         <span title={row.id}>
-          {row.name}
+          {name}
           {row.meta !== undefined ? <span className={metaClassName}>{row.meta}</span> : null}
         </span>
         <div className="dsha-capacity-control">
           <input
             type="text"
-            aria-label={row.inputLabel}
+            aria-label={inputLabel}
             value={row.draft}
             onChange={(event) => onDraftChange(row.id, event.currentTarget.value)}
             onKeyDown={(event) => {
@@ -133,7 +136,7 @@ export function ContextWindowEditor({
           <button
             type="button"
             className="dsha-context-save dsha-context-reset"
-            aria-label={`${row.name} ${labels.reset}`}
+            aria-label={`${name} ${labels.reset}`}
             disabled={row.saving || !row.hasOverride}
             onClick={() => onReset(row.id)}
           >
@@ -141,7 +144,7 @@ export function ContextWindowEditor({
           </button>
         </div>
       </div>
-    ))}
+    })}
     <div className="dsha-actions">
       <button type="button" className="dsha-btn" disabled={busy || overrideCount === 0} onClick={onResetAll}>
         {labels.resetAll}

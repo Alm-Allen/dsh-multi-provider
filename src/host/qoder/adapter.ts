@@ -38,6 +38,8 @@ import {
   type StreamChunk,
 } from '@deepseek-ai/dsh-llm'
 import { localizedProviderName, t } from '../common/i18n/index.ts'
+import { toRegionalModelInfo } from '../common/regional-adapter.ts'
+import { toReasoningEffort } from '../common/reasoning-efforts.ts'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import {
   STREAM_IDLE_TIMEOUT_CODE,
@@ -682,13 +684,7 @@ export class QoderAdapter extends LlmAdapter {
     const allow = selected === null ? null : new Set(selected)
     return available
       .filter((model) => allow === null || allow.has(model.id))
-      .map((model) => ({
-        provider: prov,
-        id: model.id,
-        name: model.name,
-        // 收不收图按目录逐行声明（is_vl），不从模型名推断。
-        inputModalities: model.supportsImages ? ['text', 'image'] : ['text'],
-      }))
+      .map((model) => toRegionalModelInfo(prov, model))
   }
 
   async resolveModel(provider: string, model: string, signal?: AbortSignal): Promise<LlmResolvedModelInfo> {
@@ -737,7 +733,7 @@ export class QoderAdapter extends LlmAdapter {
         ? {}
         : {
             reasoning: {
-              efforts: efforts.map((effort) => ({ id: ReasoningEffortId(effort), name: effort })),
+              efforts: efforts.map(toReasoningEffort),
               ...(defaultEffortId === undefined ? {} : { defaultEffort: defaultEffortId }),
             },
           }),

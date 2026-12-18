@@ -18,6 +18,8 @@
  */
 import React, { useEffect, useState } from 'react'
 import type { PoolStorageDto } from '../../shared/contracts.ts'
+import { formatModelDisplayName } from '../../shared/model-display-name.ts'
+import { formatEffortName } from '../../shared/effort-display-name.ts'
 import type {
   WorkBuddyAccountRestrictionDto,
   WorkBuddyAccountSummaryDto,
@@ -405,7 +407,7 @@ export function WorkBuddySection({ onModelChange, loadModelDirectory }: WorkBudd
                 <span className="dsh-wb-flag dsh-wb-flag--park">{t.modelCooldown}</span>
                 {liveWorkBuddyModelCooldowns(candidate.modelCooldowns, clock).map((park) => (
                   <span key={`${park.model}:${park.cooldownUntil}`} className="dsh-wb-park">
-                    {`${park.model} · ${formatPoolLabel(t.liftsIn, { time: formatReset(park.cooldownUntil) })}`}
+                    {`${formatModelDisplayName(park.model)} · ${formatPoolLabel(t.liftsIn, { time: formatReset(park.cooldownUntil) })}`}
                   </span>
                 ))}
               </div>
@@ -631,7 +633,7 @@ export function WorkBuddySection({ onModelChange, loadModelDirectory }: WorkBudd
                 formatCapacity(model.contextWindow),
                 model.supportsImage ? t.imageSupport : t.textOnly,
                 ...(model.reasoningEfforts && model.reasoningEfforts.length > 0
-                  ? [model.reasoningEfforts.join('/')]
+                  ? [model.reasoningEfforts.map(formatEffortName).join('/')]
                   : []),
                 // A model with no published rate contributes NO element, so the
                 // line neither grows a placeholder nor gains a doubled separator.

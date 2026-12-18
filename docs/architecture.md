@@ -119,6 +119,8 @@
 - `prepareCall`：**一次调用绑定一次目录解析**。模型解析与请求协议必须来自同一次目录快照，否则回退模型可能用到另一套协议形状。
 - `stream`：把 DSH 的 `GenerateOptions` 交给本线路的 client，产出统一 `StreamChunk`。
 
+**显示名与标识分离**：`listModels` 的 `name` 和设置页的模型名称共用 `formatModelDisplayName`。`resolveModel` 的 `reasoning.efforts` 由 `toReasoningEffort` 生成，档位的 `name` 与设置页共用 `formatEffortName`。格式化只用于展示；模型选择、上下文覆盖、缓存匹配和请求仍使用原始 ID，`defaultEffort` 也始终引用原始档位 ID。
+
 一次模型请求在线路内的固定顺序：
 
 1. **凭据**：`token-store` 取出账号，临期先续期（并发单飞），失效则按号池策略换号。

@@ -10,7 +10,6 @@
 import {
   EMPTY_RESPONSE_CODE,
   LlmAdapter,
-  ReasoningEffortId,
   resolveRetryPolicy,
   type GenerateOptions as HarnessGenerateOptions,
   type LlmModelInfo,
@@ -22,6 +21,8 @@ import {
   type TokenUsage,
 } from '@deepseek-ai/dsh-llm'
 import { localizedProviderName } from '../common/i18n/index.ts'
+import { toReasoningEffort } from '../common/reasoning-efforts.ts'
+import { formatModelDisplayName } from '../../shared/model-display-name.ts'
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { AttachmentStore } from '@deepseek-ai/dsh-attachment'
 import { LlmError, normalizeGenerateOptions, type GenerateOptions } from '../common/llm-compat.ts'
@@ -194,7 +195,7 @@ export class ClinePassAdapter extends LlmAdapter {
       return {
         provider: prov,
         id,
-        name: info.displayName,
+        name: formatModelDisplayName(info.displayName),
         inputModalities: info.input as LlmModelInfo['inputModalities'],
       }
     }))
@@ -221,7 +222,7 @@ export class ClinePassAdapter extends LlmAdapter {
       ...(info.reasoning
         ? {
             reasoning: {
-              efforts: info.efforts.map((effort) => ({ id: ReasoningEffortId(effort), name: effort })),
+              efforts: info.efforts.map(toReasoningEffort),
             },
           }
         : {}),

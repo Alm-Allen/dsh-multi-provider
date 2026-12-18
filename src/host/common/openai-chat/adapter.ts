@@ -16,6 +16,8 @@ import {
 } from '@deepseek-ai/dsh-llm'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { localizedProviderName, t } from '../i18n/index.ts'
+import { toReasoningEffort } from '../reasoning-efforts.ts'
+import { formatModelDisplayName } from '../../../shared/model-display-name.ts'
 import { promptCachePolicyOf } from '../prompt-cache-policy.ts'
 import { fetchWithContextBudgetRecovery } from '../context-budget-fetch.ts'
 import {
@@ -212,7 +214,7 @@ export function bindSingleKeyAdapterSpec<
       return items.filter(model => model.enabled).map(model => ({
         provider: provider || spec.providerId,
         id: model.id,
-        name: model.name,
+        name: formatModelDisplayName(model.name),
         inputModalities: projectModalities(model),
       }))
     },
@@ -237,7 +239,7 @@ export function bindSingleKeyAdapterSpec<
         ...outputReservation(contextWindow, entry.maxOutputTokens),
         ...(entry.reasoningEfforts.length === 0 ? {} : {
           reasoning: {
-            efforts: entry.reasoningEfforts.map(effort => ({ id: ReasoningEffortId(effort), name: effort })),
+            efforts: entry.reasoningEfforts.map(toReasoningEffort),
             ...(defaultEffort === undefined ? {} : { defaultEffort }),
           },
         }),

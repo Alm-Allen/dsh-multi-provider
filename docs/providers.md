@@ -23,7 +23,7 @@
 13. [WorkBuddy（CodeBuddy 订阅）：`workbuddy-subscription`](#13-workbuddycodebuddy-订阅workbuddy-subscription)
 14. [Ollama：`ollama`](#14-ollamaollama)
 15. [Qwen Token Plan（千问）：`qianwen-token-plan`](#15-qwen-token-plan千问qianwen-token-plan)
-16. [MOSBRIDGE：`relayone`](#16-mossbridgerelayone)
+16. [MOSBRIDGE：`relayone`](#16-mosbridgerelayone)
 17. [Claude API：`claude-api`](#17-claude-apiclaude-api)
 18. [OpenCode Go（订阅）：`opencode-go`](#18-opencode-go订阅opencode-go)
 19. [GitHub Copilot（订阅）：`copilot`](#19-github-copilot订阅copilot)
@@ -44,6 +44,8 @@
 ## 1. 线路总览与合规提示
 
 每条线路独立注册 DSH `LlmAdapter`、独立维护凭据/账号池（按线路能力）与模型偏好、独立挂载宿主路由与设置卡；单条线路的登录异常、额度耗尽或上游故障**不会**波及其余线路。
+
+**显示名与请求值**：下文的模型 ID 和思考档位按接口原值书写。例如，界面中的 `GPT-6.3-Astra` 和 `Xhigh` 对应 `gpt-6.3-astra` 和 `xhigh`。插件只调整显示名的大小写，保留供应商提供的短名、版本号、日期和分隔符。在设置页悬停模型行可核对原始 ID；手写配置时请使用原始值，不要从显示名反推 ID。
 
 | Provider ID | 界面名称（中文） | 上游协议 | 登录 / 凭据方式 | 模型目录来源 | 路由前缀 |
 | --- | --- | --- | --- | --- | --- |
@@ -401,7 +403,9 @@
 - **号池（手动切换，不轮询）**：一个 MOSBRIDGE token 按 Key 计费，所以一条请求悄悄落到用户没选的 Key 上是错误行为。设置卡里「切换到此 Key」决定后续所有请求用哪一把，选择持久化；401/403 只把该 Key 标为拒绝，429 只记 60 秒冷却，两者都不换号——请求失败，卡片提示切换。升级前保存的单 Key 文件投影为 `acc_primary` 并继续作为镜像目标，已有安装不需要重新录入。
 - **目录**：当前选中 Key 的 `GET /v1/models` 决定可用 id；公开 `/api/pricing` 只补充分组、端点、vendor 与媒体元数据。快照按 Key 指纹隔离，后台 TTL 刷新，内容变化才通知模型选择器。对话模型额外按厂商能力表显示上下文、输出上限、图片输入和思考档位（该线路的 DeepSeek 系列不接受图片输入，统一按纯文本显示）；目录外的未知 id 保持保守默认值。
 - **协议**：OpenAI 优先 `/v1/responses`，Claude 优先 `/v1/messages`，其他对话模型使用 `/v1/chat/completions`。仅明确协议不支持且在流输出前回退。
-- **额度**：通过官方 `GET /api/usage/token` 读取当前选中 Key 的授予/已用/剩余额度，结合 `/api/status` 的 `quota_per_unit` 显示百分比与美元；无限令牌与有限账户余额并存时取有效较小值。切换 Key 后会重新读取。当前会话选用 MOSBRIDGE 模型时，输入框模型选择器左侧显示液态玻璃余额胶囊，只显示余额读数、不带刷新图标：优先显示折算后的剩余金额，悬停可看授予、已用与过期提示。页面可见时每 5 秒单独刷新余额，上一轮未结束则跳过本轮；整颗胶囊可点击手动刷新。
+- **额度**：通过官方 `GET /api/usage/token` 读取当前选中 Key 的授予、已用与剩余额度，结合 `/api/status` 的 `quota_per_unit` 显示百分比与美元；无限令牌与有限账户余额并存时取有效较小值。切换 Key 后会重新读取。
+- **输入框余额胶囊**：选用 MOSBRIDGE 模型时，模型选择器左侧优先显示折算后的剩余金额；无法折算时显示剩余百分比或额度。悬停可看授予、已用与过期提示，点击可手动刷新。页面可见时每 5 秒单独刷新余额，上一轮未结束则跳过本轮。
+- **数字轮转**：胶囊和设置页首次显示时，数字依次滚入；刷新时仅新增或变化的数位滚动，未变化的读数不重播。设置页的百分比和金额分别更新，货币符号、小数点和百分号保持静止。系统启用「减少动态效果」时直接显示最新读数。
 - **会话粘性**：同一 Key、模型和 DSH 会话使用稳定的匿名标识：Responses 及 GPT 的 Chat 回退发送 `prompt_cache_key`，Anthropic Messages 发送 `metadata.user_id`。身份不明或辅助请求不共用主会话键。是否复用渠道取决于网关配置；缓存读取量以实际 `usage` 为准。
 - **GPT 本地策略**：GPT-6.2 / 6.3 默认上下文 500K，其他已知 GPT-6 / GPT-5 按目录值或 272K 水位；完整推理档位原值透传，覆盖值作为独立元数据显示，不改变模型名。支持的模型在 Responses 面请求 `reasoning.summary: 'auto'`，网关明确拒绝时只重试一次不带摘要的请求。
 - **路由**：`GET status`、`PUT/DELETE credentials`、`POST accounts`（`add` / `test` / `use` / `set-primary` / `set-alias` / `delete` / `clear-cooldown`）、`GET/PATCH settings`、`POST catalog/refresh`、`POST quota/refresh`、`POST connection/test`；写操作全部同源校验。号池存在时旧的 `PUT credentials` 等价于 `add`（先验证再入库）。

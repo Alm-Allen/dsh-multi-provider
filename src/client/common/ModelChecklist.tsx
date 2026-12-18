@@ -12,6 +12,7 @@
  */
 import { useMemo, useState } from 'react'
 import type { KeyboardEvent } from 'react'
+import { formatModelDisplayName } from '../../shared/model-display-name.ts'
 import { BrandMark, modelBrandMark, type ProviderMarkKey } from '../hub/brand-icons.tsx'
 import { useLineDict } from './line-locale.ts'
 import { modelChecklistZh, NS_MODEL_CHECKLIST } from './model-checklist-labels.ts'
@@ -118,7 +119,7 @@ function renderOptionRow(
   >
     {mark !== null ? <BrandMark mark={mark} size={18} /> : null}
     <span className="dsh-mcl-copy">
-      <span className="dsh-mcl-name">{item.name}</span>
+      <span className="dsh-mcl-name">{formatModelDisplayName(item.name)}</span>
       {item.hint !== undefined ? <span className="dsh-mcl-hint">{item.hint}</span> : null}
     </span>
     {item.meta !== undefined ? <span className="dsh-mcl-meta">{item.meta}</span> : null}

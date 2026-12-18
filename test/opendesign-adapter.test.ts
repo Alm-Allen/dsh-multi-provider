@@ -83,7 +83,7 @@ describe('OpenDesignAdapter', () => {
     const resolved = await adapter.resolveModel('opendesign', 'gpt-6-luna')
     expect(resolved.name).toBe('GPT-6 Luna')
     expect(resolved.context?.contextWindow).toBe(272_000)
-    expect(resolved.reasoning?.efforts.map((effort) => effort.name)).toEqual(['low', 'medium', 'high', 'xhigh', 'max'])
+    expect(resolved.reasoning?.efforts.map((effort) => effort.name)).toEqual(['Low', 'Medium', 'High', 'Xhigh', 'Max'])
     expect(resolved.reasoning?.defaultEffort).toBeUndefined()
     // GPT 线路预留 Codex 尺度的规划预算，而不是线路默认的 64k。
     expect(resolved.defaultMaxTokens).toBe(32_768)
@@ -92,7 +92,7 @@ describe('OpenDesignAdapter', () => {
   it('advertises the ladder the table publishes per model, and the default trio where it publishes none', async () => {
     const adapter = new OpenDesignAdapter(settings, { fetchFn: (async () => new Response('{}')) as typeof fetch, accountPool: pool })
     const deepseek = await adapter.resolveModel('opendesign', 'deepseek-v4.1-flash')
-    expect(deepseek.reasoning?.efforts.map((effort) => effort.name)).toEqual(['none', 'low', 'high', 'max'])
+    expect(deepseek.reasoning?.efforts.map((effort) => effort.name)).toEqual(['None', 'Low', 'High', 'Max'])
     expect(deepseek.context?.contextWindow).toBe(1_000_000)
     for (const id of ['deepseek-v4.1-flash', 'deepseek-v4-flash', 'deepseek-v4-flash-vision-exp', 'deepseek-v4-pro']) {
       const model = await adapter.resolveModel('opendesign', id)
@@ -101,7 +101,7 @@ describe('OpenDesignAdapter', () => {
     // MiMo's rows publish no ladder of their own, and a missing ladder is a fact
     // about the SOURCE rather than a non-reasoning model: the default trio applies.
     const mimo = await adapter.resolveModel('opendesign', 'mimo-v2.6-flash')
-    expect(mimo.reasoning?.efforts.map((effort) => effort.name)).toEqual(['low', 'medium', 'high'])
+    expect(mimo.reasoning?.efforts.map((effort) => effort.name)).toEqual(['Low', 'Medium', 'High'])
     expect(mimo.context?.contextWindow).toBe(1_048_576)
   })
 

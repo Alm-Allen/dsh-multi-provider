@@ -14,6 +14,7 @@ import { SubscriptionApi } from '../api.ts'
 import { createQuotaFollowUp, type QuotaFollowUp } from '../common/quota-follow-up.ts'
 import { formatCapacity, formatDate, parsePositiveCapacity } from '../common/format.ts'
 import type { AccountRotationStrategy } from '../../shared/account-pool-contracts.ts'
+import { formatModelDisplayName } from '../../shared/model-display-name.ts'
 import { zh, NS_KIMI_CODE } from './locales.ts'
 import { effortLabel, effortOptions, thinkingOnlyModels, wireLabel } from './labels.ts'
 import { KimiModelCapabilities } from './KimiModelCapabilities.tsx'
@@ -919,7 +920,7 @@ export function KimiCodeSection({ onModelChange, loadModelDirectory }: Props): R
           // question a user asks is "why is thinking off gone", and the answer
           // is that the service rejects it with HTTP 400.
           <p className="dsha-notice">
-            {t.effortThinkingOnlyNote.replace('{models}', thinkingOnly.map((model) => model.name).join(' · '))}
+            {t.effortThinkingOnlyNote.replace('{models}', thinkingOnly.map((model) => formatModelDisplayName(model.name)).join(' · '))}
           </p>
         )}
         <div className="dsha-pref-row">
