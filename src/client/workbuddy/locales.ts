@@ -81,6 +81,7 @@ export const zh = {
   quotaRemaining: '剩余额度',
   quotaCycle: '本周期已用',
   quotaReset: '重置时间',
+  quotaCreditExpiry: '最早到期积分',
   updatedAt: '更新时间：{time}',
   loading: '加载中...',
   credits: 'credits',
@@ -137,6 +138,16 @@ export const zh = {
   liftsIn: '{time} 后解除',
   modelCooldownActive: '模型限流中',
   notRoutable: '当前不可路由',
+  protocolSection: 'API 协议',
+  protocolLabel: '线路默认协议',
+  accountProtocol: '账号协议',
+  protocolHint: '自动按模型系列选择协议：Claude 走 Anthropic Messages，国际区 GPT 走 OpenAI Responses，国际区 Gemini 走 Gemini Generate Content，其余走 Chat Completions；手动指定后按所选协议发送，上游拒绝时直接报错，不会自动回退。',
+  protocolAuto: '自动（沿用模型路由）',
+  protocolChatCompletions: 'Chat Completions',
+  protocolAnthropicMessages: 'Anthropic Messages',
+  protocolResponses: 'OpenAI Responses',
+  protocolGenerateContent: 'Gemini Generate Content',
+  accountProtocolInherit: '继承线路设置',
 } as const
 
 export const en = {
@@ -213,6 +224,7 @@ export const en = {
   quotaRemaining: 'Remaining credits',
   quotaCycle: 'Used this cycle',
   quotaReset: 'Resets',
+  quotaCreditExpiry: 'Earliest expiring credits',
   updatedAt: 'Updated at: {time}',
   loading: 'Loading...',
   credits: 'credits',
@@ -266,6 +278,16 @@ export const en = {
   liftsIn: 'Lifts in {time}',
   modelCooldownActive: 'Model parked',
   notRoutable: 'Not routable right now',
+  protocolSection: 'API protocol',
+  protocolLabel: 'Line default protocol',
+  accountProtocol: 'Account protocol',
+  protocolHint: 'Auto picks the protocol by model family: Claude uses Anthropic Messages, international GPT uses OpenAI Responses, international Gemini uses Gemini Generate Content, and the rest use Chat Completions. A manual choice sends requests with that protocol and fails directly if upstream rejects it, without falling back.',
+  protocolAuto: 'Auto (follow model routing)',
+  protocolChatCompletions: 'Chat Completions',
+  protocolAnthropicMessages: 'Anthropic Messages',
+  protocolResponses: 'OpenAI Responses',
+  protocolGenerateContent: 'Gemini Generate Content',
+  accountProtocolInherit: 'Inherit line setting',
 } as const
 
 export const dictionaries = {

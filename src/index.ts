@@ -27,6 +27,8 @@ import { catalogTotal } from './host/common/catalog-snapshot.ts'
 import { createDiagnosticFetch } from './host/common/request-diagnostics.ts'
 import { registerPreferenceStore } from './host/preferences.ts'
 import { ResponsesClient } from './host/responses-client.ts'
+import { CodexWebSocketTransport, codexWebSocketEnabled } from './host/codex-websocket.ts'
+import { CodexClientVersionResolver } from './host/codex-client-version.ts'
 import { registerHubOverviewRoutes, type HubSummarySource } from './host/hub-overview.ts'
 import { registerRoutes } from './host/routes.ts'
 import { CODEX_MODEL_CATALOG } from './shared/model-catalog.ts'
@@ -1291,6 +1293,17 @@ export function apply(ctx: Context, pluginConfig: Config = {}): void {
       const snapshot = usage.snapshotFor(account.id, account.credentials)
       return snapshot === undefined ? undefined : codexAccountQuota(snapshot)
     })
+    // Codex CLI client version: npm latest is only adopted when it is a source-verified release.
+    const codexClientVersion = new CodexClientVersionResolver({ fetchFn: proxyFetchFor('codex-chatgpt') })
+    const stopCodexClientVersion = codexClientVersion.start()
+    // Main-turn requests continue their conversation over a WebSocket, as the official client
+    // does, so history and images already sent are not uploaded again on every request.
+    const codexWebSocket = new CodexWebSocketTransport({
+      enabled: () => codexWebSocketEnabled(process.env, preferences.status().responsesWebSocket),
+      dispatcher: (url) => proxyManager.webSocketDispatcher('codex-chatgpt', url),
+      firstEventTimeoutMs: pluginConfig.codexStreamIdleTimeoutMs,
+      logger: ctx.logger,
+    })
     const responses = new ResponsesClient(oauth, ctx.attachments, {
       fetchFn: modelFetch['codex-chatgpt'],
       accountPool: codexAccountPool,
@@ -1302,12 +1315,14 @@ export function apply(ctx: Context, pluginConfig: Config = {}): void {
       maxImageBytes: () => preferences.status().maxImageBytes ?? null,
       codexStreamIdleTimeoutMs: pluginConfig.codexStreamIdleTimeoutMs,
       promptCache: promptCacheOverrides['codex-chatgpt'],
+      webSocket: codexWebSocket,
+      version: codexClientVersion,
     })
     // The live listing is the authority on what this plan serves; without a
     // credential the loader reports none and the shipped table stands in.
     const adapter = new CodexChatGptAdapter(responses, preferences, (options) => (
       oauth.credentials(undefined, { purpose: 'tool' })
-        .then((credentials) => loadCodexCatalog(credentials, { fetchFn: proxyFetch, signal: options?.signal }))
+        .then((credentials) => loadCodexCatalog(credentials, { fetchFn: proxyFetch, signal: options?.signal, clientVersion: codexClientVersion.current().value }))
         .catch(() => [])
     ))
 
@@ -1363,7 +1378,7 @@ export function apply(ctx: Context, pluginConfig: Config = {}): void {
       ctx, oauth, usage, preferences, proxyManager, searchSwitcher, codexAccountPool, fetchConfiguration,
       // The one mutable deployment choice this table owns; the object is the
       // writer, so the route cannot store a mode without invalidating the pools.
-      { storage: poolStorageSettings })
+      { storage: poolStorageSettings, version: codexClientVersion })
 
     // The hub overview's one-request summary of every subscription line. Each
     // line's read closure stays beside the stores it reads; the aggregation
@@ -1921,6 +1936,8 @@ export function apply(ctx: Context, pluginConfig: Config = {}): void {
       disposeGlmCodingPlanRoutes()
       glmCodingPlanClaim.dispose()
       oauth.dispose()
+      codexWebSocket.dispose()
+      stopCodexClientVersion()
       proxyManager.dispose()
       disposeStepCodeRoutes()
       stepCodeClaim.dispose()
@@ -1986,6 +2003,7 @@ export { createCodexSearchProvider } from './host/codex-search.ts'
 export { createCodexFetchProvider } from './host/codex-fetch.ts'
 export { SearchProviderSwitcher, type SearchProviderSwitcherStatus } from './host/search-provider-switcher.ts'
 export { ResponsesClient, parseResponsesStream } from './host/responses-client.ts'
+export { CodexClientVersionResolver } from './host/codex-client-version.ts'
 export { UsageService, mapCodexUsage, parseCodexUsage } from './host/usage-service.ts'
 export { createPlatformTokenStore } from './host/platform-token-store.ts'
 export { MacKeychainTokenStore } from './host/token-store-macos.ts'

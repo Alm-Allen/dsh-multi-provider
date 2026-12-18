@@ -4,7 +4,6 @@ import {
   SUB2API_DEFAULT_BASE_URL,
   type Sub2ApiAccountInputDto,
   type Sub2ApiConnectionDto,
-  type Sub2ApiProtocol,
   type Sub2ApiReasoningEffort,
   type Sub2ApiSettingsUpdateDto,
   type Sub2ApiStatusDto,
@@ -16,13 +15,12 @@ import { SUB2API_CLIENT_ROUTES as ROUTES, get, messageOf, post } from './api.ts'
 
 export interface Sub2ApiSectionProps { onModelChange?: () => void }
 
-/** 一套还没提交到宿主的部署：地址、Key、协议与别名。 */
+/** 一套还没提交到宿主的部署：地址、Key 与别名。 */
 export interface Sub2ApiEditorState {
   accountId?: string
   baseUrl: string
   alias: string
   apiKey: string
-  protocol: Sub2ApiProtocol
 }
 
 /** 最近一次连接测试，跟着被它探测的那个账号存。 */
@@ -94,14 +92,14 @@ export function useSub2ApiSection({ onModelChange }: Sub2ApiSectionProps = {}) {
   const openAdd = useCallback(() => {
     const accounts = status?.accounts ?? []
     const preferred = accounts.find(account => account.id === status?.activeAccountId) ?? accounts[0]
-    setEditor({ baseUrl: preferred?.baseUrl ?? SUB2API_DEFAULT_BASE_URL, alias: '', apiKey: '', protocol: 'auto' })
+    setEditor({ baseUrl: preferred?.baseUrl ?? SUB2API_DEFAULT_BASE_URL, alias: '', apiKey: '' })
     setConnection(null)
   }, [status])
 
   const openEdit = useCallback((accountId: string) => {
     const account = status?.accounts.find(entry => entry.id === accountId)
     if (account === undefined) return
-    setEditor({ accountId, baseUrl: account.baseUrl, alias: account.alias, apiKey: '', protocol: account.protocol })
+    setEditor({ accountId, baseUrl: account.baseUrl, alias: account.alias, apiKey: '' })
     setConnection(null)
   }, [status])
 
@@ -113,7 +111,6 @@ export function useSub2ApiSection({ onModelChange }: Sub2ApiSectionProps = {}) {
     const input: Sub2ApiAccountInputDto = {
       ...(editor.accountId === undefined ? {} : { accountId: editor.accountId }),
       baseUrl: editor.baseUrl.trim(),
-      protocol: editor.protocol,
       ...(editor.alias.trim() === '' ? {} : { alias: editor.alias.trim() }),
       ...(editor.apiKey.trim() === '' ? {} : { apiKey: editor.apiKey.trim() }),
     }
@@ -214,7 +211,7 @@ export function useSub2ApiSection({ onModelChange }: Sub2ApiSectionProps = {}) {
     openAdd, openEdit, cancelEditor, saveAccount,
     setPrimary, removeAccount, clearCooldown, clearAuth, setStrategy, testConnection,
     refreshCatalog, resetCache, toggleModel, setAllModels, toggleGroup,
-    setDefaultReasoningEffort,
+    setDefaultReasoningEffort, saveSettings,
     setContextDraft, saveContext, resetContext, resetAllContexts,
   }
 }

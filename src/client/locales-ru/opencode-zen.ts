@@ -61,5 +61,12 @@ export const dictionary: Record<ZenLocaleKey, string> = {
   dashboard: 'Открыть OpenCode Zen',
   moreNotes: 'Подробнее',
   keyNote: 'Бесплатным моделям ключ не нужен; сохранённый ключ позволяет выставлять платные модели на его счёт.',
-  catalogNote: 'В каталоге есть модели chat-completions и модели, доступные только в форме responses или messages; протокол выбирается по объявленной форме.',
+  apiProtocol: 'Протокол API',
+  lineProtocol: 'Протокол линии по умолчанию',
+  apiProtocolHint: 'Авто следует протоколу из каталога для каждой модели и сохраняет совместимый откат. Ручная фиксация отправляет запросы строго выбранным протоколом; при отказе upstream запрос завершается ошибкой без автоматического отката.',
+  protocolAuto: 'Автоматически',
+  protocolChatCompletions: 'Chat Completions',
+  protocolResponses: 'Responses',
+  protocolMessages: 'Anthropic Messages',
+  catalogNote: 'В каталоге есть модели chat-completions и модели, доступные только в форме responses или messages; автоматический режим следует объявленной форме, а протокол можно закрепить выше.',
 }

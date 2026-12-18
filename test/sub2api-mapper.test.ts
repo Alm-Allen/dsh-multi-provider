@@ -30,7 +30,7 @@ describe('Sub2API Chat mapper', () => {
       ],
       tools: [{ name: 'read_file', description: 'Read a file', parameters: { type: 'object', properties: {} } }],
     } as never
-    const body = buildSub2ApiChatRequest(options, new Map(), modelEntry(), { enabled: true, enabledModelIds: null, contextWindowOverrides: {}, defaultReasoningEffort: null })
+    const body = buildSub2ApiChatRequest(options, new Map(), modelEntry(), { enabled: true, protocol: 'auto', accountProtocols: {}, enabledModelIds: null, contextWindowOverrides: {}, defaultReasoningEffort: null })
     expect(body).toMatchObject({
       model: 'claude-sonnet-5',
       stream: true,
@@ -63,7 +63,7 @@ describe('Sub2API Chat mapper', () => {
       }],
     } as never
     const body = buildSub2ApiChatRequest(options, new Map(), modelEntry(), {
-      enabled: true, enabledModelIds: null, contextWindowOverrides: {}, defaultReasoningEffort: null,
+      enabled: true, protocol: 'auto', accountProtocols: {}, enabledModelIds: null, contextWindowOverrides: {}, defaultReasoningEffort: null,
     })
     const system = (body.messages as Array<{ role: string, content: string }>)[0]
     expect(system?.role).toBe('system')

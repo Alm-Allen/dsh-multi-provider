@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
-import type {
-  OpenCodeZenCacheStatsDto,
-  OpenCodeZenConnectionDto,
-  OpenCodeZenReasoningEffort,
-  OpenCodeZenSettingsPatchDto,
-  OpenCodeZenStatusDto,
+import {
+  OPENCODE_ZEN_PROTOCOLS,
+  type OpenCodeZenCacheStatsDto,
+  type OpenCodeZenConnectionDto,
+  type OpenCodeZenReasoningEffort,
+  type OpenCodeZenSettingsPatchDto,
+  type OpenCodeZenStatusDto,
 } from '../../shared/opencode-zen-contracts.ts'
+import { isProtocolMode } from '../../shared/protocol-preference.ts'
 import { contextDraftsFor } from '../common/ContextWindowEditor.tsx'
 import { parsePositiveCapacity } from '../common/format.ts'
 import { nextGroupSelection } from '../common/model-vendors.ts'
@@ -36,6 +38,7 @@ export interface ZenSectionView {
   testConnection: () => Promise<void>
   refreshModels: () => Promise<void>
   setDefaultEffort: (effort: OpenCodeZenReasoningEffort | null) => Promise<void>
+  updateProtocol: (value: string) => Promise<void>
   toggleModel: (id: string, enabled: boolean) => void
   setAllModels: (enabled: boolean) => void
   setModelGroup: (ids: string[], enabled: boolean) => void
@@ -135,6 +138,11 @@ export function useZenSection({ refreshSignal, onModelChange }: ZenSectionProps 
     await update({ defaultReasoningEffort: effort })
   }, [update])
 
+  const updateProtocol = useCallback(async (value: string) => {
+    if (!isProtocolMode(value, OPENCODE_ZEN_PROTOCOLS)) return
+    await update({ protocol: value })
+  }, [update])
+
   const toggleModel = useCallback((id: string, enabled: boolean) => {
     if (status === null) return
     const ids = status.models.filter(model => model.id === id ? enabled : model.enabled).map(model => model.id)
@@ -189,7 +197,7 @@ export function useZenSection({ refreshSignal, onModelChange }: ZenSectionProps 
   return {
     status, loading, busy, error, connection, keyValue, contextDrafts, savingModel,
     setKeyValue, setContextDraft, refresh, update, saveKey, removeKey, testConnection,
-    refreshModels, setDefaultEffort, toggleModel, setAllModels, setModelGroup, saveContextWindow,
+    refreshModels, setDefaultEffort, updateProtocol, toggleModel, setAllModels, setModelGroup, saveContextWindow,
     resetContextWindow, resetAllContextWindows, resetCache,
   }
 }

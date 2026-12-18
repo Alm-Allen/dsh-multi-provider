@@ -220,18 +220,16 @@ describe('domestic Claude models go to /v1/messages', () => {
     expect(body.messages).toEqual([{ role: 'user', content: [{ type: 'text', text: 'hello' }] }])
   })
 
-  it('keeps the chat endpoint for an international account', async () => {
+  it('uses the Messages endpoint for Claude on the international account too', async () => {
     const { store } = await makeStore({ domain: 'www.workbuddy.ai' })
     const urls: string[] = []
     const fetchFn: typeof fetch = async (url) => {
       urls.push(String(url))
-      return chatOk()
+      return sseResponse(messagesStream())
     }
     const adapter = makeAdapter(store, fetchFn)
     await drain(adapter, options())
-    // Only the China deployment serves Messages; a Claude model on the
-    // international one stays on chat completions.
-    expect(urls).toEqual(['https://www.workbuddy.ai/v2/chat/completions'])
+    expect(urls).toEqual(['https://www.workbuddy.ai/v1/messages'])
   })
 
   it('maps thinking, text, tool calls and usage off the Messages stream', async () => {

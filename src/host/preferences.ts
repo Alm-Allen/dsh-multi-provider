@@ -63,6 +63,7 @@ export function registerPreferenceStore(settings?: unknown): PreferenceStoreHand
     enabled: z.boolean().default(DEFAULT_PREFERENCES.enabled ?? true),
     fastMode: z.boolean().default(DEFAULT_PREFERENCES.fastMode),
     maxImageBytes: z.union([z.number().step(1).min(1).max(Number.MAX_SAFE_INTEGER), z.const(null)]).default(DEFAULT_PREFERENCES.maxImageBytes ?? null),
+    responsesWebSocket: z.boolean().default(DEFAULT_PREFERENCES.responsesWebSocket ?? true),
     outputVerbosity: z.union([z.const('low'), z.const('medium'), z.const('high'), z.const(null)]).default(DEFAULT_PREFERENCES.outputVerbosity),
     // schema 默认值也会替换显式 null，而 null 表示跟随 provider
     reasoningSummary: z.union([z.const('auto'), z.const('concise'), z.const('detailed'), z.const('none'), z.const(null)]),
@@ -176,6 +177,7 @@ class SettingsPreferenceStore implements PreferenceStoreHandle {
       }
       normalized.maxImageBytes = patch.maxImageBytes
     }
+    if (patch.responsesWebSocket !== undefined) normalized.responsesWebSocket = patch.responsesWebSocket
     if (patch.outputVerbosity !== undefined) {
       if (patch.outputVerbosity !== null && !isCodexOutputVerbosity(patch.outputVerbosity)) throw new PreferenceError('Unsupported output verbosity preference.')
       normalized.outputVerbosity = patch.outputVerbosity

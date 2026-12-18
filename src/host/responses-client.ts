@@ -13,12 +13,24 @@ import {
   type StreamChunk,
   type TokenUsage,
 } from '@deepseek-ai/dsh-llm'
-import { CODEX_RESPONSES_URL } from '../compat.ts'
+import { CODEX_RESPONSES_URL, CODEX_UPSTREAM_VERSION } from '../compat.ts'
 import { codexModelUsesResponsesLite, resolveCodexCatalogEntry, resolveCodexFallbackModel, type CodexWireCapabilities } from '../shared/model-catalog.ts'
+import { CodexRequestCompressor, fetchWithCodexRequestCompression } from './codex-request-compression.ts'
 import { DEFAULT_STREAM_IDLE_TIMEOUT_MS, wrapStreamWithWatchdog, type StreamActivity } from './common/idle-watchdog.ts'
 import { chatGPTConcurrency, type CodexAccountPool } from './codex-account-pool.ts'
 import { OAuthService } from './oauth-service.ts'
-import { buildResponsesPayload, CODEX_BASE_INSTRUCTIONS_KIND, maxRequestImageBytes, withoutCodexToolChanges, type LocalRawImageOptions } from './responses-mapper.ts'
+import {
+  buildResponsesPayload,
+  buildResponsesPayloadDeferringImages,
+  CODEX_BASE_INSTRUCTIONS_KIND,
+  maxRequestImageBytes,
+  withoutCodexToolChanges,
+  type DeferredImageBudget,
+  type LocalRawImageOptions,
+  type ResponsesPayload,
+} from './responses-mapper.ts'
+import { CODEX_RESPONSES_WEBSOCKET_BETA, type CodexWebSocketRequest, type CodexWebSocketTransport } from './codex-websocket.ts'
+import type { CodexClientVersionResolver } from './codex-client-version.ts'
 import { StickyImageBudgetStore } from './common/sticky-image-budget.ts'
 import { disableCodexToolUpdate } from './model-catalog.ts'
 import { LlmError, normalizeGenerateOptions } from './common/llm-compat.ts'
@@ -90,6 +102,22 @@ export interface ResponsesClientOptions {
   promptCache?: PromptCacheOverride
   /** 线路设置里的请求图片预算，部署环境变量仍然优先 */
   maxImageBytes?: () => number | null
+  /**
+   * Responses over WebSocket for main-turn requests, as the official client sends them. A
+   * continuation sends only the new items, so history and images already sent stay in the
+   * connection instead of travelling again. Absent keeps every request on HTTP.
+   */
+  webSocket?: CodexWebSocketTransport
+  /** Codex CLI client-version selection, shared with the settings status. Absent keeps the shipped version. */
+  version?: CodexClientVersionResolver
+}
+
+/** How one request may travel. */
+interface RequestRoute {
+  /** Bounds the images of what is actually sent; absent when the payload is already bounded. */
+  readonly images?: DeferredImageBudget
+  /** A main-turn request of a known conversation, which may continue that conversation's WebSocket. */
+  readonly webSocket?: boolean
 }
 
 /**
@@ -144,6 +172,8 @@ export class ResponsesClient {
   private readonly codexStreamIdleTimeoutMs: number
   private readonly capabilities: CodexWireCapabilityResolver | undefined
   private readonly maxImageBytes: () => number | null
+  private readonly webSocket: CodexWebSocketTransport | undefined
+  private readonly version: CodexClientVersionResolver | undefined
   /**
    * Opaque backend routing state, keyed by a unique model-request nonce.
    * The host does not expose a reliable human-turn identity, so this is the
@@ -166,7 +196,7 @@ export class ResponsesClient {
     private readonly attachments: Pick<AttachmentStore, 'readImage'> & Partial<Pick<AttachmentStore, 'imageLimits' | 'readFileStream' | 'readImageRequest'>>,
     private readonly options: ResponsesClientOptions = {},
   ) {
-    this.fetchFn = options.fetchFn ?? fetch
+    this.fetchFn = fetchWithCodexRequestCompression(options.fetchFn ?? fetch, new CodexRequestCompressor())
     this.localRawImages = options.localRawImages ?? {}
     this.onGenerationFinished = options.onGenerationFinished ?? (() => undefined)
     this.outputVerbosity = options.outputVerbosity ?? (() => null)
@@ -176,6 +206,8 @@ export class ResponsesClient {
     this.codexStreamIdleTimeoutMs = options.codexStreamIdleTimeoutMs ?? DEFAULT_STREAM_IDLE_TIMEOUT_MS
     this.capabilities = options.capabilities
     this.maxImageBytes = options.maxImageBytes ?? (() => null)
+    this.webSocket = options.webSocket
+    this.version = options.version
   }
 
   private readonly localRawImages: LocalRawImageOptions
@@ -192,6 +224,11 @@ export class ResponsesClient {
     // No reliable host turn identity is available: do not infer it from history.
     // This conservative fallback never replays state across model requests.
     const turnKey = turnKeyFor(sessionId)
+    // Only the conversation's own turns continue its connection: a side request (a title, a
+    // summary) would put its exchange into the chain the next turn has to extend. While the
+    // WebSocket is off or cooling down, the request is built exactly as the HTTP line builds it.
+    const viaWebSocket = this.webSocket?.available(sessionId) === true && options.purpose === undefined
+      && typeof options.sessionId === 'string' && options.sessionId !== ''
     let currentModel = options.model
     let attemptOptions = options
     // One retry without the tool-update channel; the latch keeps every later
@@ -214,27 +251,39 @@ export class ResponsesClient {
       // request to another model, and that model may speak another protocol.
       const wireCapabilities = resolveCapabilities(attemptOptions.model)
       const useResponsesLite = wireCapabilities.useResponsesLite
-      let payload = await buildResponsesPayload(
-        attemptOptions,
-        this.attachments,
-        this.localRawImages,
-        this.outputVerbosity(),
-        this.fastMode(),
-        this.reasoningSummary(),
-        // Stable per conversation, so the backend can reuse the prompt prefix
-        // across turns instead of re-reading the whole history.
-        promptCacheKeyFor(sessionId),
-        // The item ids are derived from the conversation identity, so the same
-        // request recomputed in the same conversation carries the same ids.
-        {
-          useResponsesLite,
-          idNamespace: sessionId,
-          ...(wireCapabilities.compHash == null ? {} : { compHash: wireCapabilities.compHash }),
-          imageBudget,
-          priorDroppedImageKeys: stickyImages.priorDroppedKeys(sessionId),
-          onImageKeysDropped: (keys) => stickyImages.record(sessionId, keys),
-        },
-      )
+      // The item ids are derived from the conversation identity, so the same
+      // request recomputed in the same conversation carries the same ids.
+      const wire = {
+        useResponsesLite,
+        idNamespace: sessionId,
+        ...(wireCapabilities.compHash == null ? {} : { compHash: wireCapabilities.compHash }),
+        imageBudget,
+        priorDroppedImageKeys: stickyImages.priorDroppedKeys(sessionId),
+        onImageKeysDropped: (keys: ReadonlySet<string>) => stickyImages.record(sessionId, keys),
+      }
+      // A WebSocket request bounds its images once the transport knows what it sends: a
+      // continuation carries only the new items, and earlier images are already in the connection.
+      const built: { payload: ResponsesPayload; images?: DeferredImageBudget } = viaWebSocket
+        ? await buildResponsesPayloadDeferringImages(
+          attemptOptions, this.attachments, this.localRawImages, this.outputVerbosity(), this.fastMode(),
+          this.reasoningSummary(), promptCacheKeyFor(sessionId), wire,
+        )
+        : {
+          payload: await buildResponsesPayload(
+            attemptOptions,
+            this.attachments,
+            this.localRawImages,
+            this.outputVerbosity(),
+            this.fastMode(),
+            this.reasoningSummary(),
+            // Stable per conversation, so the backend can reuse the prompt prefix
+            // across turns instead of re-reading the whole history.
+            promptCacheKeyFor(sessionId),
+            wire,
+          ),
+        }
+      let payload = built.payload
+      const images = built.images
       // 只有主回合会调度原生压缩，也只有它们需要支付估算成本
       const payloadTokens = options.purpose === undefined && codexRemoteCompactionEnabled()
         ? estimateCodexPayloadTokens(payload)
@@ -255,6 +304,7 @@ export class ResponsesClient {
             wireCapabilities,
             options.signal,
             useResponsesLite,
+            images,
           )
           payload = projectFreshCodexCompaction(payload, nativeCompaction)
         } catch (error) {
@@ -265,7 +315,10 @@ export class ResponsesClient {
         }
       }
       try {
-        const opened = await this.send(payload, sessionId, turnKey, options.signal, useResponsesLite)
+        const opened = await this.send(payload, sessionId, turnKey, options.signal, useResponsesLite, {
+          ...(images === undefined ? {} : { images }),
+          webSocket: viaWebSocket,
+        })
         response = opened.response
         release = opened.release
         // 刚投影的压缩请求保留了回合尾部，后续请求会为 checkpoint 回答去掉它，计数不能作为锚点
@@ -343,13 +396,16 @@ export class ResponsesClient {
     capabilities: CodexWireCapabilities,
     signal: AbortSignal | undefined,
     useResponsesLite: boolean,
+    images?: DeferredImageBudget,
   ): Promise<CodexRemoteCompactionCheckpoint> {
+    // The checkpoint request goes over HTTP: it is not a turn the conversation's connection continues.
     const opened = await this.send(
       withCodexCompactionTrigger(payload),
       sessionId,
       turnKey,
       signal,
       useResponsesLite,
+      images === undefined ? {} : { images },
     )
     let checkpoint: CodexRemoteCompactionCheckpoint | null = null
     try {
@@ -386,14 +442,15 @@ export class ResponsesClient {
     turnKey: string,
     signal?: AbortSignal,
     useResponsesLite: boolean = false,
+    route: RequestRoute = {},
   ): Promise<{ response: Response; release?: () => void }> {
-    if (this.accountPool !== null) return this.sendWithPool(payload, sessionId, turnKey, signal, useResponsesLite)
+    if (this.accountPool !== null) return this.sendWithPool(payload, sessionId, turnKey, signal, useResponsesLite, route)
     let credentials = await this.oauth.credentials()
-    let response = await this.request(payload, credentials, sessionId, turnKey, signal, useResponsesLite)
+    let response = await this.request(payload, credentials, sessionId, turnKey, signal, useResponsesLite, route)
     if (response.status === 401) {
       await response.body?.cancel().catch(() => undefined)
       credentials = await this.oauth.credentials(true)
-      response = await this.request(payload, credentials, sessionId, turnKey, signal, useResponsesLite)
+      response = await this.request(payload, credentials, sessionId, turnKey, signal, useResponsesLite, route)
     }
     if (!response.ok) throw await responseError(response)
     this.rememberTurnState(response, turnKey, credentials)
@@ -475,6 +532,7 @@ export class ResponsesClient {
     turnKey: string,
     signal?: AbortSignal,
     useResponsesLite: boolean = false,
+    route: RequestRoute = {},
   ): Promise<{ response: Response; release: () => void }> {
     const pool = this.accountPool!
     const tried = new Set<string>()
@@ -495,12 +553,12 @@ export class ResponsesClient {
         release()
       }
       try {
-        let response = await this.request(payload, credentials, sessionId, turnKey, signal, useResponsesLite)
+        let response = await this.request(payload, credentials, sessionId, turnKey, signal, useResponsesLite, route)
         if (response.status === 401) {
           await response.body?.cancel().catch(() => undefined)
           try {
             credentials = await pool.refreshAccountNow(account.id)
-            response = await this.request(payload, credentials, sessionId, turnKey, signal, useResponsesLite)
+            response = await this.request(payload, credentials, sessionId, turnKey, signal, useResponsesLite, route)
           } catch (error) {
             await pool.markAuthFailed(
               account.id,
@@ -547,13 +605,45 @@ export class ResponsesClient {
     turnKey: string,
     signal?: AbortSignal,
     useResponsesLite: boolean = false,
+    route: RequestRoute = {},
   ): Promise<Response> {
+    await this.version?.warm()
+    const clientVersion = this.version?.current().value ?? CODEX_UPSTREAM_VERSION
+    this.version?.noteActivity()
+    const cachePolicy = promptCachePolicyOf('codex-chatgpt', this.options.promptCache)
+    const routingHint = codexRoutingHint(
+      String(payload.model ?? ''),
+      typeof payload.service_tier === 'string' ? payload.service_tier : undefined,
+    )
+    const webSocket = route.webSocket === true && this.webSocket?.available(sessionId) === true ? this.webSocket : undefined
+    const socketRequest: CodexWebSocketRequest | undefined = webSocket === undefined ? undefined : {
+      // One connection per conversation, signer and routing target: the backend state it holds
+      // belongs to all three.
+      key: [sessionId, authOwnerKey(credentials), routingHint, useResponsesLite ? 'lite' : 'standard'].join('\0'),
+      payload,
+      useResponsesLite,
+      ...(route.images === undefined ? {} : { boundImages: (input, from) => route.images!.bound(input, from) }),
+    }
+    // A continuation rides an already warm connection; only a request sent in full starts cold.
+    const groupKey = cachePolicy.coldStart === 'off' || (socketRequest !== undefined && webSocket!.continues(socketRequest))
+      ? undefined
+      : codexColdGroupKey(payload, credentials)
     for (let attempt = 0; ; attempt += 1) {
       try {
-        const cachePolicy = promptCachePolicyOf('codex-chatgpt', this.options.promptCache)
-        const groupKey = cachePolicy.coldStart === 'off' ? undefined : codexColdGroupKey(payload, credentials)
+        const transport = async (url: Parameters<FetchLike>[0], init?: Parameters<FetchLike>[1]): Promise<Response> => {
+          if (socketRequest !== undefined && attempt === 0) {
+            const opened = await webSocket!.open(socketRequest, {
+              headers: webSocketHeaders(credentials, sessionId, routingHint, clientVersion),
+              ...(signal === undefined ? {} : { signal }),
+            })
+            if (opened !== null) return opened
+          }
+          // HTTP carries the whole conversation, so its images are bounded as a whole.
+          route.images?.bound(inputItems(payload), 0)
+          return await this.fetchFn(url, { ...init, body: JSON.stringify(payload) })
+        }
         return await fetchWithPrefixCoordination(
-          this.fetchFn,
+          transport as FetchLike,
           codexPrefixRequests,
           groupKey,
           cachePolicy.coldStart === 'warm' ? cachePolicy.ttlMs : undefined,
@@ -561,22 +651,18 @@ export class ResponsesClient {
           {
           method: 'POST',
           headers: {
-            ...codexHeaders(credentials, sessionId, { turnState: this.turnStateFor(turnKey, credentials) }),
+            ...codexHeaders(credentials, sessionId, { turnState: this.turnStateFor(turnKey, credentials), clientVersion }),
             'content-type': 'application/json',
             accept: 'text/event-stream',
             // The routing hint tells the backend which model (and tier) this
             // request is for. It is a responses-only header: the other endpoints
             // of this line carry their own routing and must not present it.
-            [CODEX_ROUTING_HINT_HEADER]: codexRoutingHint(
-              String(payload.model ?? ''),
-              typeof payload.service_tier === 'string' ? payload.service_tier : undefined,
-            ),
+            [CODEX_ROUTING_HINT_HEADER]: routingHint,
             // The Lite header travels WITH the Lite body: the two are two
             // readings of the same request shape, and the backend picks the
             // reading from this header.
             ...(useResponsesLite ? { [CODEX_RESPONSES_LITE_HEADER]: 'true' } : {}),
           },
-          body: JSON.stringify(payload),
           signal,
         })
       } catch (cause) {
@@ -623,6 +709,25 @@ function defaultWireCapabilities(model: string): CodexWireCapabilities {
     compHash: null,
   }
 }
+/** Upgrade headers: the HTTP identity, with the WebSocket beta in place of the HTTP one. */
+function webSocketHeaders(
+  credentials: Awaited<ReturnType<OAuthService['credentials']>>,
+  sessionId: string,
+  routingHint: string,
+  clientVersion: string,
+): Record<string, string> {
+  return {
+    ...codexHeaders(credentials, sessionId, { clientVersion }),
+    'openai-beta': CODEX_RESPONSES_WEBSOCKET_BETA,
+    'x-client-request-id': sessionId,
+    [CODEX_ROUTING_HINT_HEADER]: routingHint,
+  }
+}
+
+function inputItems(payload: Record<string, unknown>): Array<Record<string, unknown>> {
+  return Array.isArray(payload.input) ? payload.input as Array<Record<string, unknown>> : []
+}
+
 /**
  * Whether the transport failed before the request could reach ChatGPT.
  *

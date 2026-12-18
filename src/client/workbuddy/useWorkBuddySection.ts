@@ -16,11 +16,13 @@ import type {
   WorkBuddyCheckinSettings,
   WorkBuddyGuardrailsDto,
   WorkBuddyModelOption,
+  WorkBuddyModelProtocol,
   WorkBuddyOutboundSetting,
   WorkBuddyReasoningEffort,
   WorkBuddyWebStatus,
 } from '../../shared/workbuddy-contracts.ts'
 import { WORKBUDDY_REASONING_EFFORTS } from '../../shared/workbuddy-contracts.ts'
+import type { AccountProtocolMode, ProtocolMode } from '../../shared/protocol-preference.ts'
 import { accountPoolZh, type AccountPoolLabels } from '../common/account-pool-labels.ts'
 import { contextDraftsFor } from '../common/ContextWindowEditor.tsx'
 import { formatCapacity, parsePositiveCapacity } from '../common/format.ts'
@@ -139,6 +141,8 @@ function normalizeStatus(data: WorkBuddyWebStatus): WorkBuddyWebStatus {
     models: Array.isArray(data?.models) ? data.models : [],
     contextWindowOverrides: data?.contextWindowOverrides ?? {},
     accounts: Array.isArray(data?.accounts) ? data.accounts : [],
+    protocol: data?.protocol ?? 'auto',
+    accountProtocols: data?.accountProtocols ?? {},
   }
 }
 
@@ -240,6 +244,10 @@ export interface WorkBuddySectionView {
     updateContextDraft(modelId: string, draft: string): void
     /** Switch which client identity chat requests present. */
     updateOutboundIdentity(setting: WorkBuddyOutboundSetting): Promise<void>
+    /** Change the line-wide API protocol; `auto` follows each model's route. */
+    updateProtocol(protocol: ProtocolMode<WorkBuddyModelProtocol>): Promise<void>
+    /** Change one account's protocol override, or make it inherit or follow the model again. */
+    updateAccountProtocol(accountId: string, protocol: AccountProtocolMode<WorkBuddyModelProtocol>): Promise<void>
     /** Arm, change or clear the local quota guardrails. */
     updateGuardrails(guardrails: Partial<WorkBuddyGuardrailsDto>): Promise<void>
     /** Store the desktop client's at-rest key so sealed credentials can be read. */
@@ -526,6 +534,38 @@ export function useWorkBuddySection({ onModelChange, loadModelDirectory }: WorkB
     }
   }
 
+  const updateProtocol = async (protocol: ProtocolMode<WorkBuddyModelProtocol>) => {
+    try {
+      setBusy('protocol')
+      setError(null)
+      const updated = await api.request<WorkBuddyWebStatus>('/settings', {
+        method: 'POST',
+        body: JSON.stringify({ protocol }),
+      })
+      setStatus(normalizeStatus(updated))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const updateAccountProtocol = async (accountId: string, protocol: AccountProtocolMode<WorkBuddyModelProtocol>) => {
+    try {
+      setBusy('protocol:' + accountId)
+      setError(null)
+      const updated = await api.request<WorkBuddyWebStatus>('/settings', {
+        method: 'POST',
+        body: JSON.stringify({ accountProtocols: { [accountId]: protocol } }),
+      })
+      setStatus(normalizeStatus(updated))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy(null)
+    }
+  }
+
   /** Arm, change or clear the local quota guardrails. */
   const updateGuardrails = async (guardrails: Partial<WorkBuddyGuardrailsDto>) => {
     try {
@@ -777,6 +817,8 @@ export function useWorkBuddySection({ onModelChange, loadModelDirectory }: WorkB
       resetAllContextWindows,
       updateContextDraft,
       updateOutboundIdentity,
+      updateProtocol,
+      updateAccountProtocol,
       updateGuardrails,
       saveAtRestKey,
       clearAtRestKey,

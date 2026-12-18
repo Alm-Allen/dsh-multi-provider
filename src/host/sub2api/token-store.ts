@@ -5,12 +5,22 @@ import { isDeepStrictEqual } from 'node:util'
 import { dshHomeDir } from '../common/home.ts'
 import { mergeContextWindowOverrides, type ContextWindowOverridePatch } from '../common/context-window-overrides.ts'
 import {
+  SUB2API_PROTOCOLS,
   isSub2ApiReasoningEffort,
   type Sub2ApiProtocol,
   type Sub2ApiReasoningEffort,
   type Sub2ApiResolvedProtocol,
   type Sub2ApiSettingsUpdateDto,
 } from '../../shared/sub2api-contracts.ts'
+import {
+  isAccountProtocolMode,
+  isProtocolMode,
+  mergeAccountProtocolOverrides,
+  parseAccountProtocolOverrides,
+  resolveProtocol,
+  type AccountProtocolMode,
+  type ProtocolResolution,
+} from '../../shared/protocol-preference.ts'
 import { PROVIDER_NAME } from './types.ts'
 
 export interface Sub2ApiCredentials {
@@ -26,6 +36,10 @@ export interface Sub2ApiPoolCredentials extends Sub2ApiCredentials {
 
 export interface Sub2ApiSettings {
   enabled: boolean
+  /** Line-wide default; concrete selections are strict and never fall back to Chat. */
+  protocol: Sub2ApiProtocol
+  /** Explicit account modes; an explicit `inherit` also clears a legacy account value. */
+  accountProtocols: Record<string, AccountProtocolMode<Sub2ApiResolvedProtocol>>
   /** null = every currently listed model; [] = explicitly none. */
   enabledModelIds: string[] | null
   contextWindowOverrides: Record<string, number>
@@ -35,6 +49,10 @@ export interface Sub2ApiSettings {
 
 export interface Sub2ApiSettingsPatch {
   enabled?: boolean
+  protocol?: Sub2ApiProtocol
+  accountProtocols?: Record<string, AccountProtocolMode<Sub2ApiResolvedProtocol>>
+  /** Route-only cleanup after deleting accounts; never accepted from an HTTP patch. */
+  removeAccountProtocols?: readonly string[]
   enabledModelIds?: string[]
   contextWindowOverrides?: ContextWindowOverridePatch
   defaultReasoningEffort?: Sub2ApiReasoningEffort | null
@@ -54,15 +72,48 @@ export function parseSub2ApiCredentials(value: unknown): Sub2ApiCredentials {
 }
 
 export function normalizeSub2ApiProtocol(value: unknown): Sub2ApiProtocol {
-  return value === 'auto' || value === 'responses' || value === 'chat' || value === 'messages' || value === 'gemini'
-    ? value : 'auto'
+  return isProtocolMode(value, SUB2API_PROTOCOLS) ? value : 'auto'
 }
 
-export function sub2ApiEffectiveProtocol(
+/** Legacy credentials stored the choice inline; `auto` never overrides the new line/account settings. */
+export function sub2ApiLegacyAccountProtocol(
   credentials: Pick<Sub2ApiCredentials, 'protocol'>,
+): AccountProtocolMode<Sub2ApiResolvedProtocol> | undefined {
+  return credentials.protocol === 'auto' ? undefined : credentials.protocol
+}
+
+/** Explicit table entries (including `inherit`) beat the legacy credential value. */
+export function sub2ApiAccountProtocolMode(
+  settings: Pick<Sub2ApiSettings, 'accountProtocols'>,
+  accountId: string,
+  credentials: Pick<Sub2ApiCredentials, 'protocol'>,
+): AccountProtocolMode<Sub2ApiResolvedProtocol> | undefined {
+  return Object.prototype.hasOwnProperty.call(settings.accountProtocols, accountId)
+    ? settings.accountProtocols[accountId]
+    : sub2ApiLegacyAccountProtocol(credentials)
+}
+
+/** The one place request routing resolves model, line and account preferences. */
+export function sub2ApiEffectiveProtocol(
+  settings: Pick<Sub2ApiSettings, 'protocol' | 'accountProtocols'>,
+  credentials: Pick<Sub2ApiCredentials, 'protocol'>,
+  accountId: string,
   modelProtocol: Sub2ApiResolvedProtocol,
-): Sub2ApiResolvedProtocol {
-  return credentials.protocol === 'auto' ? modelProtocol : credentials.protocol
+): ProtocolResolution<Sub2ApiResolvedProtocol> {
+  return resolveProtocol(modelProtocol, settings.protocol, sub2ApiAccountProtocolMode(settings, accountId, credentials))
+}
+
+/** Status presents effective overrides for known accounts, filling gaps from legacy credentials. */
+export function sub2ApiMergedAccountProtocols(
+  settings: Pick<Sub2ApiSettings, 'accountProtocols'>,
+  accounts: readonly { id: string; credentials: Pick<Sub2ApiCredentials, 'protocol'> }[],
+): Record<string, AccountProtocolMode<Sub2ApiResolvedProtocol>> {
+  const merged: Record<string, AccountProtocolMode<Sub2ApiResolvedProtocol>> = {}
+  for (const account of accounts) {
+    const mode = sub2ApiAccountProtocolMode(settings, account.id, account.credentials)
+    if (mode !== undefined) merged[account.id] = mode
+  }
+  return merged
 }
 
 /** Pool identity is the key AND the deployment it is used against. */
@@ -71,7 +122,7 @@ export function sub2ApiCredentialFingerprint(credentials: Sub2ApiPoolCredentials
 }
 
 export function defaultSub2ApiSettings(): Sub2ApiSettings {
-  return { enabled: true, enabledModelIds: null, contextWindowOverrides: {}, defaultReasoningEffort: null }
+  return { enabled: true, protocol: 'auto', accountProtocols: {}, enabledModelIds: null, contextWindowOverrides: {}, defaultReasoningEffort: null }
 }
 
 export function parseSub2ApiSettings(value: unknown): Sub2ApiSettings {
@@ -86,6 +137,8 @@ export function parseSub2ApiSettings(value: unknown): Sub2ApiSettings {
   }
   return {
     enabled: record.enabled !== false,
+    protocol: normalizeSub2ApiProtocol(record.protocol),
+    accountProtocols: parseAccountProtocolOverrides(record.accountProtocols, SUB2API_PROTOCOLS),
     enabledModelIds: Array.isArray(record.enabledModelIds)
       ? [...new Set(record.enabledModelIds.filter((id): id is string => typeof id === 'string' && id.trim() !== '').map(id => id.trim()))]
       : null,
@@ -95,15 +148,28 @@ export function parseSub2ApiSettings(value: unknown): Sub2ApiSettings {
 }
 
 export function mergeSub2ApiSettings(current: Sub2ApiSettings, patch: Sub2ApiSettingsPatch): Sub2ApiSettings {
+  const accountProtocols = mergeAccountProtocolOverrides(current.accountProtocols, patch.accountProtocols ?? {}, SUB2API_PROTOCOLS)
+  for (const accountId of patch.removeAccountProtocols ?? []) delete accountProtocols[accountId]
   return parseSub2ApiSettings({
     ...current,
     ...patch,
+    protocol: patch.protocol === undefined ? current.protocol : patch.protocol,
+    accountProtocols,
     contextWindowOverrides: patch.contextWindowOverrides === undefined
       ? current.contextWindowOverrides
       : mergeContextWindowOverrides(current.contextWindowOverrides, patch.contextWindowOverrides),
     enabledModelIds: patch.enabledModelIds === undefined ? current.enabledModelIds : patch.enabledModelIds,
     defaultReasoningEffort: patch.defaultReasoningEffort === undefined ? current.defaultReasoningEffort : patch.defaultReasoningEffort,
   })
+}
+
+/** True only for validated values accepted by the persisted patch DTO. */
+export function isSub2ApiProtocol(value: unknown): value is Sub2ApiProtocol {
+  return isProtocolMode(value, SUB2API_PROTOCOLS)
+}
+
+export function isSub2ApiAccountProtocolMode(value: unknown): value is AccountProtocolMode<Sub2ApiResolvedProtocol> {
+  return isAccountProtocolMode(value, SUB2API_PROTOCOLS)
 }
 
 export function sub2ApiSettingsPath(): string {

@@ -44,7 +44,7 @@
 | `cline-pass` | Cline Pass | OpenAI Chat Completions | WorkOS 设备码 OAuth（自动续期）/ API Key 兼容回退 | 随包兜底 + 官方推荐与上游网关目录补全 |
 | `qoder` | Qoder 订阅（全球区 / 中国站） | Qoder 自有（COSY 签名 + 信封 SSE） | 浏览器设备流（全球区）/ 粘贴 PAT / 只读导入 `qodercli` | 实时 COSY 签名发现 + 随包能力兜底表 |
 | `opendesign` | OpenDesign（Go / Plus / Pro / Max） | OpenAI Chat Completions | AMR 浏览器设备授权（控制 Key + 运行时 Key）/ 粘贴 API Key | 随包模型表 + AMR 控制面与实时 `/v1/models` |
-| `workbuddy-subscription` | WorkBuddy（CodeBuddy 国区 / 国际区） | OpenAI `/v2/chat/completions`；国区 Claude 走 `/v1/messages` | 浏览器轮询授权 / 只读采纳 CodeBuddy 桌面登录态 | 实时 `/v3/config` + 本地快照与随包兜底 |
+| `workbuddy-subscription` | WorkBuddy（CodeBuddy 国区 / 国际区） | OpenAI Chat Completions / Responses / Anthropic Messages / Gemini Generate Content | 浏览器轮询授权 / 只读采纳 CodeBuddy 桌面登录态 | 实时 `/v3/config` + 本地快照与随包兜底 |
 | `qianwen-token-plan` | Qwen Token Plan（千问） | OpenAI Chat Completions | 单个套餐专属 API Key（主机加密存储，无账号池） | 官方个人版 / 团队版静态能力表 |
 | `relayone` | MOSBRIDGE | Responses / Chat Completions / Anthropic Messages 自动选择 | 单个 API Key（主机加密存储，无账号池） | 当前 Key 的 `/v1/models` + 公开分组与协议元数据 + 凭据隔离快照 |
 | `opencode-go` | OpenCode Go 订阅 | 按模型：Chat Completions / Responses / Anthropic Messages / Gemini generateContent | OpenCode Console API Key（可多个，独立账号池） | 当前账号的 `/v1/models` + 按账号隔离快照 |
@@ -74,6 +74,7 @@
 
 - **聚合总览页**：在 **设置 → 插件 → 本插件那一行的「配置」** 提供单页总览，每条线路一张卡片，集中显示启停状态、账号数与已勾选模型数；点开卡片进入该线路的详情页，那里是号池卡片、模型勾选、逐模型上下文窗口覆盖、网络代理与额度。
 - **统一号池内核**：支持账号池的线路共享同一套实现，提供 **顺序耗尽（`sequential`）/ 轮流使用（`round-robin`）/ 固定当前（`sticky`）** 三种策略；账号级 429 按重置窗口冷却换号，全局瞬时过载原地指数退避，避免把号池抽干；401 把账号标记为失效。
+- **可配置 API 协议**：Sub2API、OpenCode Go、OpenCode Zen、MOSBRIDGE 与 WorkBuddy 可在设置页选择自动或具体协议，账号级也可单独覆盖；手动锁定严格按所选协议发送，自动模式保留原有按模型路由与协议不支持回退。
 - **本机登录态零侵入收编**：支持只读导入本机已登录的 Codex CLI、Claude Code、ZCode、StepCode、Qoder CLI、CodeBuddy 桌面端凭据，以及复用 MiniMax Code 桌面端登录态。导入前只做 `stat` 存在性检查，绝不修改或删除第三方客户端文件，也不跨进程抢刷单次轮换令牌。
 - **桌面与无头服务器双存储模式**：默认使用系统加密密钥环（`keyring`：Windows DPAPI / macOS Keychain / Linux Secret Service）；没有桌面环境的 Linux 服务器可切换到 DSH 标准凭据库（`credentials`：`$DSH_HOME/.credentials.yaml`，POSIX 下强制 `0600`）。
 
@@ -89,6 +90,8 @@
 - **输出预留**：对「输入放得下、输入加输出预留放不下」的 HTTP 400 / 422 自动下调单次输出上限并重试一次；GPT 路由按 Codex 水位规划，6.2 / 6.3 使用 500K，其他已知 GPT 使用目录值或 272K，输出预留最多 32,768。
 - **GPT 推理摘要与断流恢复**：支持摘要的线路默认请求 `summary: 'auto'`，网关明确拒绝时只重试一次不带摘要；裸失败帧、`upstream_stream_read_error` 与中继 `stream_error` 归为可重试的 `SERVER_ERROR`，终态帧后不再等待上游关闭连接。
 - **Codex 图片 token 预算**：内联图片不再按 base64 文本计 token，`detail: 'low'` 计 256，其他计 2,048；只影响压缩调度，不改变 wire payload。
+- **Codex Responses WebSocket 与 CLI 版本同步**：Codex 订阅主回合默认使用官方 Responses WebSocket 增量传输，支持连接超龄轮换与断线回退；CLI 版本默认上报 0.177.4 并后台同步已核验的 npm 版本。
+- **大请求压缩**：Codex、Claude（含 API）、ChatGPT API、OpenCode Go / Zen 与 Sub2API 的官方端点大请求会使用 gzip 或 zstd 上传，上游明确拒绝编码时按原文重试并暂时停用压缩。
 - **双阶段流空闲看门狗**：默认 120 秒静默判死，并在收到响应头时脉冲重置一次，把「慢首包预填充」与「流中途卡死」分开处理。Kimi Code 与 Claude 的首帧预算为 360 秒、Ollama 为 300 秒，首 chunk 之后回到 120 秒。
 - **图片预算**：按实际发送的 base64 体积计量，用文字占位替换最旧的图片，每条线路保留自己实测的字节上限。
 - **请求诊断**：`DSH_PROVIDER_DIAGNOSTICS` 打开后记录脱敏的请求往返诊断信息（不含令牌明文）。
@@ -104,7 +107,7 @@
 ### 5. MOSBRIDGE：动态分组与三协议中转
 
 - 单个 API Key，没有账号池；Key 只存于系统加密存储。
-- **协议自动选择**：OpenAI 优先 `/v1/responses`，Claude 优先 `/v1/messages`，其余对话模型走 `/v1/chat/completions`；只在协议明确不支持且尚未产生流式输出时回退。
+- **协议自动选择**：OpenAI 优先 `/v1/responses`，Claude 优先 `/v1/messages`，其余对话模型走 `/v1/chat/completions`；只在协议明确不支持且尚未产生流式输出时回退。设置页可选择线路默认协议并做账号级覆盖，手动锁定后严格按所选协议发送、不自动回退。
 - **动态目录**：可用模型由当前 Key 的 `/v1/models` 决定，公开 `/api/pricing` 只补充分组、端点与 vendor 元数据；快照按 Key 指纹隔离，内容变化才通知模型选择器。
 - **真实额度**：通过官方 `/api/usage/token` 读取当前 Key 的授予、已用与剩余额度，结合 `/api/status` 的 `quota_per_unit` 显示百分比与金额；无限令牌与有限账户余额并存时取有效较小值。当前会话选用 MOSBRIDGE 模型时，输入框模型选择器左侧显示液态玻璃余额胶囊，只显示余额读数、不带刷新图标：优先显示折算后的剩余金额，悬停可看授予、已用与过期提示；页面可见时每 5 秒刷新，也可点击胶囊手动刷新。
 - **会话粘性**：同一 Key、模型与 DSH 会话使用稳定的匿名标识，Responses 及 Chat 回退发送 `prompt_cache_key`，Anthropic Messages 发送 `metadata.user_id`。

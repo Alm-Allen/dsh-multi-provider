@@ -15,6 +15,8 @@ import type { Sub2ApiSettings } from './token-store.ts'
 
 const RELAYONE_SETTINGS: RelayOneSettings = {
   enabled: true,
+  protocol: 'auto',
+  accountProtocols: {},
   enabledModelIds: null,
   contextWindowOverrides: {},
   defaultReasoningEffort: null,

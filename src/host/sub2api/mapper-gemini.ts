@@ -5,11 +5,13 @@ import { LlmError } from '../common/llm-compat.ts'
 import { buildOpenCodeGoGeminiRequest, streamOpenCodeGoGeminiResponse } from '../opencode-go/mapper-gemini.ts'
 import type { OpenCodeGoModelEntry } from '../opencode-go/model-catalog.ts'
 import type { OpenCodeGoSettings } from '../opencode-go/token-store.ts'
-import type { Sub2ApiModelEntry } from './model-catalog.ts'
+import { sub2ApiEffectiveReasoningEffort, type Sub2ApiModelEntry } from './model-catalog.ts'
 import type { Sub2ApiSettings } from './token-store.ts'
 
 const OPENCODE_GO_SETTINGS: OpenCodeGoSettings = {
   enabled: true,
+  protocol: 'auto',
+  accountProtocols: {},
   enabledModelIds: null,
   contextWindowOverrides: {},
   defaultReasoningEffort: null,
@@ -32,9 +34,15 @@ export function buildSub2ApiGeminiRequest(
   options: GenerateOptions,
   images: ResolvedRequestImages,
   entry: Sub2ApiModelEntry,
-  _settings: Sub2ApiSettings,
+  settings: Sub2ApiSettings,
 ): Record<string, unknown> {
-  return buildOpenCodeGoGeminiRequest(options, images, openCodeGoEntry(entry), OPENCODE_GO_SETTINGS)
+  // 共用的 Gemini 形状没有思考映射；把非 Gemini 模型锁到它上面时，不能悄悄丢掉调用方或设置选的档位。
+  const requested = options.reasoningEffort === undefined ? undefined : String(options.reasoningEffort)
+  const reasoning = sub2ApiEffectiveReasoningEffort(entry, settings) !== null || (requested !== undefined && requested !== '' && requested !== 'none')
+  if (entry.protocol !== 'gemini' && reasoning) {
+    throw new LlmError('Sub2API cannot use the Gemini protocol with reasoning effort for model "' + entry.id + '". Choose automatic routing or another protocol.', 'PROVIDER_ERROR')
+  }
+  return buildOpenCodeGoGeminiRequest(options, images, openCodeGoEntry(entry), OPENCODE_GO_SETTINGS, 'sub2api')
 }
 
 function sub2ApiFinish(chunk: StreamChunk): StreamChunk {

@@ -11,7 +11,7 @@ import { RELAYONE_PROVIDER_ID, type RelayOneStatusDto } from '../src/shared/rela
 function status(overrides: Partial<RelayOneStatusDto> = {}): RelayOneStatusDto {
   return {
     providerId: RELAYONE_PROVIDER_ID, enabled: true, authenticated: true, storagePath: 'encrypted',
-    accounts: [], rotationStrategy: 'sequential',
+    accounts: [], rotationStrategy: 'sequential', protocol: 'auto', accountProtocols: {},
     models: [{ id: 'gpt-6-astra', name: 'gpt-6-astra', kind: 'chat', hint: 'OpenAI · Responses · openai', enabled: true, groups: ['openai'], endpoints: ['openai'], protocol: 'openai-responses', vendor: 'OpenAI', description: null, contextWindow: 256000, defaultContextWindow: 256000, maxOutputTokens: 32768, reasoningEfforts: ['low', 'medium', 'high'], supportsImages: true }],
     mediaModels: [{ id: 'image-one', name: 'image-one', kind: 'image', hint: 'OpenAI · Media · images', enabled: false, groups: ['images'], endpoints: ['image-generation'], protocol: null, vendor: 'OpenAI', description: null, contextWindow: 128000, defaultContextWindow: 128000, maxOutputTokens: 8192, reasoningEfforts: [], supportsImages: false }],
     contextWindowOverrides: {}, defaultReasoningEffort: null, imageModel: null, videoModel: null,

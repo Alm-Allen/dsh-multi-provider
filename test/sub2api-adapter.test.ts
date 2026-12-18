@@ -6,6 +6,7 @@ import type { Sub2ApiPoolCredentials, Sub2ApiSettings, Sub2ApiSettingsStore } fr
 import { resetSub2ApiCacheStats, readSub2ApiCacheStats } from '../src/host/sub2api/cache-stats.ts'
 import type { CredentialStore } from '../src/host/token-store.ts'
 import type { PoolData } from '../src/host/common/account-pool.ts'
+import { requestBodyText } from './sub2api-helpers.ts'
 
 const BASE_URL = 'https://sub2api.example.com'
 
@@ -18,7 +19,7 @@ function modelEntry(overrides: Partial<Sub2ApiModelEntry> = {}): Sub2ApiModelEnt
 }
 
 function settings(overrides: Partial<Sub2ApiSettings> = {}): Sub2ApiSettings {
-  return { enabled: true, enabledModelIds: null, contextWindowOverrides: {}, defaultReasoningEffort: null, ...overrides }
+  return { enabled: true, protocol: 'auto', accountProtocols: {}, enabledModelIds: null, contextWindowOverrides: {}, defaultReasoningEffort: null, ...overrides }
 }
 
 function memoryBackend(): CredentialStore<PoolData<Sub2ApiPoolAccount>> {
@@ -74,7 +75,7 @@ describe('Sub2ApiAdapter', () => {
       calls.push({
         url: String(input),
         headers: init?.headers as Record<string, string>,
-        body: JSON.parse(String(init?.body)) as Record<string, unknown>,
+        body: JSON.parse(requestBodyText(init?.body)) as Record<string, unknown>,
       })
       return sse([
         JSON.stringify({ choices: [{ delta: { content: 'OK' }, finish_reason: 'stop' }] }),
@@ -112,7 +113,7 @@ describe('Sub2ApiAdapter', () => {
     await pool.addAccount(credentials(), '主力账号')
     const bodies: Array<{ messages: Array<{ role: string; content: unknown }> }> = []
     const fetchFn: typeof fetch = async (_input, init) => {
-      bodies.push(JSON.parse(String(init?.body)) as { messages: Array<{ role: string; content: unknown }> })
+      bodies.push(JSON.parse(requestBodyText(init?.body)) as { messages: Array<{ role: string; content: unknown }> })
       return sse([
         JSON.stringify({ choices: [{ delta: { content: 'OK' }, finish_reason: 'stop' }] }),
         JSON.stringify({ choices: [], usage: { prompt_tokens: 10, completion_tokens: 1, prompt_tokens_details: { cached_tokens: 4 } } }),

@@ -16,6 +16,8 @@ function webStatus(overrides: Partial<Sub2ApiStatusDto> = {}): Sub2ApiStatusDto 
     accounts: [{ id: 'acc_1', alias: '主力账号', isPrimary: true, baseUrl: BASE_URL, protocol: 'auto' }],
     activeAccountId: 'acc_1',
     rotationStrategy: 'sticky',
+    protocol: 'auto',
+    accountProtocols: {},
     models: [{
       id: 'claude-sonnet-5', name: 'Claude Sonnet 5', protocol: 'messages', hint: '200K · text+image · anthropic', enabled: true,
       contextWindow: 200_000, defaultContextWindow: 200_000, maxOutputTokens: 32_000, supportsImages: true, reasoningEfforts: [], defaultReasoningEffort: null, vendor: 'anthropic',
@@ -61,7 +63,7 @@ describe('Sub2ApiSection', () => {
     expect(container.textContent).toContain('主力账号')
     expect(container.textContent).toContain('https://sub2api.example.com')
     expect(container.textContent).toContain('Claude Sonnet 5')
-    expect(container.textContent).toContain('自动识别')
+    expect(container.textContent).toContain('自动（按模型）')
     expect(container.textContent).toContain('19%')
     expect(container.textContent).toContain('缓存读取')
     expect(container.textContent).toContain('缓存写入')
@@ -75,8 +77,7 @@ describe('Sub2ApiSection', () => {
     expect(add).toBeDefined()
     await act(async () => { add!.click() })
     expect(container.querySelector('#dshs2-base-url')).not.toBeNull()
-    expect(container.querySelector<HTMLSelectElement>('#dshs2-protocol')?.value).toBe('auto')
-    expect(container.querySelector<HTMLSelectElement>('#dshs2-protocol')?.options).toHaveLength(5)
+    expect(container.querySelector('#dshs2-protocol')).toBeNull()
     const key = container.querySelector<HTMLInputElement>('#dshs2-api-key')
     expect(key?.type).toBe('password')
     expect(key?.value).toBe('')

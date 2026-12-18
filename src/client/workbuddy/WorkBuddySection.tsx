@@ -21,15 +21,19 @@ import type { PoolStorageDto } from '../../shared/contracts.ts'
 import type {
   WorkBuddyAccountRestrictionDto,
   WorkBuddyAccountSummaryDto,
+  WorkBuddyCreditExpiry,
   WorkBuddyPoolStateDto,
   WorkBuddyModelCredits,
+  WorkBuddyModelProtocol,
   WorkBuddyModelOption,
   WorkBuddyOutboundSetting,
   WorkBuddyReasoningEffort,
   WorkBuddyRegion,
 } from '../../shared/workbuddy-contracts.ts'
-import { liveWorkBuddyModelCooldowns } from '../../shared/workbuddy-contracts.ts'
+import { WORKBUDDY_PROTOCOLS, liveWorkBuddyModelCooldowns } from '../../shared/workbuddy-contracts.ts'
+import { isAccountProtocolMode, isProtocolMode } from '../../shared/protocol-preference.ts'
 import { AccountPoolSection } from '../common/AccountPoolSection.tsx'
+import { AccountProtocolSelect, LineProtocolSection } from '../common/LineProtocolSection.tsx'
 import { AccountQuota } from '../common/account-quota.tsx'
 import { formatPoolLabel } from '../common/account-pool-labels.ts'
 import { ContextWindowEditor } from '../common/ContextWindowEditor.tsx'
@@ -122,6 +126,12 @@ export function creditMultiplierHint(
     labels.region(`${cn}x`, 'cn'),
     labels.region(`${intl}x`, 'intl'),
   )}`
+}
+
+/** The earliest-expiring credit batch, in the card's own compact terms. */
+export function formatCreditExpiry(expiry: WorkBuddyCreditExpiry, creditsLabel: string): string {
+  const relative = formatReset(expiry.expiresAt)
+  return `${expiry.remainingCredits} ${creditsLabel} · ${formatDate(expiry.expiresAt)}${relative === '' ? '' : ` (${relative})`}`
 }
 
 /** Mask a UIN so the card shows identity without publishing the full number. */
@@ -242,7 +252,7 @@ export function WorkBuddySection({ onModelChange, loadModelDirectory }: WorkBudd
     login, rescan, accountAction, deleteAccount, setStrategy, testConnection, refreshQuota,
     checkinNow, updateCheckin, toggleModel, setAllModels, updateEffort, refreshCatalog,
     saveContextWindow, resetContextWindow, resetAllContextWindows, updateContextDraft,
-    updateOutboundIdentity, saveAtRestKey, clearAtRestKey, updateGuardrails,
+    updateOutboundIdentity, updateProtocol, updateAccountProtocol, saveAtRestKey, clearAtRestKey, updateGuardrails,
   } = actions
 
   // The pasted secret never leaves this component except through the one POST
@@ -265,6 +275,12 @@ export function WorkBuddySection({ onModelChange, loadModelDirectory }: WorkBudd
   }, [pausedUntil])
 
   const t = useLineDict(NS_WORKBUDDY, zh)
+  const protocolOptions: readonly { value: WorkBuddyModelProtocol; label: string }[] = [
+    { value: 'chat-completions', label: t.protocolChatCompletions },
+    { value: 'anthropic-messages', label: t.protocolAnthropicMessages },
+    { value: 'responses', label: t.protocolResponses },
+    { value: 'generate-content', label: t.protocolGenerateContent },
+  ]
   const poolState = poolStateLines(pool, t, now)
   const storageLine = poolStorageLine(pool?.storage, t)
   const storageUnavailable = pool?.storage === undefined ? null : poolStorageUnavailableLabel(pool.storage, t)
@@ -357,12 +373,31 @@ export function WorkBuddySection({ onModelChange, loadModelDirectory }: WorkBudd
               {restrictionLines(candidate.restriction, t).map((line) => (
                 <span key={line} className="dsh-wb-flag">{line}</span>
               ))}
+              <AccountProtocolSelect
+                lineLabel={t.accountProtocol}
+                accountLabel={candidate.nickname || candidate.id}
+                inheritLabel={t.accountProtocolInherit}
+                autoLabel={t.protocolAuto}
+                value={status?.accountProtocols?.[candidate.id] ?? 'inherit'}
+                options={protocolOptions}
+                disabled={busy !== null}
+                onChange={(value) => {
+                  if (isAccountProtocolMode(value, WORKBUDDY_PROTOCOLS)) {
+                    void updateAccountProtocol(candidate.id, value)
+                  }
+                }}
+              />
             </>
           )
         }}
         renderQuota={(candidate, _index, clock) => (
           <>
             <AccountQuota quota={candidate.quota} labels={poolLabels} showEmpty now={clock} />
+            {candidate.nextCreditExpiry !== undefined && candidate.nextCreditExpiry !== null ? (
+              <div className="dsha-account-quota-meta dsh-wb-credit-expiry" data-testid="workbuddy-account-credit-expiry">
+                {t.quotaCreditExpiry}: {formatCreditExpiry(candidate.nextCreditExpiry, t.credits)}
+              </div>
+            ) : null}
             {/* A park that already lifted is dropped rather than listed: naming
                 an expired park tells the user an eligible model is unavailable. */}
             {liveWorkBuddyModelCooldowns(candidate.modelCooldowns, clock).length > 0 ? (
@@ -394,6 +429,19 @@ export function WorkBuddySection({ onModelChange, loadModelDirectory }: WorkBudd
           </button>
         </div>
       </AccountPoolSection>
+
+      <LineProtocolSection
+        heading={t.protocolSection}
+        label={t.protocolLabel}
+        hint={t.protocolHint}
+        autoLabel={t.protocolAuto}
+        value={status?.protocol ?? 'auto'}
+        options={protocolOptions}
+        disabled={busy !== null}
+        onChange={(value) => {
+          if (isProtocolMode(value, WORKBUDDY_PROTOCOLS)) void updateProtocol(value)
+        }}
+      />
 
       {/* No new `h3` here: the card's heading order is pinned by a test and by
           the shared settings-page layout, so these two controls join the card as
@@ -724,6 +772,12 @@ export function WorkBuddySection({ onModelChange, loadModelDirectory }: WorkBudd
                 </span>
               </div>
             )}
+            {quota.nextCreditExpiry !== undefined && quota.nextCreditExpiry !== null ? (
+              <div className="dsha-row" data-testid="workbuddy-page-credit-expiry">
+                <span className="dsha-label">{t.quotaCreditExpiry}</span>
+                <span className="dsha-value">{formatCreditExpiry(quota.nextCreditExpiry, t.credits)}</span>
+              </div>
+            ) : null}
 
             {quota.meters.filter((meter) => meter.remainingFraction === null).map((meter) => (
               <div key={meter.id} className="dsha-meter-wrap">

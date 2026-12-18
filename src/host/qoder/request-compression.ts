@@ -10,7 +10,7 @@
  * 下次直接回到 identity——不能每轮都重试一次注定失败的协商。
  */
 
-import * as zlib from 'node:zlib'
+import { zstdCompressLevel1 } from '../common/zstd-compression.ts'
 
 export const QODER_COMPRESSION_MIN_CHARS = 4_096
 /** 端点拒绝压缩后的冷却时间。 */
@@ -63,25 +63,6 @@ export function resetQoderCompressionForTests(): void {
   disabledUntil.clear()
 }
 
-/** Node 的 zstd 只在较新版本里存在；没有就当作不可用，压缩路径自动回落到 identity。 */
-function zstdCompress(input: Buffer): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    const fn = (zlib as unknown as {
-      zstdCompress?: (buffer: Buffer, options: unknown, callback: (error: Error | null, result: Buffer) => void) => void
-    }).zstdCompress
-    if (typeof fn !== 'function') {
-      reject(new Error('zstd is unavailable'))
-      return
-    }
-    const constants = zlib.constants as unknown as { ZSTD_c_compressionLevel?: number }
-    const level = constants.ZSTD_c_compressionLevel
-    fn(input, level === undefined ? {} : { params: { [level]: 1 } }, (error, result) => {
-      if (error !== null) reject(error)
-      else resolve(result)
-    })
-  })
-}
-
 /** 这一步真正要发出去的 body：压缩得了就压缩，任何一步不成立都原样发。 */
 export async function qoderWireBody(
   encodedBody: string,
@@ -96,7 +77,7 @@ export async function qoderWireBody(
     return { body: encodedBody, compressed: false, originalBytes, sentBytes: originalBytes }
   }
   try {
-    const compressed = await zstdCompress(Buffer.from(encodedBody, 'utf8'))
+    const compressed = await zstdCompressLevel1(Buffer.from(encodedBody, 'utf8'))
     if (compressed.byteLength >= originalBytes) {
       return { body: encodedBody, compressed: false, originalBytes, sentBytes: originalBytes }
     }

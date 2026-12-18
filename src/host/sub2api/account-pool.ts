@@ -153,7 +153,7 @@ export class Sub2ApiAccountPool extends AccountPoolCore<
       if (apiKey === undefined) throw new Error('A valid Sub2API API key is required.')
       return this.addAccount({
         apiKey, authenticatedAt: Date.now(), baseUrl: normalized.value,
-        protocol: input.protocol ?? 'auto',
+        protocol: 'auto',
       }, input.alias)
     }
     const accountId = input.accountId
@@ -164,7 +164,7 @@ export class Sub2ApiAccountPool extends AccountPoolCore<
         apiKey: apiKey ?? target.credentials.apiKey,
         authenticatedAt: apiKey === undefined ? target.credentials.authenticatedAt : Date.now(),
         baseUrl: normalized.value,
-        protocol: input.protocol ?? target.credentials.protocol,
+        protocol: target.credentials.protocol,
       }
       const duplicate = data.accounts.some(account => account.id !== accountId && sub2ApiAccountKey(account.credentials) === sub2ApiAccountKey(credentials))
       if (duplicate) throw new Error('This deployment URL and API key are already configured.')
@@ -175,6 +175,15 @@ export class Sub2ApiAccountPool extends AccountPoolCore<
       target.cooldownUntil = undefined
       target.cooldownReason = undefined
       return target
+    })
+  }
+
+  /** 只清掉旧凭据里的协议镜像；明确的账号覆盖表才是权威来源。 */
+  async clearLegacyProtocol(accountId: string): Promise<void> {
+    await this.updatePool((data) => {
+      const target = data.accounts.find(account => account.id === accountId)
+      if (target === undefined || target.credentials.protocol === 'auto') return
+      target.credentials = { ...target.credentials, protocol: 'auto' }
     })
   }
 }

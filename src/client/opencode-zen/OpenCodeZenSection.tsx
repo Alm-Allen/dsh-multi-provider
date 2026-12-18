@@ -1,9 +1,11 @@
 import React from 'react'
 import {
+  OPENCODE_ZEN_PROTOCOLS,
   OPENCODE_ZEN_REASONING_EFFORTS,
   isOpenCodeZenReasoningEffort,
   type OpenCodeZenReasoningEffort,
 } from '../../shared/opencode-zen-contracts.ts'
+import { LineProtocolSection } from '../common/LineProtocolSection.tsx'
 import { ModelChecklist } from '../common/ModelChecklist.tsx'
 import { ContextWindowEditor } from '../common/ContextWindowEditor.tsx'
 import { formatCapacity } from '../common/format.ts'
@@ -28,6 +30,10 @@ export function OpenCodeZenSection(props: ZenSectionProps = {}): React.JSX.Eleme
   const t = useLineDict(NS_OPENCODE_ZEN, zh)
   const view = useZenSection(props)
   const { status, busy } = view
+  const protocolOptions = OPENCODE_ZEN_PROTOCOLS.map(value => ({
+    value,
+    label: value === 'chat-completions' ? t.protocolChatCompletions : value === 'responses' ? t.protocolResponses : t.protocolMessages,
+  }))
   if (view.loading && status === null) return <div className="dsha-empty">{t.loading}</div>
   const models = status?.models ?? []
   const enabledModels = models.filter(model => model.enabled)
@@ -52,6 +58,17 @@ export function OpenCodeZenSection(props: ZenSectionProps = {}): React.JSX.Eleme
       {view.connection !== null && <p className={view.connection.connected ? 'dsha-muted' : 'dsha-notice'}>{view.connection.connected ? t.connectionOk + ' · ' + t.latency.replace('{ms}', String(view.connection.latencyMs)) : t.connectionFailed + ': ' + (view.connection.error ?? '—')}</p>}
       {more(t.moreNotes, [t.keyNote, t.secureNote, t.freeHint])}
     </section>
+
+    <LineProtocolSection
+      heading={t.apiProtocol}
+      label={t.lineProtocol}
+      hint={t.apiProtocolHint}
+      autoLabel={t.protocolAuto}
+      value={status?.protocol ?? 'auto'}
+      options={protocolOptions}
+      disabled={busy !== null}
+      onChange={value => { void view.updateProtocol(value) }}
+    />
 
     <section className="dsha-group dshzen-thinking">
       <div className="dsha-grouphead"><h3>{t.thinkingSection}</h3></div>

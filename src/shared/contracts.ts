@@ -141,6 +141,8 @@ export interface PluginStatusDto {
    * have. A host that does not consult the file simply omits the field.
    */
   codexCliSignInPath?: string
+  /** Codex CLI release this line reports on the wire; follows the verified npm release. */
+  clientVersion?: CodexClientVersionDto
   detectedProxy?: string | null
   activeProxy?: string | null
   /**
@@ -165,6 +167,16 @@ export type CodexContextWindowOverridesDto = Record<string, number>
 
 /** An override patch: a number sets one, `null` clears it back to the catalog default. */
 export type CodexContextWindowOverridesUpdateDto = Record<string, number | null>
+
+/** Where the reported Codex CLI version came from: operator pin, npm, cached npm, shipped default. */
+export type CodexClientVersionSource = 'env' | 'npm' | 'cached' | 'default'
+export interface CodexClientVersionDto {
+  value: string
+  source: CodexClientVersionSource
+  fetchedAt: number | null
+  /** A verified npm version waiting for the line to become idle before it is adopted. */
+  pending: string | null
+}
 
 export type ProxyMode = 'auto' | 'custom' | 'direct'
 
@@ -226,6 +238,8 @@ export interface SubscriptionPreferencesDto {
   fastMode: boolean
   /** Codex request image budget in bytes; null uses the shipped default. */
   maxImageBytes?: number | null
+  /** Codex main-turn requests over WebSocket, sending only what the connection does not hold. Absent means on. */
+  responsesWebSocket?: boolean
   outputVerbosity: CodexOutputVerbosity | null
   reasoningSummary: CodexReasoningSummary | null
   visibleModelIds: string[]
@@ -258,6 +272,7 @@ export interface SubscriptionPreferencesUpdateDto {
   fastMode?: boolean
   /** Set the Codex request image budget; null restores the shipped default. */
   maxImageBytes?: number | null
+  responsesWebSocket?: boolean
   outputVerbosity?: CodexOutputVerbosity | null
   reasoningSummary?: CodexReasoningSummary | null
   visibleModelIds?: string[]

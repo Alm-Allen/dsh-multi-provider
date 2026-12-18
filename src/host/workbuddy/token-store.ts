@@ -6,10 +6,21 @@ import { isDeepStrictEqual } from 'node:util'
 import z from '@deepseek-ai/schemastery'
 import type {
   WorkBuddyCheckinSettings,
+  WorkBuddyModelProtocol,
   WorkBuddyReasoningEffort,
   WorkBuddyRegion,
 } from '../../shared/workbuddy-contracts.ts'
-import { WORKBUDDY_REASONING_EFFORTS } from '../../shared/workbuddy-contracts.ts'
+import {
+  WORKBUDDY_PROTOCOLS,
+  WORKBUDDY_REASONING_EFFORTS,
+} from '../../shared/workbuddy-contracts.ts'
+import {
+  mergeAccountProtocolOverrides,
+  parseAccountProtocolOverrides,
+  parseProtocolMode,
+  type AccountProtocolMode,
+  type ProtocolMode,
+} from '../../shared/protocol-preference.ts'
 import { dshHomeDir } from '../common/home.ts'
 import { createRegisteredPreferenceStore } from '../common/settings-compat.ts'
 import { mergeContextWindowOverrides, type ContextWindowOverridePatch } from '../common/context-window-overrides.ts'
@@ -136,6 +147,10 @@ export interface WorkBuddyModelSettings {
    * explicit `cli` from being moved again.
    */
   outboundIdentityVersion: number
+  /** Line-wide API protocol; `auto` follows the model and account region. */
+  protocol: ProtocolMode<WorkBuddyModelProtocol>
+  /** Per-account overrides merged by account id; `inherit` follows the line. */
+  accountProtocols: Record<string, AccountProtocolMode<WorkBuddyModelProtocol>>
   /** Local quota guardrails; all-off by default. */
   guardrails: WorkBuddyGuardrails
 }
@@ -160,6 +175,10 @@ export interface WorkBuddyPreferenceStore {
     hiddenAccountIds?: string[]
     checkin?: Partial<WorkBuddyCheckinSettings>
     outboundIdentity?: WorkBuddyOutboundSetting
+    protocol?: ProtocolMode<WorkBuddyModelProtocol>
+    accountProtocols?: Readonly<Record<string, AccountProtocolMode<WorkBuddyModelProtocol>>>
+    /** Internal cleanup when an account is deleted; never accepted from the settings route. */
+    accountProtocolRemovals?: readonly string[]
     guardrails?: Partial<WorkBuddyGuardrails>
   }): Promise<WorkBuddyModelSettings>
 }
@@ -178,6 +197,29 @@ export const DEFAULT_CHECKIN_SETTINGS: WorkBuddyCheckinSettings = { enabled: tru
 export function normalizeCheckinSettings(value: unknown): WorkBuddyCheckinSettings {
   if (!isRecord(value)) return { ...DEFAULT_CHECKIN_SETTINGS }
   return { enabled: value.enabled !== false }
+}
+
+/** Keep only protocols this line implements; legacy or malformed values fall back to automatic routing. */
+function normalizeProtocol(value: unknown): ProtocolMode<WorkBuddyModelProtocol> {
+  return parseProtocolMode(value, WORKBUDDY_PROTOCOLS) ?? 'auto'
+}
+
+/** Keep valid per-account modes; malformed entries are ignored one by one. */
+function normalizeAccountProtocols(value: unknown): Record<string, AccountProtocolMode<WorkBuddyModelProtocol>> {
+  return parseAccountProtocolOverrides(value, WORKBUDDY_PROTOCOLS)
+}
+
+/** Resolve an override through every id the account was addressable under; the current id always wins. */
+export function workBuddyAccountProtocolMode(
+  overrides: Readonly<Record<string, AccountProtocolMode<WorkBuddyModelProtocol>>>,
+  credentials: Pick<WorkBuddyCredentials, 'region' | 'uid' | 'uin' | 'nickname' | 'domain'>,
+  accountId?: string,
+): AccountProtocolMode<WorkBuddyModelProtocol> | undefined {
+  if (accountId !== undefined && Object.prototype.hasOwnProperty.call(overrides, accountId)) return overrides[accountId]
+  for (const id of workBuddyAccountIdAliases(credentials)) {
+    if (Object.prototype.hasOwnProperty.call(overrides, id)) return overrides[id]
+  }
+  return undefined
 }
 
 /**
@@ -206,6 +248,8 @@ export function registerWorkBuddyPreferenceStore(
       checkin: normalizeCheckinSettings(value.checkin),
       outboundIdentity: outbound.outboundIdentity,
       outboundIdentityVersion: outbound.outboundIdentityVersion,
+      protocol: normalizeProtocol(value.protocol),
+      accountProtocols: normalizeAccountProtocols(value.accountProtocols),
       guardrails: normalizeGuardrails(value.guardrails),
     }
   }
@@ -223,6 +267,8 @@ export function registerWorkBuddyPreferenceStore(
       checkin: { ...DEFAULT_CHECKIN_SETTINGS },
       outboundIdentity: DEFAULT_OUTBOUND_SETTING,
       outboundIdentityVersion: OUTBOUND_IDENTITY_VERSION,
+      protocol: 'auto',
+      accountProtocols: {},
       guardrails: { ...DEFAULT_GUARDRAILS },
     }),
     schema: z.object({
@@ -240,6 +286,9 @@ export function registerWorkBuddyPreferenceStore(
         .default(DEFAULT_OUTBOUND_SETTING),
       // Missing marker must read as pre-migration so stale documents migrate once.
       outboundIdentityVersion: z.number().default(LEGACY_OUTBOUND_IDENTITY_VERSION),
+      // Persisted preferences are normalized on read; tolerant schema lets old invalid values fall back safely.
+      protocol: z.any().default('auto'),
+      accountProtocols: z.dict(z.any()).default({}),
       guardrails: z.object({
         reserveCredits: z.number().min(0).default(0),
         dailyTokens: z.number().min(0).default(0),
@@ -283,6 +332,16 @@ export function registerWorkBuddyPreferenceStore(
         : current.outboundIdentity,
       // Stamp current marker on every write so an explicit choice is never re-migrated.
       outboundIdentityVersion: OUTBOUND_IDENTITY_VERSION,
+      protocol: patch.protocol !== undefined ? normalizeProtocol(patch.protocol) : normalizeProtocol(current.protocol),
+      accountProtocols: (() => {
+        const merged = mergeAccountProtocolOverrides(
+          normalizeAccountProtocols(current.accountProtocols),
+          patch.accountProtocols ?? {},
+          WORKBUDDY_PROTOCOLS,
+        )
+        for (const accountId of patch.accountProtocolRemovals ?? []) delete merged[accountId]
+        return merged
+      })(),
       guardrails: patch.guardrails !== undefined
         ? normalizeGuardrails({ ...current.guardrails, ...patch.guardrails })
         : current.guardrails,
@@ -1005,6 +1064,8 @@ export class FileModelSettingsStore {
           checkin: normalizeCheckinSettings(parsed.checkin),
           outboundIdentity: outbound.outboundIdentity,
           outboundIdentityVersion: outbound.outboundIdentityVersion,
+          protocol: normalizeProtocol(parsed.protocol),
+          accountProtocols: normalizeAccountProtocols(parsed.accountProtocols),
           guardrails: normalizeGuardrails(parsed.guardrails),
         }
         // The marker is written back ONCE. Without the write-back a legacy
@@ -1028,6 +1089,8 @@ export class FileModelSettingsStore {
       checkin: { ...DEFAULT_CHECKIN_SETTINGS },
       outboundIdentity: DEFAULT_OUTBOUND_SETTING,
       outboundIdentityVersion: OUTBOUND_IDENTITY_VERSION,
+      protocol: 'auto',
+      accountProtocols: {},
       guardrails: { ...DEFAULT_GUARDRAILS },
     }
   }
@@ -1049,6 +1112,9 @@ export class FileModelSettingsStore {
     hiddenAccountIds?: string[]
     checkin?: Partial<WorkBuddyCheckinSettings>
     outboundIdentity?: WorkBuddyOutboundSetting
+    protocol?: ProtocolMode<WorkBuddyModelProtocol>
+    accountProtocols?: Readonly<Record<string, AccountProtocolMode<WorkBuddyModelProtocol>>>
+    accountProtocolRemovals?: readonly string[]
     guardrails?: Partial<WorkBuddyGuardrails>
   }): Promise<WorkBuddyModelSettings> {
     const current = await this.read()
@@ -1076,6 +1142,16 @@ export class FileModelSettingsStore {
         : {}),
       // Every write stamps the current marker (see the register-backed store).
       outboundIdentityVersion: OUTBOUND_IDENTITY_VERSION,
+      protocol: patch.protocol !== undefined ? normalizeProtocol(patch.protocol) : normalizeProtocol(current.protocol),
+      accountProtocols: (() => {
+        const merged = mergeAccountProtocolOverrides(
+          normalizeAccountProtocols(current.accountProtocols),
+          patch.accountProtocols ?? {},
+          WORKBUDDY_PROTOCOLS,
+        )
+        for (const accountId of patch.accountProtocolRemovals ?? []) delete merged[accountId]
+        return merged
+      })(),
       ...(patch.guardrails !== undefined
         ? { guardrails: normalizeGuardrails({ ...normalizeGuardrails(current.guardrails), ...patch.guardrails }) }
         : {}),

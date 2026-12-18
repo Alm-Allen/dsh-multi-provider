@@ -26,6 +26,7 @@ import { parseResponsesStream } from '../responses-client.ts'
 import { latestCodexContextAnchor } from '../codex-remote-compaction.ts'
 import { SUB2API_CHAT_PATH, SUB2API_COOLDOWN_MS, SUB2API_MAX_REQUEST_IMAGE_BYTES, PROVIDER_ID, PROVIDER_NAME, sub2ApiHeaders, sub2ApiSafeDetail } from './types.ts'
 import { sub2ApiUrl, type Sub2ApiResolvedProtocol } from '../../shared/sub2api-contracts.ts'
+import { lockedProtocolMessage } from '../../shared/protocol-preference.ts'
 import type { Sub2ApiAccountPool } from './account-pool.ts'
 import { sub2ApiCredentialFingerprint, sub2ApiEffectiveProtocol, Sub2ApiSettingsStore } from './token-store.ts'
 import { Sub2ApiCatalogManager, resolveSub2ApiModel, sub2ApiEffectiveReasoningEffort, sub2ApiModelOptions, type Sub2ApiModelEntry } from './model-catalog.ts'
@@ -33,6 +34,7 @@ import { assertSub2ApiStreamComplete, buildSub2ApiChatRequest, closeSub2ApiChatS
 import { buildSub2ApiResponsesRequest } from './mapper-responses.ts'
 import { assertSub2ApiAnthropicStreamComplete, buildSub2ApiMessagesRequest, closeSub2ApiAnthropicStream, createSub2ApiAnthropicStreamState, processSub2ApiAnthropicLine } from './mapper-messages.ts'
 import { buildSub2ApiGeminiRequest, streamSub2ApiGemini } from './mapper-gemini.ts'
+import { fetchWithSub2ApiRequestCompression, Sub2ApiRequestCompressor } from './request-compression.ts'
 import { recordSub2ApiUsage } from './cache-stats.ts'
 import {
   isDefiniteSub2ApiCompactionFailure,
@@ -135,7 +137,8 @@ export class Sub2ApiAdapter extends LlmAdapter {
     this.settingsStore = settingsStore
     this.catalog = catalog
     this.options = { ...options, accountPool: pool }
-    this.fetchFn = fetchWithContextBudgetRecovery(options.fetchFn ?? fetch)
+    const rawFetchFn = options.fetchFn ?? fetch
+    this.fetchFn = fetchWithContextBudgetRecovery(fetchWithSub2ApiRequestCompression(rawFetchFn, new Sub2ApiRequestCompressor()))
   }
 
   providerInfo(provider: string): LlmProviderInfo {
@@ -170,8 +173,8 @@ export class Sub2ApiAdapter extends LlmAdapter {
     await this.catalog.warm({ accountId: stable.id, baseUrl: stable.credentials.baseUrl, apiKey: stable.credentials.apiKey }, this.fetchFn)
       .catch(() => this.catalog.snapshot().entries)
     const entries = this.catalog.snapshot().entries
-    for (const entry of entries) noteSub2ApiModelProtocol(entry.id, sub2ApiEffectiveProtocol(stable.credentials, entry.protocol))
-    return sub2ApiModelOptions(entries, settings, stable.credentials.protocol)
+    for (const entry of entries) noteSub2ApiModelProtocol(entry.id, sub2ApiEffectiveProtocol(settings, stable.credentials, stable.id, entry.protocol).protocol)
+    return sub2ApiModelOptions(entries, settings)
       .filter(model => model.enabled)
       .map(model => ({
         provider: provider || PROVIDER_ID,
@@ -195,7 +198,7 @@ export class Sub2ApiAdapter extends LlmAdapter {
     if (entry === undefined) {
       throw new LlmError('Sub2API model "' + model + '" is not in the current key catalog. Refresh the line settings.', 'NOT_FOUND')
     }
-    for (const item of this.catalog.snapshot().entries) noteSub2ApiModelProtocol(item.id, sub2ApiEffectiveProtocol(stable.credentials, item.protocol))
+    for (const item of this.catalog.snapshot().entries) noteSub2ApiModelProtocol(item.id, sub2ApiEffectiveProtocol(settings, stable.credentials, stable.id, item.protocol).protocol)
     const contextWindow = settings.contextWindowOverrides[model] ?? entry.contextWindow
     return buildResolvedRegionalModelInfo({
       provider, model: entry.id, name: entry.name, supportsImages: entry.supportsImages,
@@ -466,9 +469,11 @@ export class Sub2ApiAdapter extends LlmAdapter {
       const sessionKey = sessionId !== undefined && sessionId !== '' && !isAuxiliaryRequest(requestOptions)
         && promptCachePolicyOf(PROVIDER_ID, this.options.promptCache).mode !== 'none'
         ? stableSessionId(JSON.stringify([PROVIDER_ID, scope, entry.id, sessionId])) : undefined
-      const selected = sub2ApiEffectiveProtocol(credentials, entry.protocol)
+      const resolved = sub2ApiEffectiveProtocol(settings, credentials, account.id, entry.protocol)
+      const selected = resolved.protocol
       const fallbackKey = account.id + ':' + entry.id + ':' + selected
-      let protocol = this.fallbacks.get(fallbackKey) ?? selected
+      // 明确选择会忽略自动路由期间记住的 fallback；只有 auto 才能重放它。
+      let protocol = resolved.strict ? selected : this.fallbacks.get(fallbackKey) ?? selected
       noteSub2ApiModelProtocol(entry.id, protocol)
       noteSub2ApiSessionProtocol(sessionId, entry.id, protocol)
       const remotePair = account.id + ':' + entry.id
@@ -477,8 +482,10 @@ export class Sub2ApiAdapter extends LlmAdapter {
       // 复用的 checkpoint 已经有持久来源，只有这次新压出来的那份才该记进回复
       let freshCompaction: Sub2ApiRemoteCompactionCheckpoint | null = null
       if (protocol !== 'responses') {
-        this.unsupportedRemoteCompaction.add(remotePair)
         noteSub2ApiRemoteCompactionResult(sessionId, entry.id, false)
+      } else if (!this.unsupportedRemoteCompaction.has(remotePair)) {
+        // 切换协议后 Responses 重新具备远程压缩资格，除非这个组合确实拒绝过。
+        noteSub2ApiRemoteCompactionResult(sessionId, entry.id, true)
       }
       let body = this.buildBody(protocol, requestOptions, images, entry, settings, protocol === 'responses' ? scope : undefined, sessionKey)
       const payloadTokens = protocol === 'responses' && requestOptions.purpose === undefined
@@ -524,11 +531,18 @@ export class Sub2ApiAdapter extends LlmAdapter {
           continue
         }
         if (protocol !== 'chat' && isProtocolUnsupported(classified.sub2ApiStatus ?? 0, classified.sub2ApiDetail ?? '')) {
+          const upstreamStatus = classified.sub2ApiStatus ?? 0
+          const upstreamDetail = classified.sub2ApiDetail ?? ''
+          if (resolved.strict) {
+            const locked = new LlmError(lockedProtocolMessage(protocol, upstreamStatus, upstreamDetail), classified.code, { status: upstreamStatus, cause: classified }) as ClassifiedError
+            locked.sub2ApiStatus = upstreamStatus
+            locked.sub2ApiDetail = upstreamDetail
+            throw locked
+          }
           this.fallbacks.set(fallbackKey, 'chat')
           protocol = 'chat'
           checkpoint = null
           freshCompaction = null
-          this.unsupportedRemoteCompaction.add(remotePair)
           noteSub2ApiRemoteCompactionResult(sessionId, entry.id, false)
           noteSub2ApiModelProtocol(entry.id, 'chat')
           noteSub2ApiSessionProtocol(sessionId, entry.id, 'chat')

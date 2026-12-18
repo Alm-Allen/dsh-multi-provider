@@ -180,9 +180,13 @@ $env:DSH_PROVIDER_CONCURRENCY = '{"default":2,"codex-chatgpt":1,"ollama":2,"queu
 | **Codex** | `CODEX_HOME` | 本机 Codex CLI 配置目录（默认 `~/.codex`，用于探测 `auth.json`） |
 | | `DSH_CODEX_MAX_IMAGE_BYTES` | 单次请求图片负载字节上限（默认 `2097152`，即 2 MiB） |
 | | `DSH_CODEX_REMOTE_COMPACTION` | 默认开启 Codex remote-v2 原生压缩；设为 `0` 恢复 DSH 压缩与工具结果剪裁 |
+| | `DSH_CODEX_WEBSOCKET` | 设为 `0` / `1` 覆盖 Codex Responses WebSocket（默认开启） |
+| | `DSH_CODEX_CLIENT_VERSION` | 固定 Codex CLI 上报版本（默认自动同步已核验版本 `0.177.4`） |
+| | `DSH_CODEX_REQUEST_COMPRESSION` | 设为 `0` 关闭官方 Codex 端点的 zstd 请求压缩 |
 | **Claude** | `CLAUDE_CONFIG_DIR` | 本机 Claude Code 配置目录（默认 `~/.claude`） |
 | | `DSH_CLAUDE_CLI_VERSION` | 覆盖两条 Claude 线路共享的客户端版本；与 API 专用别名同时设置时必须一致。未知版本需同时给 `DSH_CLAUDE_CCH_SEED` |
 | | `DSH_CLAUDE_OAUTH_AUTHORIZE_URL` | 覆盖 Claude OAuth 授权入口 URL |
+| | `DSH_CLAUDE_REQUEST_COMPRESSION` | 设为 `0` 关闭 Claude 订阅官方端点的 gzip 请求压缩 |
 | **Kimi Code** | `DSH_KIMI_CODE_OAUTH_HOST` / `KIMI_CODE_OAUTH_HOST` | 覆盖 OAuth 主机（国际区设为 `https://auth.kimi.ai`） |
 | | `DSH_KIMI_CODE_BASE_URL` / `KIMI_CODE_BASE_URL` | 覆盖模型接口基址（国际区设为 `https://api.kimi.ai/coding`） |
 | | `DSH_KIMI_CODE_MAX_BODY_BYTES` | 强制覆盖单次请求序列化字节上限（最高优先级） |
@@ -212,7 +216,12 @@ $env:DSH_PROVIDER_CONCURRENCY = '{"default":2,"codex-chatgpt":1,"ollama":2,"queu
 | **WorkBuddy** | `CODEBUDDY_AUTH_DIR` / `WORKBUDDY_CONFIG_DIR` / `CODEBUDDY_CONFIG_DIR` | 覆盖本机 CodeBuddy / WorkBuddy 桌面端凭据与密钥目录 |
 | **Claude API** | `DSH_CLAUDE_API_CLI_VERSION` | 两条 Claude 线路共享版本的兼容别名；与订阅变量冲突会报错。仅自动采用已有 cch 种子的 npm 版本，双方均超过各自缓存 TTL 后切换 |
 | | `DSH_CLAUDE_CCH_SEED` | 与未知版本的显式 pin 成对提供 cch 种子（64 位 hex）；没有种子的 pin 不会发出可能错误的签名 |
+| | `DSH_CLAUDE_API_REQUEST_COMPRESSION` | 设为 `0` 关闭 Claude API 官方端点的 gzip 请求压缩 |
 | **Grok** | `GROK_AUTH_PATH` | 覆盖只读导入的 Grok Build 凭据路径（默认 `~/.grok/auth.json`）；导入后从不写回该文件 |
+| **OpenCode Go** | `DSH_OPENCODE_GO_REQUEST_COMPRESSION` | 设为 `0` 关闭官方端点的 gzip 请求压缩 |
+| **OpenCode Zen** | `DSH_OPENCODE_ZEN_REQUEST_COMPRESSION` | 设为 `0` 关闭官方端点的 gzip 请求压缩 |
+| **ChatGPT API** | `DSH_CHATGPT_API_REQUEST_COMPRESSION` | 设为 `0` 关闭官方 Responses 端点的 zstd 请求压缩 |
+| **Sub2API** | `DSH_SUB2API_REQUEST_COMPRESSION` | 设为 `0` 关闭模型 POST 的 zstd 请求压缩 |
 
 本次新增的其余 10 条线路（`copilot`、`volcengine-ark`、`qianfan-token-plan`、`longcat`、`xiaomi-mimo`、`tencent-tokenhub`、`alibaba-token-plan`、`opencode-zen`、`chatgpt-api`、`sub2api`）没有专用环境变量：套餐 / 部署 / 区域都在设置卡里选，凭据只走各线路的凭据路由（`/credentials`、`/access-key`、`/secret-key`、`/cookie` 或 `/login/*`）。
 

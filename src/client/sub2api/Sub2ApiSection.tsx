@@ -5,6 +5,7 @@ import {
   type Sub2ApiConnectionDto,
   type Sub2ApiProtocol,
   type Sub2ApiReasoningEffort,
+  type Sub2ApiResolvedProtocol,
 } from '../../shared/sub2api-contracts.ts'
 import { AccountPoolSection } from '../common/AccountPoolSection.tsx'
 import { ContextWindowEditor } from '../common/ContextWindowEditor.tsx'
@@ -13,6 +14,8 @@ import { formatCapacity, formatDate, formatTokenCount } from '../common/format.t
 import { LineProxySection } from '../common/LineProxySection.tsx'
 import { useLineDict } from '../common/line-locale.ts'
 import { modelVendorGroup } from '../common/model-vendors.ts'
+import { AccountProtocolSelect, LineProtocolSection } from '../common/LineProtocolSection.tsx'
+import type { AccountProtocolMode } from '../../shared/protocol-preference.ts'
 import { NS_SUB2API, zh, type Sub2ApiLocaleKey } from './locales.ts'
 import { sub2ApiCacheHitRatio, useSub2ApiSection, type Sub2ApiSectionProps } from './useSub2ApiSection.ts'
 
@@ -27,6 +30,7 @@ const PROTOCOL_KEYS: Record<Sub2ApiProtocol, Sub2ApiLocaleKey> = {
   messages: 'protocolMessages',
   gemini: 'protocolGemini',
 }
+const PROTOCOL_OPTIONS = ['responses', 'chat', 'messages', 'gemini'] as const
 const EFFORT_KEYS: Record<Sub2ApiReasoningEffort, Sub2ApiLocaleKey> = {
   none: 'effortNone',
   minimal: 'effortMinimal',
@@ -60,6 +64,7 @@ export function Sub2ApiSection(props: Sub2ApiSectionProps = {}): React.JSX.Eleme
   const { status, busy } = view
   const models = useMemo(() => status?.models ?? [], [status])
   const groups = useMemo(() => new Map(models.map(model => [model.id, modelVendorGroup(model.vendor ?? model.id, t.otherGroup)])), [models, t.otherGroup])
+  const protocolOptions = PROTOCOL_OPTIONS.map(value => ({ value, label: t[PROTOCOL_KEYS[value]] }))
   if (view.loading && status === null) return <div className="dsha-empty">{t.loading}</div>
   const enabledModels = models.filter(model => model.enabled)
   const offeredEfforts = SUB2API_REASONING_EFFORTS.filter(effort => enabledModels.some(model => model.reasoningEfforts.includes(effort)))
@@ -90,11 +95,21 @@ export function Sub2ApiSection(props: Sub2ApiSectionProps = {}): React.JSX.Eleme
         <button className="dsha-btn" disabled={busy !== null} onClick={() => view.openEdit(account.id)}>{t.editAccount}</button>
         <button className="dsha-btn" disabled={busy !== null} onClick={() => void view.testConnection(account.id)}>{busy === 'test:' + account.id ? t.testingConnection : t.testConnection}</button>
       </>}
-      renderDetails={account => <span>
-        {account.baseUrl}{SEPARATOR}{protocolLabel(account.protocol, t)}
+      renderDetails={account => <>
+        <span>{account.baseUrl}</span>
+        <AccountProtocolSelect
+          lineLabel={t.accountProtocol}
+          accountLabel={account.alias || account.id}
+          inheritLabel={t.protocolInherit}
+          autoLabel={t.protocolAuto}
+          value={status?.accountProtocols[account.id] ?? 'inherit'}
+          options={protocolOptions}
+          disabled={busy !== null}
+          onChange={value => void view.saveSettings({ accountProtocols: { [account.id]: value as AccountProtocolMode<Sub2ApiResolvedProtocol> } })}
+        />
         {view.connection !== null && view.connection.accountId === account.id
           && <span className={view.connection.result.connected ? 'dsha-muted' : 'dsha-notice'}>{SEPARATOR}{connectionText(view.connection.result, t)}</span>}
-      </span>}
+      </>}
     >
       {editor !== null && <div className="dshs2-editor">
         <div className="dshs2-field">
@@ -108,17 +123,6 @@ export function Sub2ApiSection(props: Sub2ApiSectionProps = {}): React.JSX.Eleme
           {editor.accountId !== undefined && <p className="dsha-muted">{t.apiKeyEditHint}</p>}
         </div>
         <div className="dshs2-field">
-          <label htmlFor="dshs2-protocol">{t.protocol}</label>
-          <select id="dshs2-protocol" className="dsha-select" value={editor.protocol} disabled={busy !== null} onChange={event => view.setEditor({ ...editor, protocol: event.currentTarget.value as Sub2ApiProtocol })}>
-            <option value="auto">{t.protocolAuto}</option>
-            <option value="responses">{t.protocolResponses}</option>
-            <option value="chat">{t.protocolChat}</option>
-            <option value="messages">{t.protocolMessages}</option>
-            <option value="gemini">{t.protocolGemini}</option>
-          </select>
-          <p className="dsha-muted">{t.protocolHint}</p>
-        </div>
-        <div className="dshs2-field">
           <label htmlFor="dshs2-alias">{t.alias}</label>
           <input id="dshs2-alias" className="dsha-select" value={editor.alias} placeholder={t.aliasPlaceholder} disabled={busy !== null} onChange={event => view.setEditor({ ...editor, alias: event.currentTarget.value })} />
         </div>
@@ -128,6 +132,17 @@ export function Sub2ApiSection(props: Sub2ApiSectionProps = {}): React.JSX.Eleme
         </div>
       </div>}
     </AccountPoolSection>
+
+    <LineProtocolSection
+      heading={t.protocolSection}
+      label={t.protocol}
+      hint={t.protocolHint}
+      autoLabel={t.protocolAuto}
+      value={status?.protocol ?? 'auto'}
+      options={protocolOptions}
+      disabled={busy !== null}
+      onChange={value => void view.saveSettings({ protocol: value as Sub2ApiProtocol })}
+    />
 
     <p className="dsha-muted">{status?.serving === false && status.conflict ? t.routeConflict.replace('{detail}', status.conflict) : t.routeOwned}</p>
 

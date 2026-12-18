@@ -1,4 +1,5 @@
 import type { AccountRotationStrategy, PoolAccountSummaryDto } from './account-pool-contracts.ts'
+import type { AccountProtocolMode } from './protocol-preference.ts'
 
 /** Public host/client contract for the self-hosted Sub2API gateway line. No API key crosses this boundary. */
 export const SUB2API_PROVIDER_ID = 'sub2api'
@@ -7,9 +8,10 @@ export const SUB2API_ROUTE_PREFIX = '/sub2api/api'
 /** Sub2API's documented local default; every deployment can point elsewhere. */
 export const SUB2API_DEFAULT_BASE_URL = 'http://127.0.0.1:8080'
 
-/** How one deployment serves its model group. `auto` resolves from the model listing at save time. */
-export type Sub2ApiProtocol = 'auto' | 'responses' | 'chat' | 'messages' | 'gemini'
-export type Sub2ApiResolvedProtocol = Exclude<Sub2ApiProtocol, 'auto'>
+export const SUB2API_PROTOCOLS = ['responses', 'chat', 'messages', 'gemini'] as const
+export type Sub2ApiResolvedProtocol = typeof SUB2API_PROTOCOLS[number]
+/** Line-wide default; `auto` routes every model by the protocol declared in its catalog row. */
+export type Sub2ApiProtocol = 'auto' | Sub2ApiResolvedProtocol
 
 /** Reasoning levels this line can send as a default; `persistent` stays a per-turn mode. */
 export const SUB2API_REASONING_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const
@@ -93,6 +95,10 @@ export interface Sub2ApiStatusDto {
   accounts: Sub2ApiAccountSummaryDto[]
   activeAccountId?: string
   rotationStrategy: AccountRotationStrategy
+  /** Line default, merged with explicit per-account overrides below. */
+  protocol: Sub2ApiProtocol
+  /** Explicit account modes plus legacy credential protocol values not overridden by an explicit entry. */
+  accountProtocols: Readonly<Record<string, AccountProtocolMode<Sub2ApiResolvedProtocol>>>
   models: readonly Sub2ApiModelDto[]
   contextWindowOverrides: Readonly<Record<string, number>>
   defaultReasoningEffort: Sub2ApiReasoningEffort | null
@@ -104,6 +110,8 @@ export interface Sub2ApiStatusDto {
 
 export interface Sub2ApiSettingsUpdateDto {
   enabled?: boolean
+  protocol?: Sub2ApiProtocol
+  accountProtocols?: Record<string, AccountProtocolMode<Sub2ApiResolvedProtocol>>
   /** An empty array is an explicit all-off selection; null is not accepted by a patch. */
   enabledModelIds?: string[]
   contextWindowOverrides?: Record<string, number | null>
@@ -124,5 +132,6 @@ export interface Sub2ApiAccountInputDto {
   baseUrl: string
   /** Required for a new account; omitted preserves the current key when editing. */
   apiKey?: string
+  /** Legacy inline selection: translated into the account override table and never persisted in credentials. */
   protocol?: Sub2ApiProtocol
 }

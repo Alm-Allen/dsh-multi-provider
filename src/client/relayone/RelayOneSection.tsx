@@ -1,5 +1,6 @@
 import React from 'react'
 import {
+  RELAYONE_PROTOCOLS,
   RELAYONE_REASONING_EFFORTS,
   isRelayOneReasoningEffort,
   type RelayOneReasoningEffort,
@@ -9,6 +10,8 @@ import { ModelChecklist } from '../common/ModelChecklist.tsx'
 import { ContextWindowEditor } from '../common/ContextWindowEditor.tsx'
 import { formatCapacity } from '../common/format.ts'
 import { LineProxySection } from '../common/LineProxySection.tsx'
+import { AccountProtocolSelect, LineProtocolSection } from '../common/LineProtocolSection.tsx'
+import { isAccountProtocolMode, isProtocolMode } from '../../shared/protocol-preference.ts'
 import { useLineDict } from '../common/line-locale.ts'
 import { NS_RELAYONE, zh, type RelayOneLocaleKey } from './locales.ts'
 import { useRelayOneSection, type RelayOneSectionProps } from './useRelayOneSection.ts'
@@ -27,6 +30,11 @@ export function RelayOneSection(props: RelayOneSectionProps = {}): React.JSX.Ele
   const images = media.filter(model => model.kind === 'image')
   const videos = media.filter(model => model.kind === 'video')
   const enabledModels = models.filter(model => model.enabled)
+  const protocolOptions = [
+    { value: 'openai-responses', label: t.protocolResponses },
+    { value: 'openai-chat', label: t.protocolChat },
+    { value: 'anthropic', label: t.protocolAnthropic },
+  ]
   return <div className="dsha-page dshro-page" data-provider="relayone">
     <section className="dsha-group dshro-account">
       <div className="dsha-grouphead"><h3>{t.title}</h3><div className="dsha-actions">
@@ -60,6 +68,20 @@ export function RelayOneSection(props: RelayOneSectionProps = {}): React.JSX.Ele
         onSetStrategy={() => undefined}
         showStrategy={false}
         omitDetails={['email', 'expires']}
+        renderDetails={account => (
+          <AccountProtocolSelect
+            lineLabel={t.accountProtocol}
+            accountLabel={account.alias || account.id}
+            inheritLabel={t.accountProtocolInherit}
+            autoLabel={t.protocolAuto}
+            value={status?.accountProtocols?.[account.id] ?? 'inherit'}
+            options={protocolOptions}
+            disabled={busy !== null}
+            onChange={value => {
+              if (isAccountProtocolMode(value, RELAYONE_PROTOCOLS)) void view.setAccountProtocol(account.id, value).catch(() => undefined)
+            }}
+          />
+        )}
         renderAccountActions={account => (
           // Switching keys is the feature: this line never rotates on its own,
           // so the chosen key is what every request uses until it is changed.
@@ -82,6 +104,19 @@ export function RelayOneSection(props: RelayOneSectionProps = {}): React.JSX.Ele
         {status?.authenticated && <div className="dsha-row"><span className="dsha-label">{t.storagePath}</span><span className="dsha-value">{status.storagePath}</span></div>}
       </AccountPoolSection>
     </section>
+
+    <LineProtocolSection
+      heading={t.protocolSection}
+      label={t.protocolLabel}
+      hint={t.protocolHint}
+      autoLabel={t.protocolAuto}
+      value={status?.protocol ?? 'auto'}
+      options={protocolOptions}
+      disabled={busy !== null}
+      onChange={value => {
+        if (isProtocolMode(value, RELAYONE_PROTOCOLS)) void view.setProtocol(value).catch(() => undefined)
+      }}
+    />
 
     <section className="dsha-group dshro-models">
       <div className="dsha-grouphead"><h3>{t.modelsSection}</h3><div className="dsha-actions"><button className="dsha-btn" disabled={busy !== null || !status?.authenticated} onClick={() => void view.refreshCatalog()}>{busy === 'catalog' ? t.refreshingCatalog : t.refreshCatalog}</button></div></div>

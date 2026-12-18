@@ -76,7 +76,7 @@ export const ROUTE_PREFIX = '/api/dsh-multi-provider' as const
  * `test/responses-client.test.ts` asserts the two agree, so a release that
  * forgets this constant fails the suite instead of shipping quietly.
  */
-export const PLUGIN_VERSION = '1.44.0' as const
+export const PLUGIN_VERSION = '1.53.1' as const
 export const CODEX_CHATGPT_PROVIDER_ID = 'codex-chatgpt' as const
 
 //
@@ -127,9 +127,13 @@ export const CODEX_USAGE_URL = 'https://chatgpt.com/backend-api/wham/usage' as c
  * upstream release cycle are independent, and the backend compares this
  * number against upstream clients, not against npm.
  */
-export const CODEX_UPSTREAM_VERSION = '0.177.3' as const
+export const CODEX_UPSTREAM_VERSION = '0.177.4' as const
 export const CODEX_CLIENT_VERSION = CODEX_UPSTREAM_VERSION
-export const CODEX_MODELS_URL = `${CODEX_API_BASE}/models?client_version=${CODEX_CLIENT_VERSION}` as const
+/** Model listing URL for one reported Codex CLI version. */
+export function codexModelsUrl(version: string = CODEX_CLIENT_VERSION): string {
+  return `${CODEX_API_BASE}/models?client_version=${encodeURIComponent(version)}`
+}
+export const CODEX_MODELS_URL = codexModelsUrl()
 /**
  * Beta gate the Codex backend expects on every responses request.
  *

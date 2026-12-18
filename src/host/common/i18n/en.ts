@@ -127,6 +127,7 @@ export const en: Record<HostLocaleKey, string> = {
   'sc.credentialsServiceUnavailable': 'The selected credential store is unavailable. Switch Credential storage to the desktop keyring, or enable the DSH credential store, then try again.',
   'sc.credentialRecordInvalid': 'The saved API key record cannot be read. Save the key again in the current credential store.',
   'sc.credentialRecordPayloadInvalid': 'The saved API key is invalid. Save the key again in the current credential store.',
+  'storage.secretServiceBusy': 'The Linux Secret Service did not answer in time (the host may be under heavy load). Try again shortly.',
   'sc.concurrencyLimit': 'The {provider} account has reached its limit of three concurrent sessions. Close another session or try again later.',
   'glm.quotaNeedsKey': 'The {provider} quota endpoint needs a Coding Plan Key (the bare value, no Bearer); an empty credential never becomes an authenticated request.',
   'glm.catalogNotJson': 'The model catalog {provider} returned is not readable JSON: {url}',

@@ -4,9 +4,20 @@ All notable changes to this package are recorded here.
 
 ## Unreleased
 
+## 1.53.1 - 2026-12-18
+
 ### Added
 
 - **MOSBRIDGE composer balance capsule.** A liquid-glass capsule to the left of the model selector shows the remaining MOSBRIDGE balance when that line is selected. It displays the balance reading as text without a refresh icon, exposes granted/used/stale details, refreshes only quota every five visible seconds without overlapping requests, and supports click-to-refresh.
+- **Provider protocol selection.** Sub2API, OpenCode Go, OpenCode Zen, MOSBRIDGE and WorkBuddy now offer line-level and per-account API protocol choices. Automatic routing remains the default; a manual choice is strict and does not fall back.
+- **Codex Responses WebSocket and CLI version sync.** Codex main-turn requests use the official Responses WebSocket incremental transport with connection-lifecycle recovery, and the CLI version follows verified npm releases (0.177.4 audited default).
+- **WorkBuddy multi-protocol and quota updates.** The international deployment adds OpenAI Responses and Gemini Generate Content, prefers international accounts in mixed pools, shows CN credit expiry, and retries a bare 401 after renewal on another account before cooling the original one.
+- **Request compression for supported providers.** Large JSON requests to official endpoints on Codex, Claude, Claude API, ChatGPT API, OpenCode Go/Zen and Sub2API use gzip or zstd and retry as plain text when rejected.
+- **Linux Secret Service recovery.** Credential lookups retry transient timeouts and signal-killed helpers with bounded concurrency instead of treating the keyring as absent.
+
+### Changed
+
+- **Provider model identity.** Capability and cache matching use exact registered runtime model IDs; RelayOne price suffixes and provider-scoped aliases no longer confuse model classification.
 
 ## 1.44.0 - 2026-12-15
 

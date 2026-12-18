@@ -25,10 +25,11 @@
  * stayed behind in the other store are still there.
  */
 import { MacKeychainCredentialStore } from '../token-store-macos.ts'
-import { SecretServiceCredentialStore } from '../credential-store-secret-service.ts'
+import { SecretServiceCredentialStore, type SecretServiceAvailability } from '../credential-store-secret-service.ts'
 import { WindowsDpapiCredentialStore } from '../token-store-windows.ts'
 import { CorruptStoredDocumentError, type CredentialStore } from '../token-store.ts'
 import { credentialsRecordKey, type CredentialsRecordSeam } from './credentials-compat.ts'
+import { t } from './i18n/index.ts'
 import type {
   PoolStorageBackend,
   PoolStorageDto,
@@ -147,7 +148,7 @@ export function resetPoolStorage(): void {
 
 /** The keyring store as this module needs it: a credential store that can be asked whether it answers. */
 export interface ProbeableKeyringStore<T> extends CredentialStore<T> {
-  ping(): Promise<{ available: boolean; reason?: string }>
+  ping(): Promise<SecretServiceAvailability>
 }
 
 export interface PoolStorageRequest<T> {
@@ -361,7 +362,7 @@ export async function resolvePoolStorage<T>(request: PoolStorageRequest<T>): Pro
   const keyring = request.keyring
     ?? new SecretServiceCredentialStore(request.keychainService, request.account, request.parsePoolData)
   const availability = await probeKeyring(keyring)
-  if (!availability.available) {
+  if (!availability.available && availability.transient !== true) {
     // No silent fallback: the user asked for the keyring, so a save has to fail
     // with the sentence that says what to change, instead of succeeding in a store
     // they did not choose and cannot see from the card.
@@ -370,6 +371,12 @@ export async function resolvePoolStorage<T>(request: PoolStorageRequest<T>): Pro
       : `${KEYRING_UNREACHABLE} (${availability.reason})`
     logger.warn(`[dsh-multi-provider] ${reason}`)
     return unusable<T>(mode, 'keyring', 'keyring-unreachable', reason)
+  }
+  if (!availability.available) {
+    // A timeout or killed helper does not prove the keyring is absent. Keep the
+    // selected backend so the next read can recover instead of stopping the line.
+    const reason = availability.reason ?? t('storage.secretServiceBusy')
+    logger.warn(`[dsh-multi-provider] Linux Secret Service did not answer; keeping the desktop keyring selected (${reason})`)
   }
   logger.info(`[dsh-multi-provider] account pool stored in ${BACKEND_LABELS.keyring}`)
   return resolved(keyring, mode, 'keyring')
@@ -411,7 +418,7 @@ function unusable<T>(
 }
 
 /** Whether the keyring answers at all; a backend without a probe is assumed to. */
-async function probeKeyring<T>(keyring: ProbeableKeyringStore<T>): Promise<{ available: boolean; reason?: string }> {
+async function probeKeyring<T>(keyring: ProbeableKeyringStore<T>): Promise<SecretServiceAvailability> {
   if (typeof keyring.ping !== 'function') return { available: true }
   return keyring.ping()
 }

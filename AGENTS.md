@@ -79,7 +79,7 @@ DeepSeek Harness 的多订阅接入插件，插件管理页显示名为 **第三
 
 ## 从上游拉改动时的判据
 
-上游是 `@eddyskywalker/dsh-chatgpt-subscription`（本机检出在 `../dsh-chatgpt-subscription`）。Provider 层同步基线为上游 `v1.41.1`，已检查到提交 `bfc82b08`；已吸收与协议形状、模型目录和额度相关的改动，插件层因移除精简思考和更新显示名，版本号为 `1.39.0`。Kimi 高速亲和（speed affinity）、媒体生成工具与媒体输入运行时钩子、persistent/Ultra 行为提示等没有纳入。
+上游是 `@eddyskywalker/dsh-chatgpt-subscription`（本机检出在 `../dsh-chatgpt-subscription`）。Provider 层同步基线为上游 `v1.53.1`，已检查到提交 `f7326541`；已吸收与协议形状、模型目录、额度和凭据存储相关的改动，本地版本号为 `1.53.1`。Kimi 高速亲和（speed affinity）、媒体生成工具与媒体输入运行时钩子、persistent/Ultra 行为提示等没有纳入。
 
 **拿**：模型适配器与 mapper 的协议形状、新增模型目录条目、凭据/号池/额度的修正、省掉一次上游请求的短路（如会话标题）、上游新增的 provider 线路（若属于订阅反向代理）。
 

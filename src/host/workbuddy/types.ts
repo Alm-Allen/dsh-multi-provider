@@ -38,6 +38,12 @@ export const CHAT_PATH = '/v2/chat/completions'
  * <endpoint>/v1`) and L132-157.
  */
 export const MESSAGES_PATH = '/v1/messages'
+/** OpenAI Responses surface, appended to the international backend. Its OpenAI SDK base is `<endpoint>/v2`; offline-adapted, not live-verified. */
+export const RESPONSES_PATH = '/v2/responses'
+/** Google Generate Content surface, appended to the international backend (the Google SDK base is `/v1beta`); offline-adapted, not live-verified. */
+export function generateContentPath(model: string): string {
+  return '/v1beta/models/' + encodeURIComponent(model) + ':streamGenerateContent?alt=sse'
+}
 /**
  * Gateway configuration/catalog surface.
  *

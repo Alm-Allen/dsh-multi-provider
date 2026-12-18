@@ -5,6 +5,7 @@
 
 import type { AccountPoolStatusDto, PoolAccountSummaryDto } from './account-pool-contracts.ts'
 import type { PoolStorageDto } from './contracts.ts'
+import type { AccountProtocolMode, ProtocolMode } from './protocol-preference.ts'
 
 /**
  * Which deployment region an account belongs to.
@@ -199,6 +200,14 @@ export interface WorkBuddyCheckinSummary {
   lastRunAt: number | null
 }
 
+/** The earliest-expiring batch of credits a CN billing response still reports as usable. */
+export interface WorkBuddyCreditExpiry {
+  /** Unix milliseconds this batch expires. */
+  expiresAt: number
+  /** Credits left in this batch. */
+  remainingCredits: number
+}
+
 /** One credit allowance reported by the billing service. */
 export interface WorkBuddyMeter {
   id: string
@@ -283,6 +292,8 @@ export interface WorkBuddyAccountSummaryDto extends PoolAccountSummaryDto {
    * itself may not be served at all and the pool must stop selecting it.
    */
   restriction?: WorkBuddyAccountRestrictionDto
+  /** CN only: the earliest-expiring batch among credits that still have a balance. */
+  nextCreditExpiry?: WorkBuddyCreditExpiry | null
 }
 
 /** One point-in-time quota snapshot for the signed-in WorkBuddy account. */
@@ -302,6 +313,8 @@ export interface WorkBuddyAccountQuota {
   cycleStartsAt: number | null
   /** End of the current billing cycle, as Unix milliseconds. */
   cycleEndsAt: number | null
+  /** CN only: the earliest-expiring batch among credits that still have a balance. */
+  nextCreditExpiry?: WorkBuddyCreditExpiry | null
   meters: WorkBuddyMeter[]
   /** When this snapshot was read. */
   fetchedAt: number
@@ -346,6 +359,10 @@ export interface WorkBuddyWebStatus extends Partial<AccountPoolStatusDto> {
   checkin?: WorkBuddyCheckinSummary | null
   /** Which client identity chat requests present. */
   outboundIdentity?: WorkBuddyOutboundSetting
+  /** Line-wide API protocol preference; `auto` follows the model and region. */
+  protocol: ProtocolMode<WorkBuddyModelProtocol>
+  /** Per-account protocol overrides keyed by the public account id. */
+  accountProtocols: Record<string, AccountProtocolMode<WorkBuddyModelProtocol>>
   /** Local quota guardrails currently armed (all zero when off). */
   guardrails?: WorkBuddyGuardrailsDto
   /**
@@ -380,6 +397,10 @@ export interface WorkBuddySettingsUpdateDto {
   checkin?: Partial<WorkBuddyCheckinSettings>
   /** Which client identity chat requests present. */
   outboundIdentity?: WorkBuddyOutboundSetting
+  /** Line-wide API protocol preference; omitted keeps the stored value. */
+  protocol?: ProtocolMode<WorkBuddyModelProtocol>
+  /** Per-account overrides merged by account id; omitted keeps the stored map. */
+  accountProtocols?: Record<string, AccountProtocolMode<WorkBuddyModelProtocol>>
   /** Partial guardrail update; omitted fields keep their stored value. */
   guardrails?: Partial<WorkBuddyGuardrailsDto>
 }
@@ -481,33 +502,34 @@ export function liveWorkBuddyModelCooldowns(
 }
 
 /**
- * Which wire protocol one model is served on. The subscription speaks two. OpenAI chat completions serves its own models;
- * Anthropic's Messages shape serves the Claude models of the CHINA deployment, beside them on the same host. Everything
- * downstream — routes, adapter, mapper — picks its path and its reasoning field from here, never from a model name spelled
- * out again, so the two vocabularies cannot drift apart.
+ * Which wire protocol one model is served on. The subscription speaks four. OpenAI Chat Completions serves the
+ * domestic models; Anthropic Messages serves Claude on both deployments; OpenAI Responses serves the international
+ * GPT series; Google Generate Content serves the international Gemini series. Everything downstream — routes,
+ * adapter, mapper — picks its path and its reasoning field from here, never from a model name spelled out again.
  */
-export type WorkBuddyModelProtocol = 'chat-completions' | 'anthropic-messages'
+export const WORKBUDDY_PROTOCOLS = ['chat-completions', 'anthropic-messages', 'responses', 'generate-content'] as const
+
+/** One API protocol WorkBuddy can present; derived from the wire vocabulary so validation and types stay aligned. */
+export type WorkBuddyModelProtocol = (typeof WORKBUDDY_PROTOCOLS)[number]
+
+/** Regions whose deployment serves the Anthropic Messages surface. Both deployments now serve the Claude series. */
+export const WORKBUDDY_MESSAGES_REGIONS: readonly WorkBuddyRegion[] = ['cn', 'intl']
 
 /**
- * Regions that answer `/v1/messages`. Measured on 2026-10-24: only the China deployment (`copilot.tencent.com`) serves
- * Messages. The international deployment answers "404 Route Not Found" to `/v1/messages`, `/v2/messages` and
- * `/v1/messages?beta=true` whatever the model, so a Claude model there stays on chat completions. Source:
- * `magpie-community/plugins@1e7122e1`, `packages/workbuddy/index.mjs` L132-157 (`apiMessages` = `<endpoint>/v1`,
- * `nativeOf`, and the 404 note).
+ * How each protocol accepts a reasoning level. Chat completions takes `reasoning_effort`, Anthropic's shape asks for
+ * thinking (`thinking.type: adaptive` plus `output_config.effort`), OpenAI Responses takes its own `reasoning.effort`
+ * object, and Gemini Generate Content takes its thinking controls in its own declared protocol payload. The four values
+ * name the protocol-owned field family so a caller never substitutes one protocol's spelling for another's.
  */
-export const WORKBUDDY_MESSAGES_REGIONS: readonly WorkBuddyRegion[] = ['cn']
+export type WorkBuddyProtocolReasoning = 'chat-effort' | 'anthropic-thinking' | 'responses-reasoning' | 'gemini-thinking'
 
-/**
- * How each protocol accepts a reasoning level. This difference is why a Claude model is not merely a path change: chat
- * completions takes a `reasoning_effort` field, while Anthropic's shape asks for thinking (`thinking.type: adaptive` plus
- * `output_config.effort`). The upstream client measured the chat endpoint answering the same at every level, which is the
- * other half of the same fact. Source: same file, L134-139.
- */
 export const WORKBUDDY_PROTOCOL_REASONING: Readonly<
-  Record<WorkBuddyModelProtocol, 'chat-effort' | 'anthropic-thinking'>
+  Record<WorkBuddyModelProtocol, WorkBuddyProtocolReasoning>
 > = {
   'chat-completions': 'chat-effort',
   'anthropic-messages': 'anthropic-thinking',
+  responses: 'responses-reasoning',
+  'generate-content': 'gemini-thinking',
 }
 
 /** One model's route on one region, frozen for the mapper wave to consume. */
@@ -517,7 +539,7 @@ export interface WorkBuddyModelRouteDto {
   region: WorkBuddyRegion
   protocol: WorkBuddyModelProtocol
   /** Reasoning field this protocol honours (see {@link WORKBUDDY_PROTOCOL_REASONING}). */
-  reasoning: 'chat-effort' | 'anthropic-thinking'
+  reasoning: WorkBuddyProtocolReasoning
 }
 
 /** Whether a model id is Anthropic's own, which is what Messages routability keys on. */
@@ -525,19 +547,29 @@ export function isWorkBuddyClaudeModel(model: string): boolean {
   return /^claude-/i.test(model.trim())
 }
 
+/** Whether a model id belongs to the OpenAI GPT series served by the international deployment. */
+export function isWorkBuddyGptModel(model: string): boolean {
+  return /^gpt-/i.test(model.trim())
+}
+
+/** Whether a model id belongs to Google's Gemini series served by the international deployment. */
+export function isWorkBuddyGeminiModel(model: string): boolean {
+  return /^gemini-/i.test(model.trim())
+}
+
 /**
- * Route one model on one region. The rule is the upstream client's own (`nativeOf`): a Claude model on a deployment that
- * serves Messages goes to Messages; everything else — and every model on the international deployment — stays on chat
- * completions. Total and pure, so the mapper wave never has to ask the network which path a model takes or re-derive the
- * rule privately.
+ * Route one model on one region. Each model family has its own wire protocol: Claude speaks Anthropic Messages on
+ * both deployments, the international GPT series speaks OpenAI Responses, and the international Gemini series speaks
+ * Google Generate Content. Everything else, including dynamic routing aliases, keeps the original Chat Completions
+ * route; an unknown model is never guessed into a new protocol from a loose suffix.
  */
 export function workBuddyModelRoute(
   model: string,
   region: WorkBuddyRegion,
 ): WorkBuddyModelRouteDto {
-  const protocol: WorkBuddyModelProtocol = isWorkBuddyClaudeModel(model)
-    && WORKBUDDY_MESSAGES_REGIONS.includes(region)
-    ? 'anthropic-messages'
-    : 'chat-completions'
+  let protocol: WorkBuddyModelProtocol = 'chat-completions'
+  if (isWorkBuddyClaudeModel(model) && WORKBUDDY_MESSAGES_REGIONS.includes(region)) protocol = 'anthropic-messages'
+  else if (region === 'intl' && isWorkBuddyGptModel(model)) protocol = 'responses'
+  else if (region === 'intl' && isWorkBuddyGeminiModel(model)) protocol = 'generate-content'
   return { model, region, protocol, reasoning: WORKBUDDY_PROTOCOL_REASONING[protocol] }
 }

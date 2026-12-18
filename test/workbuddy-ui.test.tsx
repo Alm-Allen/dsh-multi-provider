@@ -36,6 +36,8 @@ function statusWith(quota: WorkBuddyWebStatus['quota']): WorkBuddyWebStatus {
     selectedAccountId: null,
     serving: true,
     conflict: null,
+    protocol: 'auto',
+    accountProtocols: {},
   }
 }
 

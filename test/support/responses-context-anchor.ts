@@ -1,4 +1,5 @@
 import { createAssistantMessage, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm'
+import { zstdDecompressSync } from 'node:zlib'
 import { expect } from 'vitest'
 import { estimateCodexPayloadTokens } from '../../src/host/codex-remote-compaction.ts'
 import { isRecord } from '../../src/host/common/json-utils.ts'
@@ -20,7 +21,8 @@ export function createResponsesAnchorScenario(provider: string, model: string) {
   const answer = { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'done' }] }
   const usage = { input_tokens: 2_000, input_tokens_details: { cached_tokens: 1_500 }, output_tokens: 3 }
   const fetchFn: typeof fetch = async (_url, init) => {
-    const body = JSON.parse(String(init?.body)) as Record<string, unknown>
+    const raw = init?.body
+    const body = JSON.parse(typeof raw === 'string' ? raw : zstdDecompressSync(raw as Uint8Array).toString('utf8')) as Record<string, unknown>
     bodyList.push(body)
     const isTrigger = Array.isArray(body.input) && body.input.at(-1)?.type === trigger.type
     const output = isTrigger ? checkpoint : answer

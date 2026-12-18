@@ -10,6 +10,7 @@ import { noteSub2ApiModelProtocol, noteSub2ApiSessionProtocol, resetSub2ApiRemot
 import type { CredentialStore } from '../src/host/token-store.ts'
 import type { PoolData } from '../src/host/common/account-pool.ts'
 import { createResponsesAnchorScenario } from './support/responses-context-anchor.ts'
+import { requestBodyText } from './sub2api-helpers.ts'
 
 const BASE_URL = 'https://sub2api.example.com'
 
@@ -22,7 +23,7 @@ function modelEntry(overrides: Partial<Sub2ApiModelEntry> = {}): Sub2ApiModelEnt
 }
 
 function settings(overrides: Partial<Sub2ApiSettings> = {}): Sub2ApiSettings {
-  return { enabled: true, enabledModelIds: null, contextWindowOverrides: {}, defaultReasoningEffort: null, ...overrides }
+  return { enabled: true, protocol: 'auto', accountProtocols: {}, enabledModelIds: null, contextWindowOverrides: {}, defaultReasoningEffort: null, ...overrides }
 }
 
 function memoryBackend(): CredentialStore<PoolData<Sub2ApiPoolAccount>> {
@@ -64,7 +65,7 @@ async function collect(stream: AsyncIterable<unknown>): Promise<unknown[]> {
   return chunks
 }
 
-function nativeCredentials(protocol: 'responses' | 'messages' | 'gemini'): Sub2ApiPoolCredentials {
+function nativeCredentials(protocol: 'auto' | 'responses' | 'messages' | 'gemini'): Sub2ApiPoolCredentials {
   return { ...credentials(), protocol }
 }
 
@@ -85,7 +86,7 @@ describe('Sub2ApiAdapter native protocols', () => {
     const fetchFn: typeof fetch = async (input, init) => {
       urls.push(String(input))
       headers.push(new Headers(init?.headers))
-      const body = JSON.parse(String(init?.body)) as Record<string, unknown>
+      const body = JSON.parse(requestBodyText(init?.body)) as Record<string, unknown>
       bodies.push(body)
       const trigger = Array.isArray(body.input) && (body.input.at(-1) as { type?: string } | undefined)?.type === 'compaction_trigger'
       const events = trigger
@@ -154,7 +155,7 @@ describe('Sub2ApiAdapter native protocols', () => {
     await pool.addAccount(nativeCredentials('messages'), '原生 Claude')
     const calls: Array<{ url: string; headers: Headers; body: Record<string, unknown> }> = []
     const fetchFn: typeof fetch = async (input, init) => {
-      calls.push({ url: String(input), headers: new Headers(init?.headers), body: JSON.parse(String(init?.body)) as Record<string, unknown> })
+      calls.push({ url: String(input), headers: new Headers(init?.headers), body: JSON.parse(requestBodyText(init?.body)) as Record<string, unknown> })
       return sse([
         JSON.stringify({ type: 'message_start', message: { usage: { input_tokens: 3, cache_read_input_tokens: 1 } } }),
         JSON.stringify({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }),
@@ -180,7 +181,7 @@ describe('Sub2ApiAdapter native protocols', () => {
     await pool.addAccount(nativeCredentials('gemini'), '原生 Gemini')
     const calls: Array<{ url: string; headers: Headers; body: Record<string, unknown> }> = []
     const fetchFn: typeof fetch = async (input, init) => {
-      calls.push({ url: String(input), headers: new Headers(init?.headers), body: JSON.parse(String(init?.body)) as Record<string, unknown> })
+      calls.push({ url: String(input), headers: new Headers(init?.headers), body: JSON.parse(requestBodyText(init?.body)) as Record<string, unknown> })
       return sse([JSON.stringify({
         candidates: [{ content: { parts: [{ text: 'hi' }] }, finishReason: 'STOP' }],
         usageMetadata: { promptTokenCount: 5, cachedContentTokenCount: 2, candidatesTokenCount: 1 },
@@ -197,16 +198,16 @@ describe('Sub2ApiAdapter native protocols', () => {
     expect(readSub2ApiCacheStats()).toMatchObject({ requests: 1, inputTokens: 3, cacheReadTokens: 2, outputTokens: 1 })
   })
 
-  it('falls back to Chat when a native endpoint is not served and remembers the fallback', async () => {
-    const entry = modelEntry({ id: 'gpt-6-astra', vendor: 'openai' })
+  it('falls back to Chat in auto mode when a native endpoint is not served and remembers the fallback', async () => {
+    const entry = modelEntry({ id: 'gpt-6-astra', vendor: 'openai', protocol: 'responses' })
     const pool = new Sub2ApiAccountPool({ backend: memoryBackend() })
-    await pool.addAccount(nativeCredentials('responses'), '回退账号')
+    await pool.addAccount(nativeCredentials('auto'), '回退账号')
     const urls: string[] = []
     const calls: Array<{ headers: Headers; body: Record<string, unknown> }> = []
     const fetchFn: typeof fetch = async (input, init) => {
       const url = String(input)
       urls.push(url)
-      calls.push({ headers: new Headers(init?.headers), body: JSON.parse(String(init?.body)) as Record<string, unknown> })
+      calls.push({ headers: new Headers(init?.headers), body: JSON.parse(requestBodyText(init?.body)) as Record<string, unknown> })
       if (url.endsWith('/v1/responses')) return jsonResponse({ error: { message: 'unsupported endpoint' } }, 404)
       return sse([JSON.stringify({ choices: [{ delta: { content: 'fallback' }, finish_reason: 'stop' }] })])
     }
@@ -218,7 +219,8 @@ describe('Sub2ApiAdapter native protocols', () => {
     expect(calls[2]?.body.prompt_cache_key).toBeTypeOf('string')
     expect(calls[2]?.headers.get('x-session-affinity')).toBe(calls[2]?.body.prompt_cache_key)
     expect(sub2ApiRemoteCompactionOwns('fallback-session', 'gpt-6-astra')).toBe(false)
-    expect(sub2ApiEffectiveProtocol(nativeCredentials('responses'), 'responses')).toBe('responses')
+    expect(sub2ApiEffectiveProtocol(settings(), nativeCredentials('responses'), 'acc_1', 'chat')).toMatchObject({ protocol: 'responses', strict: true, source: 'account' })
+    expect(sub2ApiEffectiveProtocol(settings(), nativeCredentials('auto'), 'acc_1', 'messages')).toMatchObject({ protocol: 'messages', strict: false, source: 'model' })
   })
 
   it('releases local compaction only for a session actually served by Responses', () => {

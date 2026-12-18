@@ -15,7 +15,7 @@ function modelEntry(overrides: Partial<Sub2ApiModelEntry> = {}): Sub2ApiModelEnt
 }
 
 function settings(overrides: Partial<Sub2ApiSettings> = {}): Sub2ApiSettings {
-  return { enabled: true, enabledModelIds: null, contextWindowOverrides: {}, defaultReasoningEffort: null, ...overrides }
+  return { enabled: true, protocol: 'auto', accountProtocols: {}, enabledModelIds: null, contextWindowOverrides: {}, defaultReasoningEffort: null, ...overrides }
 }
 
 describe('Sub2API catalog', () => {

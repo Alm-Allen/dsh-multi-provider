@@ -118,6 +118,7 @@
   - 模型响应：`https://chatgpt.com/backend-api/codex/responses`（携带 `openai-beta: responses=experimental`）
   - 搜索：`https://chatgpt.com/backend-api/codex/alpha/search`（可在设置页切换为 DSH 搜索后端）
   - 额度：`https://chatgpt.com/backend-api/wham/usage`（含 Codex、Code Review 窗口、Credits 与 Reset Credits）
+- **请求压缩**：官方 Codex 后端的大 JSON POST 使用 zstd 并移除手工 `Content-Length`，小请求与 WebSocket 不压缩；失败或编码被拒后同账号原文重发一次并按端点暂停压缩 30 分钟。`DSH_CODEX_REQUEST_COMPRESSION=0` 可关闭。
 - **协议与参数对齐官方 Codex CLI**：
   - 支持标准 Responses 与 `Responses Lite`（按模型目录声明自动切换 `additional_tools` 等请求形状）；
   - 多轮会话携带稳定的 `prompt_cache_key`，并在上游下发 `x-codex-turn-state` 时回传续接；基础指令是 `input` 内的 developer 消息，标准和 Lite 请求均按实际基础指令与工具声明协调并发冷前缀；
@@ -126,6 +127,8 @@
   - **原生 remote-v2 上下文压缩**：按模型目录的 `auto_compact_token_limit`（缺省为窗口 90%）在正常回合前发送 `compaction_trigger`，将不透明 checkpoint 随助手消息 `replayState` 持久化并用于后续线上投影；原生路径可用时跳过 DSH 的压力压缩与工具结果剪裁，明确 400/404 拒绝后恢复完整历史和宿主回退。设 `DSH_CODEX_REMOTE_COMPACTION=0` 可整体关闭；
     - 窗口与告知 DSH 的一致：设置页的模型上下文窗口覆盖同时决定原生压缩点，占用显示与实际压缩用同一个窗口；
     - 用量以服务端计数为准：每次回答随 `replayState` 记下服务端报告的 `input_tokens` 与本地对同一请求的估算，下一次请求按「上次服务端计数 + 估算增量」判断是否到达阈值（与官方客户端口径一致）；刚压缩后的回答不记录（其请求保留了后续请求不再发送的回合尾部）；没有这条记录时（首个请求、压缩后第一个请求、换模型、旧会话）退回整体估算；
+  - **WebSocket 增量传输**（默认开启）：主回合请求走官方 Responses WebSocket，同一对话续接只发新增条目并带 `previous_response_id`；连接满 50 分钟在请求间换新连接，连接失败在当前会话回退 HTTP，设置页可关闭，`DSH_CODEX_WEBSOCKET=0/1` 可覆盖。
+  - **Codex CLI 客户端版本自动同步**：默认上报 `0.177.4`，后台每日读取 npm latest 只采纳已核验版本，空闲 5 分钟后切换；`DSH_CODEX_CLIENT_VERSION` 可固定。
   - **不发送 `max_output_tokens`**（订阅端点在多款模型上对显式 `max_output_tokens` 返回 400）；模型最大输出只在本地作为 DSH 上下文压缩的输出预留（`defaultMaxTokens`）。GPT 路由统一按最多 32,768 预留，非 GPT 路由沿用声明值；用户显式请求的 `maxTokens` 仍然优先；
   - 单次请求图片内联负载默认上限 **2 MiB**，可在设置页按 MiB 调整；部署环境变量 `DSH_CODEX_MAX_IMAGE_BYTES` 仍优先覆盖。超限时按最旧优先替换为可见文字占位，并记住已省略的图片，在后续请求中保持省略以保护前缀缓存；裁剪到低水位时仍会保留最新一张自身未超过上限的图片；请求前会按 GPT 高细节档把图片缩到长边不超过 2048、图块不超过 2500 个（32 px 一块），单张图片本身就超过上限时再向附件存储要一份按字节缩小的请求版本（约占上限一半），存储无法生成时仍按原规则占位。
 - **随包兜底模型表**：
@@ -163,6 +166,7 @@
   - 使用 Claude Pro / Max 订阅 OAuth 令牌访问 `POST https://api.anthropic.com/v1/messages?beta=true`（`Authorization: Bearer <token>`，严格省略 `x-api-key`）；
   - 使用第一方 Messages 形态：共享 Claude Code 版本与 cch 种子、5 个第一方头、含 cch 的计费块、metadata/diagnostics、OAuth 第一方 beta 和有序 system/cache_control；连接探测也走同一签名接缝。OAuth 授权默认入口为 `https://claude.com/cai/oauth/authorize`；
   - OAuth PKCE 的 `state` 与 `code_verifier` 独立随机生成，支持**手动粘贴 `<code#state>`**（默认）与 **loopback 自动探测端口回调**两种模式；单次授权通过 CAS 防重兑换。
+- **请求压缩**：最终签名后的 `POST https://api.anthropic.com/v1/messages` 大 JSON 用 gzip 并移除手工 `Content-Length`；未压缩时原文发送，编码被拒后同账号原文重发一次并暂停压缩 30 分钟。`DSH_CLAUDE_REQUEST_COMPRESSION=0` 可关闭。
 - **模型能力与思考模式**：
   - 随包内置 17 款 Claude 模型能力表（含 Opus 5.5、Sonnet 5.5、Haiku 5.5 等），实时可调用清单以 `GET /v1/models` 为准；未识别的新模型按官方规则继承当前代模板（adaptive thinking、effort、图片输入）；
   - 本地预检 `minCliVersion`（如 Opus 5.5 要求 `>= 2.1.280`，插件默认申报版本高于表内全部门槛，亦可用 `DSH_CLAUDE_CLI_VERSION` 覆盖）；
@@ -350,7 +354,9 @@
   - 支持国区 `copilot.tencent.com` 与国际区 `www.workbuddy.ai`（按凭据 `domain` 绑定区域）；
   - 支持浏览器轮询登录或只读采纳本机 CodeBuddy 桌面端登录态（桌面端账号只可隐藏、不可删除）；支持国区每日自动签到与本地用量护栏。
 - **协议与风控保护**：
-  - 常规模型走 `/v2/chat/completions`，国区 Claude 模型走 `/v1/messages`（保留签名 thinking 与 `output_config.effort`），目录取自 `/v3/config`；DeepSeek V4.1 Flash 走共享精确家族识别，实时配置新增的带日期快照（如 `deepseek-v4.1-flash-1214`）和已声明变体沿用同一回放规则；
+  - 协议按模型系列选择：常规模型走 `/v2/chat/completions`；Claude 系列走 `/v1/messages`（保留签名 thinking 与 `output_config.effort`）；国际区 GPT 系列走 OpenAI Responses（`/v2/responses`）；国际区 Gemini 系列走 Google Generate Content（`/v1beta/models/{model}:streamGenerateContent?alt=sse`）；目录取自 `/v3/config`；DeepSeek V4.1 Flash 走共享精确家族识别，实时配置新增的带日期快照（如 `deepseek-v4.1-flash-1214`）和已声明变体沿用同一回放规则。
+  - **可自选的协议**：设置页提供「API 协议」，默认「自动」按模型系列选择，手动锁定后严格按所选协议发送、不自动回退；账号可单独选择跟随线路、自动或具体协议。
+  - **额度与选号**：国区额度卡和账号卡片显示仍有余量的积分中最早到期的一批及剩余积分（每日签到包取 `CycleEndTime`，其他包取 `DeductionEndTime`，只统计 `Status = 0` 且 `CycleCapacityRemainPrecise > 0`）；混合号池的模型请求优先可用国际区账号，全部不可用才回退国区，手动固定仍优先。
   - 针对上游 `11128` 渠道校验实现窄指纹修正与单次头部指令搬移记忆；遇到 `11140` 账号受限立即停用该账号，若 30 分钟内第二个不同账号再遇 `11140`，整个号池自动熔断暂停 **30 分钟**以保护剩余账号。
   - 目录补齐 `minimax-m4`（国区，1M 上下文、128K 输出、`low`/`medium`/`high`/`xhigh`/`max`、默认 `high`）；`default-model`、`hy4-preview-x`、`hunyuan-chat`、`hy4std`、`hy4flash-free`、`hy4flash` 只是网关 id 而非已确认模型名，因此按 128K/32K 兜底，不声明图片输入与思考档位；
   - 上游流里的工具调用缺有效编号时不再把空编号交给宿主：编号缺失的调用等线上给出非空编号后才宣告，始终没有编号的在收尾时用 `call_<序号>` 宣告并避开流内已有编号；Messages 面按 `toolu_<序号>` 兜底；
@@ -405,6 +411,7 @@
 
 - **鉴权**：Anthropic API Key，`x-api-key` 头；加密账号池（主备 / 轮询 / 粘性），每个账号独立 API Key 与端点，Windows DPAPI / macOS Keychain / Linux Secret Service。端点默认官方地址，可自定义（http 与 https 都接受）。
 - **请求形态**：使用 Claude Code 第一方形态：5 个第一方头、带 cch 的计费块、metadata/diagnostics，以及按实际内容构造的计费/身份/静态/动态 system 块。User-Agent、计费块、cch 种子共用同一版本组合；仅采用已有种子的 npm 版本，且两条 Claude 线路都超过各自缓存 TTL 后才切换。beta 从最终 body 推导并去重，cch 在最终序列化后计算；尾部 assistant 与 thinking-token-count 拒绝均有有界保护。
+- **请求压缩**：签名后的 `POST /v1/messages` 大 JSON 异步压缩并移除手工 `Content-Length`；官方 `api.anthropic.com` 用 gzip，自定义网关用 zstd，失败或编码被拒后同账号原文重发一次并暂停压缩 30 分钟。`DSH_CLAUDE_API_REQUEST_COMPRESSION=0` 可关闭。
 - **目录**：当前 Key 的 `GET /v1/models` 决定可用 id；能力行来自随包表（官方文档支持列表转录），快照按 Key+端点指纹隔离；随包兜底表不被用户白名单过滤，显式空选在两个阶段都表示「全不启用」。
 - **可选能力**：5m/1h 缓存断点（默认 5m）、思考开启时的 `context_management` 清理、快速模式（默认关；未知 `claude-*` 模型乐观尝试并按上游应答纠正，结论记忆 7 天）、单轮提醒 `clear_at`、对话中 system 消息与工具增删；仅对支持对话中 system 消息的模型声明 `toolUpdate: 'in-history'`（上游拒绝 system 角色时记入能力记忆 7 天：折叠重试、期间不再声明）。
 - **服务端压缩**：默认开、设置页可关；仅当模型支持、本进程内该会话由本线路服务过主轮次、且请求带压缩指令时生效。上游 400 明确指向 compaction 或返回空摘要时，同一次调用内退回原样客户端请求，并把该端点+模型标记为不支持 30 分钟。压缩块以摘要哈希为键持久化（属主可读写、条数与天数有上限），后续主轮次在历史最前整块回放并带 compact beta；陈旧块被 400 拒绝时遗忘并以文本形重试一次。
@@ -417,7 +424,8 @@
 - **鉴权**：OpenCode Console 创建的个人或服务账号 API Key，Bearer 认证。凭据只落在 Windows DPAPI / macOS Keychain / Linux Secret Service（或设置里选的 DSH 凭据库），状态 DTO 不带 Key。已存在的单 Key 安装以 `OPENCODE_API_KEY` 投影为主账号并继续作为镜像目标，无需重新录入。
 - **号池**：复用共享号池内核，按「预计额度压力」排序：月度用量限额（`go` / `go-plus` / `go-teams`，来自目录的 `go.monthly_usage`）与三个额度窗口的已用比例，加上本轮 allowance 记录，算出一个压力值；没有事实的账号不参与排序。设置页选中的账号永远优先。401/403 标记该账号凭据失效，429 记 60 秒冷却，两者都只在主轮次尚无输出时换下一个账号。
 - **目录**：当前账号的 `GET /v1/models` 决定可用 id，只接受 `type: 'chat'` 条目；上下文窗口、输出上限、思考档位、工具支持、图像输入、训练/ZDR/区域限制标记、月度用量都从条目读。条目自带的 `api.base_url` 只有落在官方四个 Go 端点时才被采用，其余一律回落 Chat，避免把 Key 发到目录声明的任意来源。快照按账号隔离，刷新后内容变化才通知模型选择器。
-- **四协议面**：每个模型条目声明一种协议——Chat Completions、Responses、Anthropic Messages、Gemini `generateContent`，请求体由各自的 mapper 构造。非 Chat 协议被上游明确拒绝时（404 且不是「模型不存在」、405、415，或 400/422 里的 unsupported api/protocol/endpoint 一类语句）在流输出前降级到 Chat 重发一次；上下文溢出、超限与普通 400 不算协议不支持。Responses 面对支持摘要的 GPT 模型请求 `summary: 'auto'`，网关明确拒绝时去掉摘要重试一次；断流与裸失败帧按 `SERVER_ERROR` 重试，终态帧到达后不再等上游关闭 socket。
+- **四协议面**：每个模型条目声明一种协议——Chat Completions、Responses、Anthropic Messages、Gemini `generateContent`，请求体由各自的 mapper 构造。默认「自动」下非 Chat 协议被上游明确拒绝时（404 且不是「模型不存在」、405、415，或 400/422 里的 unsupported api/protocol/endpoint 一类语句）在流输出前降级到 Chat 重发一次；上下文溢出、超限与普通 400 不算协议不支持。设置页可把线路默认或单个账号改为四种已实现协议之一，手动锁定严格生效、拒绝时直接报错且不自动回退。Responses 面对支持摘要的 GPT 模型请求 `summary: 'auto'`，网关明确拒绝时去掉摘要重试一次；断流与裸失败帧按 `SERVER_ERROR` 重试，终态帧到达后不再等上游关闭 socket。
+- **请求压缩**：发往官方 `/inference/go/` 四种协议入口的大 JSON POST 用 gzip 并移除手工 `Content-Length`；压缩失败或编码被拒后同账号原文重发一次并暂停压缩 30 分钟。`DSH_OPENCODE_GO_REQUEST_COMPRESSION=0` 可关闭。
 - **思考档位**：七档 `none/minimal/low/medium/high/xhigh/max` 原样透传，但只有模型条目声明了的档位才会发送；设置页的默认档位也遵守同一条规则。Messages 面按模型条目的自适应思考策略决定 `thinking` 形状与预算，预算不足时抬高 `max_tokens` 而不是缩小思考。
 - **会话粘性**：同一 DSH 会话在同一账号下复用稳定的 `x-opencode-session`（`ses_dsh_` + 账号与会话的哈希），换账号即换标识；辅助请求不共用主会话标识。
 - **额度**：`GET /v1/usage` 的 rolling（5 小时）、weekly、monthly 三个窗口，账号卡片画月度共享额度加两个短窗口，并按窗口长度区分；流里的 `usage.opencode.billing_source` / `allowance` 反写账号的套餐与平均消耗，下一次排序立即使用。额度读取失败只在卡片上报错，不把账号标坏。
@@ -635,7 +643,8 @@
 
 - **鉴权与凭据**：全仓库唯一「未配置也能用」的线路：免费模型不要 Key，付费模型才用 Key。没有 Key 时**不发** `Authorization` 头（空 bearer 与匿名是两个不同请求），有 Key 时发 `Bearer`。凭据落点 `$DSH_HOME/storages/opencode-zen-credentials.json`，设置 `opencode-zen-settings.json`，目录快照 `opencode-zen-catalog.json`；单 Key、无账号池。
 - **协议与模型目录**：
-  - 三种形状 `chat-completions` / `responses` / `messages`，按目录条目声明的形状选择，不按模型名猜。基础地址只有 `https://opencode.ai/zen/v1`（Chat 与 Responses）与 `https://opencode.ai/zen`（Messages）；目录里自带的 base URL 一律不采信，只有这两个文档来源会收到用户的 Key。
+  - 三种形状 `chat-completions` / `responses` / `messages`，按目录条目声明的形状选择，不按模型名猜。基础地址只有 `https://opencode.ai/zen/v1`（Chat 与 Responses）与 `https://opencode.ai/zen`（Messages）；目录里自带的 base URL 一律不采信，只有这两个文档来源会收到用户的 Key。设置页可把默认协议改为三种形状之一，手动锁定后严格按所选协议发送、上游拒绝直接报错且不自动回退。
+  - **请求压缩**：发往官方 `/zen/` 的 Chat、Responses、Messages 大 JSON POST 用 gzip 并移除手工 `Content-Length`；失败或编码被拒后同账号原文重发一次并暂停压缩 30 分钟。`DSH_OPENCODE_ZEN_REQUEST_COMPRESSION=0` 可关闭。
   - 非 Chat 形状被上游明确拒绝时，在产生流输出前静默回退 Chat 一次，并把这次回退记住，避免每轮都撞一次。上下文溢出与普通 400 不算形状不支持，一律上抛。Responses 面支持摘要的 GPT 模型请求 `summary: 'auto'`，网关明确拒绝时只重试一次不带摘要；断流与裸失败帧按 `SERVER_ERROR` 重试，终态帧后主动取消剩余读取。
   - 目录是实时公开的 `GET https://opencode.ai/zen/v1/models`（不需要凭据）+ 落盘快照；只保留本线路能承载的协议形状，条目没有声明的思考档位不会发送（本线路只认 `minimal` / `low` / `medium` / `high`）。免费条目在卡片上直接标出来，而不是先要一把 Key。
   - 会话亲和用稳定的 `x-opencode-session`（`ses_dsh_` + 会话哈希）：同一 DSH 会话保持不变，辅助请求用独立标识。
@@ -727,8 +736,9 @@
 
 - **鉴权与凭据**：每个账号绑定一个自托管 Sub2API 部署 URL（默认 `http://127.0.0.1:8080`）与一把 API Key。URL 规范化会丢掉尾部 `/v1`（网关的 `/v1` 由本线路自己拼），拒绝带用户名 / 密码、查询串或 fragment 的地址，允许纯 http（局域网自建是正当场景）。落点：号池 `$DSH_HOME/storages/sub2api-pool.json`、设置 `sub2api-settings.json`、目录快照 `sub2api-catalog.json`；主备 / 轮流 / 固定三种策略复用共享号池内核。
 - **协议与模型目录**：
-  - 默认 `auto` 按**模型**选协议：Claude 系列走 `messages`，GPT / Codex / o 系列走 `responses`，DeepSeek 及其他模型走 `chat`；账号也可显式固定 `responses` / `chat` / `messages` / `gemini`。网关的 `owned_by` 标签只在模型名无法判定时作为辅助，已知模型的本地事实优先。
-  - 四个端点是 `/v1/responses`、`/v1/chat/completions`、`/v1/messages` 与 `/v1beta/models/<model>:streamGenerateContent?alt=sse`。原生入口被上游明确拒绝（协议不支持一类的 4xx）时，在产生流输出前回退 Chat 并记住结果；上下文溢出、超限与普通 400 不算协议不支持。
+  - 默认 `auto` 按**模型**选协议：Claude 系列走 `messages`，GPT / Codex / o 系列走 `responses`，DeepSeek 及其他模型走 `chat`；设置页还可为整条线路设默认协议，并在单个账号上覆盖为跟随线路、自动或具体协议。默认「自动」下原生入口被上游明确拒绝（协议不支持一类的 4xx）时，在产生流输出前回退 Chat 并记住结果；只要最终协议来自线路或账号的具体选择就严格生效、拒绝直接报错且不自动回退。
+  - 四个端点是 `/v1/responses`、`/v1/chat/completions`、`/v1/messages` 与 `/v1beta/models/<model>:streamGenerateContent?alt=sse`。上下文溢出、超限与普通 400 不算协议不支持。
+  - **请求压缩**：最终序列化后的 Responses、Messages、Chat Completions 与 Gemini 模型 POST 大 JSON 用 zstd 并发送 `Content-Encoding: zstd`；失败或编码被拒后同账号原文重发一次并暂停压缩 30 分钟。`DSH_SUB2API_REQUEST_COMPRESSION=0` 可关闭。
   - 目录：当前 Key 的 `GET /v1/models`，OpenAI、Anthropic、Gemini 三种 listing 形状都能读；上游显式给出的上下文、输出与图片能力优先，缺失时对常见模型用内置事实补全（GPT-6.3 / 6.2 / 5.x、Claude、Gemini、DeepSeek、Kimi、GLM 等），未知模型仍用 128K 上下文 / 8192 输出保守值；快照按账号隔离。设置页可用「默认思考档位」覆盖全局默认，模型不支持时回退自身默认值。Responses 面对支持摘要的 GPT 模型请求 `summary: 'auto'`，网关明确拒绝时只重试一次不带摘要；带厂商前缀的 id 仍按同一模型做前缀缓存判断。
   - 号池允许不同模型组的 Key 共存：保存新 Key 不再要求覆盖当前目录；请求时先解析该 Key 的目录，不支持当前模型的账号会被跳过，继续尝试下一个账号。
   - 缓存与压缩：Responses 与 OpenAI 模型的 Chat 面发稳定的 `prompt_cache_key`，Messages 面发 `metadata.user_id`；本地没有可确认的 TTL 或预热契约，因此不发 keepalive、不声称命中率。Responses 面在 GPT / Codex 模型上启用 remote compaction v2（`x-codex-beta-features: remote_compaction_v2`），检查点按 Key 与部署作用域随 assistant 回放；压缩窗口遵循用户覆盖，触发用量以上一次服务端计数加本地估算增量计算，刚压缩的回答不写计数锚点。上游拒绝检查点时删掉该轮检查点、按完整历史重试。Anthropic Messages 在 `message_stop` 前断流按 `STREAM_CLOSED` 重试；Responses 面的裸失败帧、`upstream_stream_read_error`、`upstream_error` 与 `stream_error` 归为可重试的 `SERVER_ERROR`，断流发生在工具调用开始之后也不会补成完整调用。

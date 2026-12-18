@@ -157,7 +157,8 @@ describe('WorkBuddy settings card', () => {
     // Identical to the other four tabs: the account card carries identity too,
     // so there is no standalone 账号 group between it and 连接.
     expect(named[0]).toContain('账号管理')
-    expect(named[1]).toBe(zh.connection)
+    expect(named[1]).toBe(zh.protocolSection)
+    expect(named[2]).toBe(zh.connection)
     expect(headings).not.toContain(zh.account)
     expect(headings.filter((heading) => heading.includes('账号管理'))).toHaveLength(1)
     // The provider switch lives on the overview card now; the connection group

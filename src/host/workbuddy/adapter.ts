@@ -24,6 +24,8 @@ import {
   ERROR_CODE,
   MESSAGES_PATH,
   PROVIDER_ID,
+  RESPONSES_PATH,
+  generateContentPath,
   PROVIDER_NAME,
   STREAM_IDLE_TIMEOUT_CODE,
   STREAM_IDLE_TIMEOUT_MS,
@@ -75,21 +77,27 @@ import {
   type AttachmentImageReader,
   type ResolvedRequestImages,
 } from './mapper.ts'
+import { buildWorkBuddyGenerateContentRequest, streamWorkBuddyGenerateContent } from './mapper-gemini.ts'
+import { buildWorkBuddyResponsesRequest, createWorkBuddyResponsesState, streamWorkBuddyResponses } from './mapper-responses.ts'
 import {
+  WORKBUDDY_PROTOCOL_REASONING,
   WORKBUDDY_RESTRICTED_ACCOUNT_CODE,
   workBuddyModelRoute,
   type WorkBuddyAccountRestrictionDto,
+  type WorkBuddyModelProtocol,
   type WorkBuddyModelRouteDto,
 } from '../../shared/workbuddy-contracts.ts'
+import { lockedProtocolMessage, resolveProtocol } from '../../shared/protocol-preference.ts'
 import { requestImageTargetOrOriginal } from '../common/request-images.ts'
 import { LlmError, normalizeGenerateOptions } from '../common/llm-compat.ts'
 import { SessionEffortMemory } from '../common/session-effort-memory.ts'
 import { wrapStreamWithWatchdog, type StreamActivity } from '../common/idle-watchdog.ts'
 import { retryAfterMs } from '../wire-auth.ts'
-import type { WorkBuddyCredentials } from './token-store.ts'
+import { workBuddyAccountProtocolMode, type WorkBuddyCredentials } from './token-store.ts'
 import { resolveOutboundProduct } from './outbound-identity.ts'
 import { refusesPromptCacheKey, withPromptCacheKey, workBuddyPromptCacheKey } from './cache-key.ts'
 import type { MessagesStreamState, WorkBuddyStreamState } from './mapper.ts'
+import type { WorkBuddyResponsesState } from './mapper-responses.ts'
 import {
   evaluateGuardrails,
   guardrailsArmed,
@@ -102,6 +110,34 @@ import {
  * backend instead of disabling the field for every account in the process.
  */
 const promptCacheKeyRefused = new Set<string>()
+
+/** A refusal that says this endpoint shape is not served here, not a model or context error. */
+export function isWorkBuddyProtocolUnsupported(status: number, detail: string): boolean {
+  if (status === 404) return !/(?:model|deployment).*(?:not found|does not exist|unknown)|unknown model/i.test(detail)
+  if (status === 405 || status === 415) return true
+  if (status !== 400 && status !== 422) return false
+  if (/context length|maximum context|too many tokens|max_tokens|max_output_tokens/i.test(detail)) return false
+  return /unsupported (?:api|protocol|endpoint)|not supported|unknown (?:api|protocol|endpoint)|no route|route not found|method not allowed/i.test(detail)
+}
+
+/**
+ * Attach the locked protocol and upstream verdict to a final refusal. 401 and 429 keep their existing
+ * classification untouched; every other explicit failure preserves its code and cause but must not
+ * report a protocol refusal as an invalid credential.
+ */
+function lockedProtocolFailure(
+  error: LlmError,
+  protocol: WorkBuddyModelProtocol,
+  status: number,
+  detail: string,
+): LlmError {
+  if (status === 401 || status === 429) return error
+  return new LlmError(
+    lockedProtocolMessage(protocol, status, detail),
+    error.code === 'INVALID_CREDENTIAL' ? 'PROVIDER_ERROR' : error.code,
+    { cause: error, status },
+  )
+}
 
 /**
  * Transient-failure retry policy for the `workbuddy` route. The subscription proxies to several
@@ -417,7 +453,7 @@ export class WorkBuddyAdapter extends LlmAdapter {
     // The effort is resolved INSIDE the request, per protocol: the chat endpoint
     // wants a ladder-filtered reasoning_effort, the Messages endpoint wants the
     // caller's level verbatim in output_config.effort, and which one applies
-    // depends on the serving account's region.
+    // depends on the protocol resolved for the effective account's settings.
 
     yield* wrapStreamWithWatchdog(
       (watchdogSignal, activity) => this.requestStream(followed, watchdogSignal, activity),
@@ -494,6 +530,7 @@ export class WorkBuddyAdapter extends LlmAdapter {
     const initial = await this.credentials(settings)
     const catalog = initial === null ? FALLBACK_MODELS : await this.catalog(initial)
     const efforts = workBuddyReasoningEfforts(options.model, catalog)
+    const modelEntry = resolveWorkBuddyModel(options.model, catalog)
 
     // The CHAT endpoint's level is ladder-filtered (an unsupported value is
     // refused with 11150). The Messages endpoint's is not: it carries the
@@ -516,34 +553,47 @@ export class WorkBuddyAdapter extends LlmAdapter {
     const turnKey = userTurnKey(requestOptions)
     const maxTokens = requestOptions.maxTokens ?? maxOutputTokensFor(options.model, catalog)
 
-    // Bodies are built per PROTOCOL and memoized: the protocol depends on the
-    // serving account's region, which is only known once an account is picked,
-    // and a rotation across regions must not re-serialize the whole history.
+    // Bodies are built per PROTOCOL and memoized: the protocol can differ by
+    // the effective account's settings, region and any user override, so a
+    // rotation across accounts must not re-serialize the whole history.
     const bodies = new Map<string, { body: string; encoding: string | undefined }>()
     const bodyFor = (route: WorkBuddyModelRouteDto): { body: string; encoding: string | undefined } => {
       const cached = bodies.get(route.protocol)
       if (cached !== undefined) return cached
-      const built = route.protocol === 'anthropic-messages'
-        ? {
-            body: JSON.stringify(buildMessagesRequest(requestOptions, {
-              images,
-              efforts,
-              ...(messagesEffortValue === undefined ? {} : { effort: messagesEffortValue }),
-              defaultMaxTokens: maxTokens,
-            })),
-            // The Messages surface keeps plain JSON: the gzip form was verified
-            // on the chat endpoint, and a body coding is not something to guess
-            // on a surface that answers 400 for a shape it did not expect.
-            encoding: undefined,
-          }
-        : {
-            body: JSON.stringify(buildChatRequest({
-              ...requestOptions,
-              maxTokens,
-              reasoningEffort: chatEffort === undefined ? undefined : ReasoningEffortId(chatEffort),
-            }, images)),
-            encoding: GZIP_CONTENT_ENCODING,
-          }
+      let built: { body: string; encoding: string | undefined }
+      if (route.protocol === 'anthropic-messages') {
+        built = {
+          body: JSON.stringify(buildMessagesRequest(requestOptions, {
+            images,
+            efforts,
+            ...(messagesEffortValue === undefined ? {} : { effort: messagesEffortValue }),
+            defaultMaxTokens: maxTokens,
+          })),
+          // The Messages surface keeps plain JSON: the gzip form was verified
+          // on the chat endpoint, and a body coding is not something to guess
+          // on a surface that answers 400 for a shape it did not expect.
+          encoding: undefined,
+        }
+      } else if (route.protocol === 'responses') {
+        built = {
+          body: JSON.stringify(buildWorkBuddyResponsesRequest(requestOptions, images, modelEntry, chatEffort)),
+          encoding: undefined,
+        }
+      } else if (route.protocol === 'generate-content') {
+        built = {
+          body: JSON.stringify(buildWorkBuddyGenerateContentRequest(requestOptions, images, modelEntry)),
+          encoding: undefined,
+        }
+      } else {
+        built = {
+          body: JSON.stringify(buildChatRequest({
+            ...requestOptions,
+            maxTokens,
+            reasoningEffort: chatEffort === undefined ? undefined : ReasoningEffortId(chatEffort),
+          }, images)),
+          encoding: GZIP_CONTENT_ENCODING,
+        }
+      }
       bodies.set(route.protocol, built)
       return built
     }
@@ -555,7 +605,10 @@ export class WorkBuddyAdapter extends LlmAdapter {
     // usage recorded at the end of the stream is attributed to the right row.
     let servedAccountId: string | undefined
     // Which protocol the serving account ended up on, for the stream reader.
-    let servedProtocol: 'chat-completions' | 'anthropic-messages' = 'chat-completions'
+    let servedProtocol: WorkBuddyModelProtocol = 'chat-completions'
+    // Bare 401s after renewal do not invalidate a sign-in. Keep them pending until
+    // another account serves, so a lane-wide gateway failure parks nobody.
+    const refusedBare401Accounts: string[] = []
     // Guardrail-blocked accounts are excluded exactly like a tried one: the pool
     // skips them, and `hasAnotherAvailableAccount` sees them, so a pool whose
     // every account is blocked fails here rather than hammering the upstream.
@@ -605,9 +658,21 @@ export class WorkBuddyAdapter extends LlmAdapter {
         credentials = effective.credentials
       }
 
-      const route = workBuddyModelRoute(options.model, credentials.region)
+      const autoRoute = workBuddyModelRoute(options.model, credentials.region)
+      // A user lock changes the wire shape only: it never widens the catalog or rewrites the model's route.
+      const resolvedProtocol = resolveProtocol(
+        autoRoute.protocol,
+        settings.protocol,
+        settings.accountProtocols === undefined ? undefined : workBuddyAccountProtocolMode(settings.accountProtocols, credentials, accountId),
+      )
+      let route: WorkBuddyModelRouteDto = {
+        ...autoRoute,
+        protocol: resolvedProtocol.protocol,
+        reasoning: WORKBUDDY_PROTOCOL_REASONING[resolvedProtocol.protocol],
+      }
+      const strictProtocol = resolvedProtocol.strict
       servedProtocol = route.protocol
-      const built = bodyFor(route)
+      let built = bodyFor(route)
       // A system prompt this process already saw refused goes as the user's
       // words at once, so the second conversation does not pay the same refusal.
       if (route.protocol === 'chat-completions') {
@@ -624,7 +689,7 @@ export class WorkBuddyAdapter extends LlmAdapter {
         credentials.uid ?? accountId ?? '',
         requestOptions.sessionId === undefined ? undefined : String(requestOptions.sessionId),
       )
-      const cacheKeyScope = `${credentials.backend}\u0000${route.protocol}`
+      let cacheKeyScope = `${credentials.backend}\u0000${route.protocol}`
       const encode = (text: string): string | Uint8Array => {
         const keyed = route.protocol === 'chat-completions' && !promptCacheKeyRefused.has(cacheKeyScope)
           ? withPromptCacheKey(text, cacheKey)
@@ -654,7 +719,13 @@ export class WorkBuddyAdapter extends LlmAdapter {
           turnKey,
           ...(route.protocol === 'anthropic-messages' ? { messages: true } : {}),
         })
-        const path = route.protocol === 'anthropic-messages' ? MESSAGES_PATH : CHAT_PATH
+        const path = route.protocol === 'anthropic-messages'
+          ? MESSAGES_PATH
+          : route.protocol === 'responses'
+            ? RESPONSES_PATH
+            : route.protocol === 'generate-content'
+              ? generateContentPath(options.model)
+              : CHAT_PATH
 
         try {
           response = await fetchWithContextBudgetRecovery(fetchFn)(`${credentials.backend}${path}`, {
@@ -680,6 +751,18 @@ export class WorkBuddyAdapter extends LlmAdapter {
         if (response.ok) break
         refusedStatus = response.status
         refusedDetail = (await response.text().catch(() => '')).slice(0, 600)
+
+        // Automatic routing may try the model's native protocol first. An endpoint that says the
+        // shape is not served here (not a context or model failure) falls back to Chat once on the
+        // same account. A manually selected protocol is strict and never takes this path.
+        if (!strictProtocol && route.protocol !== 'chat-completions' && isWorkBuddyProtocolUnsupported(refusedStatus, refusedDetail)) {
+          route = { ...route, protocol: 'chat-completions', reasoning: WORKBUDDY_PROTOCOL_REASONING['chat-completions'] }
+          servedProtocol = route.protocol
+          built = bodyFor(route)
+          cacheKeyScope = `${credentials.backend}\u0000${route.protocol}`
+          payload = encode(built.body)
+          continue
+        }
 
         // The refusal is scoped to this backend: another deployment in the same pool may still
         // accept the field. `refusesPromptCacheKey` also requires a rejection word, so a 400 that
@@ -778,25 +861,28 @@ export class WorkBuddyAdapter extends LlmAdapter {
       }
 
       const failure = classifyFailure(refusedStatus, refusedDetail, response.headers)
+      const finalFailure = strictProtocol
+        ? lockedProtocolFailure(failure, route.protocol, refusedStatus, refusedDetail)
+        : failure
 
       if (pool !== null && accountId !== undefined) {
         // A full queue or an overloaded vendor is a fact about the CHANNEL: every
         // account meets the same queue, so nothing is parked and nothing rotates.
-        if (isUpstreamBusy(refusedDetail)) throw failure
+        if (isUpstreamBusy(refusedDetail)) throw finalFailure
         // Exhausted credits are an ACCOUNT fact that lifts with the next daily
         // grant, not a model window: the whole account rests until then.
         if (isCreditExhausted(refusedStatus, refusedDetail)) {
           await pool.markCooldown(accountId, failure.failure.providerRetryAfterMs ?? POOL_COOLDOWN_MS, `${PROVIDER_NAME} credits exhausted`)
             .catch(() => undefined)
           if (await pool.hasAnotherAvailableAccount(tried)) continue
-          throw failure
+          throw finalFailure
         }
         // 11158: this account's TYPE may not use the model, while another account
         // type may. Park the pair, keep the account for every other model.
         if (readErrorCode(refusedDetail) === MODEL_NOT_ENTITLED_CODE) {
           pool.markModelCooldown(accountId, options.model, MODEL_NOT_ENTITLED_PARK_MS)
           if (await pool.hasAnotherAvailableAccountFor(tried, options.model)) continue
-          throw failure
+          throw finalFailure
         }
         // The classifier already resolved this: header first, then the reset
         // instant the body named. Reading the header alone would park a 24h
@@ -817,6 +903,11 @@ export class WorkBuddyAdapter extends LlmAdapter {
               .catch(() => undefined)
             if (await pool.hasAnotherAvailableAccount(tried)) continue
           }
+        } else if (failure.code === 'PROVIDER_ERROR' && refusedStatus === 401) {
+          // Renewal and replay already failed; leave the sign-in status alone but let
+          // another account try. Park this one only if the replacement succeeds.
+          refusedBare401Accounts.push(accountId)
+          if (await pool.hasAnotherAvailableAccount(tried)) continue
         } else if (failure.code === 'INVALID_CREDENTIAL') {
           // Nothing is written to the pool from here. The renewal above is what separates a stale token from a
           // dead sign-in, and a refused renewal is what writes the marker. Rotating stays right — this account
@@ -825,7 +916,16 @@ export class WorkBuddyAdapter extends LlmAdapter {
         }
       }
 
-      throw failure
+      throw finalFailure
+    }
+
+    if (response?.ok && pool !== null && refusedBare401Accounts.length > 0) {
+      for (const accountId of refusedBare401Accounts) {
+        // The replacement proved the lane works, so the refused account is the
+        // outlier. This is a temporary routing park, not an authentication verdict.
+        await pool.markCooldown(accountId, POOL_COOLDOWN_MS, `${PROVIDER_NAME} 401 after renewal`)
+          .catch(() => undefined)
+      }
     }
 
     if (response === undefined) throw new LlmError('WorkBuddy produced no response', 'PROVIDER_ERROR')
@@ -834,6 +934,7 @@ export class WorkBuddyAdapter extends LlmAdapter {
     const recorded = { tokens: 0 }
     let chatState: WorkBuddyStreamState | undefined
     let messagesState: MessagesStreamState | undefined
+    let responsesState: WorkBuddyResponsesState | undefined
     try {
       if (servedProtocol === 'anthropic-messages') {
         const state = createMessagesStreamState()
@@ -848,6 +949,18 @@ export class WorkBuddyAdapter extends LlmAdapter {
             (current) => current.finished,
             activity,
           ),
+          recorded,
+        )
+      } else if (servedProtocol === 'responses') {
+        const state = createWorkBuddyResponsesState()
+        responsesState = state
+        yield* this.countedChunks(
+          streamWorkBuddyResponses(response, signal, options.model, state, activity),
+          recorded,
+        )
+      } else if (servedProtocol === 'generate-content') {
+        yield* this.countedChunks(
+          streamWorkBuddyGenerateContent(response, signal, options.model, activity),
           recorded,
         )
       } else {
@@ -867,7 +980,7 @@ export class WorkBuddyAdapter extends LlmAdapter {
         )
       }
     } finally {
-      const usageState = chatState ?? messagesState
+      const usageState = chatState ?? messagesState ?? responsesState
       const credit = usageState?.credit ?? 0
       if (servedAccountId !== undefined && (recorded.tokens > 0 || credit > 0)) {
         // Fire-and-forget: a counter that fails to persist must not fail a

@@ -29,6 +29,7 @@ import type { ProxyManager } from './proxy-manager.ts'
 import type { SearchProviderSwitcher } from './search-provider-switcher.ts'
 import { UsageService, UsageServiceError } from './usage-service.ts'
 import { CODEX_CLI_CREDENTIAL_SOURCE, codexCliCredentialPaths, codexCliCredentialPresence, readCodexCliCredentials } from './codex-adopt.ts'
+import type { CodexClientVersionResolver } from './codex-client-version.ts'
 
 const MAX_BODY_BYTES = 64 * 1024
 
@@ -51,6 +52,8 @@ export interface RouteAdoptOptions {
    * would report a 500 for a route that simply does not exist here.
    */
   storage?: PoolStorageSettings
+  /** Shared Codex CLI client-version selection shown by the settings card. */
+  version?: CodexClientVersionResolver
 }
 
 export function registerRoutes(
@@ -96,6 +99,7 @@ export function registerRoutes(
         preferences: preferences.status(),
         codexCliSignInAvailable,
         codexCliSignInPath,
+        ...(adopt?.version === undefined ? {} : { clientVersion: adopt.version.current() }),
         detectedProxy: proxyManager?.getSystemProxy() ?? null,
         activeProxy: proxyManager?.resolveActiveProxyUrl() ?? null,
         activeProxies: proxyManager === undefined
@@ -478,6 +482,10 @@ function readPreferencesUpdate(value: Record<string, unknown>, current: ReturnTy
       throw new PreferenceError('maxImageBytes must be a positive integer, or null to restore the default.')
     }
     patch.maxImageBytes = value.maxImageBytes
+  }
+  if ('responsesWebSocket' in value) {
+    if (typeof value.responsesWebSocket !== 'boolean') throw new PreferenceError('responsesWebSocket must be a boolean.')
+    patch.responsesWebSocket = value.responsesWebSocket
   }
   if ('visibleModelIds' in value) {
     if (!Array.isArray(value.visibleModelIds) || !value.visibleModelIds.every(isCodexModelId)) throw new PreferenceError('visibleModelIds must be an array of supported Codex models.')
