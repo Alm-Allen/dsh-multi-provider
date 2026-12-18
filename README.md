@@ -106,7 +106,7 @@
 - 单个 API Key，没有账号池；Key 只存于系统加密存储。
 - **协议自动选择**：OpenAI 优先 `/v1/responses`，Claude 优先 `/v1/messages`，其余对话模型走 `/v1/chat/completions`；只在协议明确不支持且尚未产生流式输出时回退。
 - **动态目录**：可用模型由当前 Key 的 `/v1/models` 决定，公开 `/api/pricing` 只补充分组、端点与 vendor 元数据；快照按 Key 指纹隔离，内容变化才通知模型选择器。
-- **真实额度**：通过官方 `/api/usage/token` 读取当前 Key 的授予、已用与剩余额度，结合 `/api/status` 的 `quota_per_unit` 显示百分比与金额；无限令牌与有限账户余额并存时取有效较小值。
+- **真实额度**：通过官方 `/api/usage/token` 读取当前 Key 的授予、已用与剩余额度，结合 `/api/status` 的 `quota_per_unit` 显示百分比与金额；无限令牌与有限账户余额并存时取有效较小值。当前会话选用 MOSBRIDGE 模型时，输入框模型选择器左侧显示液态玻璃余额胶囊，只显示余额读数、不带刷新图标：优先显示折算后的剩余金额，悬停可看授予、已用与过期提示；页面可见时每 5 秒刷新，也可点击胶囊手动刷新。
 - **会话粘性**：同一 Key、模型与 DSH 会话使用稳定的匿名标识，Responses 及 Chat 回退发送 `prompt_cache_key`，Anthropic Messages 发送 `metadata.user_id`。
 - **GPT 本地策略**：GPT-6.2 / 6.3 默认上下文 500K，其他已知 GPT 按目录值或 272K 水位；推理档位原值透传，覆盖值作为独立元数据显示，不改变模型名。支持的模型默认请求推理摘要，网关拒绝时自动降级为不带摘要的请求。
 

@@ -1,12 +1,4 @@
-/**
- * RelayOne token quota reader.
- *
- * Trimmed from the upstream suite: this fork has no composer quota capsule, so
- * `RelayOneComposerQuota.tsx` and `selectRelayOneBadgeFacts` do not exist here.
- * The upstream cases that asserted on the badge were dropped along with the one
- * case that only checked the legacy-status tolerance of that selector; every
- * assertion on `RelayOneQuotaReader.snapshot()` is kept unchanged.
- */
+/** RelayOne token quota reader. The composer badge's facts and rendering are covered in relayone-composer-quota.test.tsx. */
 import { describe, expect, it, vi } from 'vitest'
 import { RelayOneQuotaReader, RELAYONE_STATUS_URL, RELAYONE_TOKEN_USAGE_URL } from '../src/host/relayone/quota.ts'
 import type { RelayOneCredentialStore, RelayOneCredentials } from '../src/host/relayone/token-store.ts'

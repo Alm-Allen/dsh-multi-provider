@@ -42,6 +42,7 @@ import { dictionaries as qianwenDicts, NS_QIANWEN, type QianwenLocaleKey } from 
 import { installQianwenStyles } from './qianwen-token-plan/styles.ts'
 import { dictionaries as relayOneDicts, NS_RELAYONE, type RelayOneLocaleKey } from './relayone/locales.ts'
 import { installRelayOneStyles } from './relayone/styles.ts'
+import { RelayOneComposerQuota } from './relayone/RelayOneComposerQuota.tsx'
 import { dictionaries as claudeApiDicts, NS_CLAUDE_API, type ClaudeApiLocaleKey } from './claude-api/locales.ts'
 import { installClaudeApiStyles } from './claude-api/styles.ts'
 import { dictionaries as openCodeGoDicts, NS_OPENCODE_GO, type OpenCodeGoLocaleKey } from './opencode-go/locales.ts'
@@ -343,5 +344,20 @@ ctx.effect(() => installHostLocaleMirror(ctx.locale), 'dsh-multi-provider: host 
     // which takes the whole configuration section down with it.
     inject: () => ({ configForms: ctx.reflect.get('configForms') }),
   }, ProviderHubSectionWrapper))
+
+  // 输入框余额胶囊只属于 MOSBRIDGE：当前会话选择 relayone 模型时才显示并轮询。
+  ctx.slots.inject('conversation.input.right', () => ctx.slots.register({
+    name: 'conversation.input.right',
+    id: 'relayone-quota',
+    order: 50,
+    locale: NS_RELAYONE,
+    inject: (sessionId) => {
+      const directory = ctx.modelDirectories.directoryFor(sessionId as SessionId)
+      return {
+        directory: directory.store,
+        loadModelDirectory: () => { void directory.load().catch(() => undefined) },
+      }
+    },
+  }, RelayOneComposerQuota))
 
 }

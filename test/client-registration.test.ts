@@ -274,11 +274,14 @@ describe('client registration', () => {
     }
   })
 
-  it('contributes the subscription hub on the Plugins page and no composer quota slots', () => {
+  it('contributes the subscription hub on the Plugins page and the MOSBRIDGE composer balance slot', () => {
     const injectedSlots: string[] = []
     const registrations: Array<Record<string, unknown>> = []
     const localeNamespaces: string[] = []
     const disposers: Array<() => void> = []
+    const directoryStore = {}
+    const directoryLoad = vi.fn(async () => undefined)
+    const directoryFor = vi.fn(() => ({ store: directoryStore, load: directoryLoad }))
     const ctx = {
       effect(factory: () => void | (() => void)) {
         const dispose = factory()
@@ -303,6 +306,7 @@ describe('client registration', () => {
       // `undefined` for anything nobody provides, which is what an absent
       // settings service looks like.
       reflect: { get: (_name: string): unknown => undefined },
+      modelDirectories: { directoryFor },
     }
 
     apply(ctx as never)
@@ -310,9 +314,9 @@ describe('client registration', () => {
     expect(localeNamespaces).toContain('dsh-claude-api')
     expect(document.getElementById('dsh-claude-api-settings-style')).not.toBeNull()
 
-    // The composer quota capsules were removed; only the bundle's own page on the
-    // Plugins page is registered now.
-    expect(injectedSlots).toEqual(['plugins.bundle.config'])
+    // The only composer contribution is MOSBRIDGE's own balance capsule; the
+    // other lines stay without one.
+    expect(injectedSlots).toEqual(['plugins.bundle.config', 'conversation.input.right'])
     // Settings no longer carries a section of its own: every line lives in this
     // bundle, so their controls live on the bundle's own page on the Plugins page.
     expect(registrations.filter((registration) => registration.name === 'settings.section')).toEqual([])
@@ -327,6 +331,15 @@ describe('client registration', () => {
       }),
     ])
     expect(registrations.filter((registration) => registration.name === 'plugins.row.config')).toEqual([])
+    const quota = registrations.find((registration) => registration.name === 'conversation.input.right')
+    expect(quota).toEqual(expect.objectContaining({
+      name: 'conversation.input.right', id: 'relayone-quota', order: 50, locale: 'dsh-relayone',
+    }))
+    const injected = (quota!.inject as (sessionId: string) => Record<string, unknown>)('session-1')
+    expect(directoryFor).toHaveBeenCalledWith('session-1')
+    expect(injected.directory).toBe(directoryStore)
+    ;(injected.loadModelDirectory as () => void)()
+    expect(directoryLoad).toHaveBeenCalledTimes(1)
     expect(inject).not.toContain('configForms')
     expect(document.querySelector('style[data-plugin="@alm-allen/dsh-multi-provider"]')).not.toBeNull()
     for (const dispose of disposers.reverse()) dispose()

@@ -6,6 +6,7 @@ import {
   RELAYONE_ROUTE_PREFIX,
   isRelayOneReasoningEffort,
   type RelayOneAccountAction,
+  type RelayOneQuotaStatusDto,
   type RelayOneSettingsUpdateDto,
   type RelayOneStatusDto,
 } from '../../shared/relayone-contracts.ts'
@@ -268,6 +269,15 @@ export function registerRelayOneRoutes(
           await settingsStore.updateSettings(patch)
           if (patch.enabled !== undefined || patch.enabledModelIds !== undefined || patch.defaultReasoningEffort !== undefined) ctx.emit?.('llm/adapters-updated')
           return sendJson(response, 200, { ok: true, value: await status() })
+        }
+        if (path === 'quota/refresh') {
+          if (method !== 'POST') return methodNotAllowed(response)
+          if (!isSameOriginMutation(request)) return crossOrigin(response)
+          // 输入框每 5 秒轮询，不触发模型目录刷新或号池列表读取
+          await options.quota?.refresh(true)
+          const quota = options.quota?.snapshot() ?? idleRelayOneQuota()
+          const value: RelayOneQuotaStatusDto = { authenticated: quota.state !== 'idle', quota }
+          return sendJson(response, 200, { ok: true, value })
         }
         if (path === 'catalog/refresh') {
           if (method !== 'POST') return methodNotAllowed(response)

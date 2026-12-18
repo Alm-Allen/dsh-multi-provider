@@ -4,6 +4,10 @@ All notable changes to this package are recorded here.
 
 ## Unreleased
 
+### Added
+
+- **MOSBRIDGE composer balance capsule.** A liquid-glass capsule to the left of the model selector shows the remaining MOSBRIDGE balance when that line is selected. It displays the balance reading as text without a refresh icon, exposes granted/used/stale details, refreshes only quota every five visible seconds without overlapping requests, and supports click-to-refresh.
+
 ## 1.44.0 - 2026-12-15
 
 ### Added

@@ -104,6 +104,31 @@ describe('RelayOne HTTP routes', () => {
     expect(unknown.status).toBe(400)
     f.dispose()
   })
+  it('refreshes only quota inside the normal cache window without fetching the catalog', async () => {
+    const f = await fixture()
+    await f.store.write({ apiKey: 'sk-route-test', authenticatedAt: 1 })
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const response = await f.invoke('POST', '/quota/refresh', {})
+      expect(response.status).toBe(200)
+      expect(response.json.value).toEqual({ authenticated: true, quota: expect.objectContaining({ state: 'ready', totalAvailable: 750000 }) })
+      expect(response.body).not.toContain('sk-route-test')
+    }
+    expect(vi.mocked(f.fetchFn).mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual([
+      '/api/usage/token', '/api/status', '/api/usage/token', '/api/status',
+    ])
+    expect(f.emit).not.toHaveBeenCalled()
+    f.dispose()
+  })
+  it('guards quota refresh and never queries the gateway without a key', async () => {
+    const f = await fixture()
+    const signedOut = await f.invoke('POST', '/quota/refresh', {})
+    expect(signedOut.json.value).toMatchObject({ authenticated: false, quota: { state: 'idle' } })
+    await f.store.write({ apiKey: 'sk-route-test', authenticatedAt: 1 })
+    expect((await f.invoke('GET', '/quota/refresh')).status).toBe(405)
+    expect((await f.invoke('POST', '/quota/refresh', {}, 'https://evil.example')).status).toBe(403)
+    expect(f.fetchFn).not.toHaveBeenCalled()
+    f.dispose()
+  })
   it('answers status without awaiting a slow network refresh', async () => {
     const f = await fixture()
     let release: ((value: Response) => void) | undefined

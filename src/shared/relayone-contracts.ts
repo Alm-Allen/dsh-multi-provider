@@ -93,6 +93,8 @@ export interface RelayOneStatusDto {
   conflict: string | null
 }
 
+export type RelayOneQuotaStatusDto = Pick<RelayOneStatusDto, 'authenticated' | 'quota'>
+
 export interface RelayOneSettingsUpdateDto {
   enabled?: boolean
   /** An empty array is an explicit all-off selection; null is not accepted by a patch. */
@@ -111,4 +113,3 @@ export interface RelayOneConnectionDto {
   groups: readonly string[]
   error?: string
 }
-

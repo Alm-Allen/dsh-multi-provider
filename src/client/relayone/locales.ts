@@ -15,7 +15,7 @@ export const zh = {
   imageModel: '默认生图模型', videoModel: '默认视频模型', mediaAuto: '自动选择第一个可用模型', mediaEmpty: '当前 Key 没有可用媒体模型。',
   moreNotes: '协议与接入说明', protocolNote: 'OpenAI 优先 Responses，Claude 优先 Anthropic Messages，其余模型使用 Chat Completions。只有上游明确拒绝协议时才回退。',
   mediaNote: '支持 URL/base64 生图、参考图编辑及异步任务；视频轮询可取消，失败不会重复提交任务。', docs: 'MOSBRIDGE 文档', dashboard: '打开控制台',
-  composerLabel: '额度', quotaLabel: '当前 Key 剩余额度', quotaAvailable: '剩余', quotaUsed: '已用', quotaGranted: '授予', quotaUnlimited: '当前 Key 为无限额度', quotaStale: '额度数据可能已过期', composerTooltip: '{count} 个当前可用对话模型{groups}', composerGroups: ' · 分组：', unknownGroup: '自动分组',
+  composerLabel: '余额', quotaLabel: '当前 Key 剩余额度', quotaAvailable: '剩余', quotaUsed: '已用', quotaGranted: '授予', quotaUnlimited: '当前 Key 为无限额度', quotaStale: '额度数据可能已过期', quotaStaleShort: '已过期', quotaLoading: '正在读取当前 Key 的余额', quotaUnavailable: '暂时无法读取余额，点击重试', quotaRefreshHint: '点击刷新', quotaLevelWarning: '余额偏低', quotaLevelDanger: '余额即将耗尽', quotaRefreshFailed: '刷新失败，点击重试', composerTooltip: '{count} 个当前可用对话模型{groups}', composerGroups: ' · 分组：', unknownGroup: '自动分组',
   invalidCapacity: '上下文窗口必须是正整数。', errorGeneric: 'MOSBRIDGE 操作失败。',
   // Shared account-pool card labels. The card is the same one every other line
   // renders, so only the wording that mentions "key" is this line's own.
@@ -50,7 +50,7 @@ export const en: Record<RelayOneLocaleKey, string> = {
   imageModel: 'Default image model', videoModel: 'Default video model', mediaAuto: 'First available model', mediaEmpty: 'This key has no accessible media models.',
   moreNotes: 'Protocol and integration notes', protocolNote: 'OpenAI prefers Responses, Claude prefers Anthropic Messages, and other models use Chat Completions. Fallback occurs only after an explicit protocol refusal.',
   mediaNote: 'URL/base64 images, reference-image edits and asynchronous tasks are supported. Video polling is cancellable and failures never resubmit a task.', docs: 'MOSBRIDGE documentation', dashboard: 'Open console',
-  composerLabel: 'Quota', quotaLabel: 'Effective quota remaining on this key', quotaAvailable: 'Available', quotaUsed: 'Used', quotaGranted: 'Granted', quotaUnlimited: 'This key has unlimited quota', quotaStale: 'Quota data may be stale', composerTooltip: '{count} accessible chat models{groups}', composerGroups: ' · Groups: ', unknownGroup: 'Automatic group',
+  composerLabel: 'Balance', quotaLabel: 'Effective quota remaining on this key', quotaAvailable: 'Available', quotaUsed: 'Used', quotaGranted: 'Granted', quotaUnlimited: 'This key has unlimited quota', quotaStale: 'Quota data may be stale', quotaStaleShort: 'Stale', quotaLoading: 'Reading this key\'s balance', quotaUnavailable: 'Balance unavailable — click to retry', quotaRefreshHint: 'Click to refresh', quotaLevelWarning: 'Low balance', quotaLevelDanger: 'Balance almost empty', quotaRefreshFailed: 'Refresh failed — click to retry', composerTooltip: '{count} accessible chat models{groups}', composerGroups: ' · Groups: ', unknownGroup: 'Automatic group',
   invalidCapacity: 'Context window must be a positive integer.', errorGeneric: 'MOSBRIDGE operation failed.',
   accountPool: 'API Key pool', addAccount: 'Add key', accountCount: '{count} key(s) added',
   useKey: 'Use this key', switchingKey: 'Switching…',
