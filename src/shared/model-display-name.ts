@@ -4,7 +4,7 @@ const ModelWordCase = new Map([
 	'CodeLlama', 'CodeGemma', 'Llama', 'MistralAI', 'NVIDIA', 'IBM', 'ERNIE', 'Doubao', 'Hunyuan', 'Hy',
 	'CogView', 'PaLM', 'InclusionAI', 'ThinkingMachines',
 	'AI', 'API', 'LLM', 'VL', 'VLM', 'OCR', 'OSS', 'MoE', 'FP', 'BF', 'GGUF', 'AWQ', 'GPTQ',
-	'Astra', 'Sol', 'Luna', 'Terra', 'Codex', 'Flash', 'FlashX', 'Pro', 'Max', 'Mini', 'Turbo', 'HighSpeed', 'UltraSpeed',
+	'Astra', 'Sol', 'Luna', 'Terra', 'Codex', 'Flash', 'FlashX', 'Pro', 'Max', 'Mini', 'Turbo', 'HighSpeed', 'UltraSpeed', 'Helium',
 ].map(word => [word.toLowerCase(), word]))
 
 // 只处理显示名中的英文单词，不改模型 ID、分隔符、版本号和日期

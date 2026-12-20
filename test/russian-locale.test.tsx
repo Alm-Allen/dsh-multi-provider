@@ -43,6 +43,7 @@ import { dictionaries as sub2ApiDicts, NS_SUB2API } from '../src/client/sub2api/
 import { dictionaries as chatGptApiDicts, NS_CHATGPT_API } from '../src/client/chatgpt-api/locales.ts'
 import { dictionaries as grokDicts, NS_GROK } from '../src/client/grok/locales.ts'
 import { dictionaries as codeartsDicts, NS_CODEARTS } from '../src/client/codearts/locales.ts'
+import { dictionaries as vercelTokenPassDicts, NS_VERCEL_TOKEN_PASS } from '../src/client/vercel-token-pass/locales.ts'
 import { ClaudeSection } from '../src/client/claude/ClaudeSection.tsx'
 import { installLineLocale } from '../src/client/common/line-locale.ts'
 import { RU_LOCALE, installRussianLocale } from '../src/client/locales-ru/index.ts'
@@ -75,6 +76,7 @@ import { dictionary as sub2ApiRu } from '../src/client/locales-ru/sub2api.ts'
 import { dictionary as chatgptApiRu } from '../src/client/locales-ru/chatgpt-api.ts'
 import { dictionary as grokRu } from '../src/client/locales-ru/grok.ts'
 import { dictionary as codeartsRu } from '../src/client/locales-ru/codearts.ts'
+import { dictionary as vercelTokenPassRu } from '../src/client/locales-ru/vercel-token-pass.ts'
 
 /** Every namespace this pack covers, with all three dictionaries beside each other. */
 const NAMESPACES = [
@@ -112,6 +114,7 @@ const NAMESPACES = [
   { ns: NS_CHATGPT_API, zh: chatGptApiDicts.zh as Record<string, string>, en: chatGptApiDicts.en as Record<string, string>, ru: chatgptApiRu },
   { ns: NS_GROK, zh: grokDicts.zh as Record<string, string>, en: grokDicts.en as Record<string, string>, ru: grokRu },
   { ns: NS_CODEARTS, zh: codeartsDicts.zh as Record<string, string>, en: codeartsDicts.en as Record<string, string>, ru: codeartsRu },
+  { ns: NS_VERCEL_TOKEN_PASS, zh: vercelTokenPassDicts.zh as Record<string, string>, en: vercelTokenPassDicts.en as Record<string, string>, ru: vercelTokenPassRu },
 ]
 
 /** `{name}` placeholders in a template, in the order they appear. */

@@ -38,6 +38,7 @@ const MEITUAN = vendor('meituan', 'Meituan')
 const MICROSOFT = vendor('microsoft', 'Microsoft')
 const IBM = vendor('ibm', 'IBM')
 const COHERE = vendor('cohere', 'Cohere')
+const AMAZON = vendor('amazon', 'Amazon')
 
 const PREFIX_VENDORS: Readonly<Record<string, VendorSpec>> = {
   anthropic: ANTHROPIC,
@@ -82,6 +83,7 @@ const PREFIX_VENDORS: Readonly<Record<string, VendorSpec>> = {
   ornith: vendor('ornith', 'Ornith'),
   reflection: vendor('reflection', 'Reflection'),
   poolside: vendor('poolside', 'Poolside'),
+  amazon: AMAZON,
 }
 
 /**

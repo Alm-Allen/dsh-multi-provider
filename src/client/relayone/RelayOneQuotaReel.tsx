@@ -7,15 +7,16 @@ const RelayOneQuotaReel = ({ text }: { text: string }) => {
 		if (!match) return reading
 		const [, currency, sign, integer, fraction = '', percent] = match
 		return <span key={currency || percent || 'quota'} className="dshro-quota-reel">
-			{currency}{sign}
+			{currency !== '' && <span className="dshro-quota-reel-static">{currency}</span>}
+			{sign !== '' && <span className="dshro-quota-reel-static">{sign}</span>}
 			{[...integer].map((digit, index) => (
 				<RelayOneQuotaDigit key={integer.length - index} digit={digit} order={index} />
 			))}
-			{fraction && '.'}
+			{fraction && <span className="dshro-quota-reel-static">.</span>}
 			{[...fraction].map((digit, index) => (
 				<RelayOneQuotaDigit key={index} digit={digit} order={integer.length + index} />
 			))}
-			{percent}
+			{percent !== '' && <span className="dshro-quota-reel-static">{percent}</span>}
 		</span>
 	})}</>
 }

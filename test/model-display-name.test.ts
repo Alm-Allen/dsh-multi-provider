@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { formatModelDisplayName } from '../src/shared/model-display-name.ts'
+import { formatEffortName } from '../src/shared/effort-display-name.ts'
 
 describe('formatModelDisplayName', () => {
 	it.each([
@@ -17,6 +18,7 @@ describe('formatModelDisplayName', () => {
 		['  自定义/MyLocalModel_v2  0102', '  自定义/MyLocalModel_V2  0102'],
 		['6.3 Astra', '6.3 Astra'],
 		['Kimi for Coding', 'Kimi for Coding'],
+		['GEMINI-HELIUM', 'Gemini-Helium'],
 		['Claude Opus 4.5 (latest)', 'Claude Opus 4.5 (latest)'],
 		['', ''],
 	])('%s → %s', (name, expected) => {
@@ -24,5 +26,15 @@ describe('formatModelDisplayName', () => {
 		expect(displayName).toBe(expected)
 		expect(displayName.toLowerCase()).toBe(name.toLowerCase())
 		expect(formatModelDisplayName(displayName)).toBe(displayName)
+	})
+})
+
+describe('formatEffortName', () => {
+	it.each([
+		['minimal', 'Minimal'],
+		['xhigh', 'Xhigh'],
+		['high', 'High'],
+	])('%s → %s', (name, expected) => {
+		expect(formatEffortName(name)).toBe(expected)
 	})
 })

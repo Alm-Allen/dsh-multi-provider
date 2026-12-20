@@ -12,24 +12,18 @@ export function installRelayOneStyles(): void {
 .dshro-details a{margin-right:12px}
 .dshro-media-row .dsha-select{min-width:180px;max-width:320px}
 .dshro-model-meta{color:var(--dsw-alias-label-tertiary);font-size:11px;margin-left:6px}
-.dshro-quota{
-  --dshro-quota-tint:var(--dsw-alias-bg-overlay);
-  --dshro-quota-glint:color-mix(in srgb,var(--dsw-alias-label-on-color) 22%,var(--dsw-alias-button-floating-fill));
-  align-items:center;appearance:none;border:0;border-radius:999px;corner-shape:round;cursor:pointer;display:inline-flex;flex:none;gap:6px;height:28px;padding:0 12px;
-  color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;font-variant-numeric:tabular-nums;font-weight:500;line-height:17px;user-select:none;white-space:nowrap;
-  background-color:color-mix(in srgb,var(--dshro-quota-tint) 14%,transparent);
-  background-image:linear-gradient(165deg,color-mix(in srgb,var(--dshro-quota-glint) 68%,transparent),transparent 48%,var(--dsw-alias-border-l1) 72%,color-mix(in srgb,var(--dshro-quota-glint) 45%,transparent));
-  backdrop-filter:blur(12px) saturate(150%);
-  box-shadow:inset 0 1px 0 var(--dshro-quota-glint),inset 0 -1px 1px var(--dsw-alias-border-l1),0 0 0 .5px var(--dsw-alias-border-l2),var(--dsw-shadow-lv1);
-  transition:background-color .15s ease;
-}
-.dshro-quota[data-level=warning]{--dshro-quota-tint:var(--dsw-alias-state-warn-primary)}
-.dshro-quota[data-level=danger]{--dshro-quota-tint:var(--dsw-alias-state-error-primary)}
+.dshro-quota{display:inline-flex;align-items:center;flex:none;gap:6px;max-width:100%;box-sizing:border-box;padding:1px 8px;border:none;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-tertiary);font:inherit;font-size:calc(var(--dsh-content-font-size-secondary,13px) - 1px);font-weight:400;font-variant-numeric:tabular-nums;line-height:calc(20px + var(--dsh-content-font-delta-secondary,0px));white-space:nowrap;cursor:pointer}
+.dshro-quota svg{height:14px;width:14px;flex:none}
+.dshro-quota-spacer{display:inline-flex;align-items:center;flex:none;gap:6px;max-width:100%;box-sizing:border-box;padding:1px 8px;border:none;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-tertiary);font:inherit;font-size:calc(var(--dsh-content-font-size-secondary,13px) - 1px);font-weight:400;font-variant-numeric:tabular-nums;line-height:calc(20px + var(--dsh-content-font-delta-secondary,0px));white-space:nowrap;visibility:hidden;pointer-events:none}
+.dshro-quota-spacer svg{height:14px;width:14px;flex:none}
 @media(hover:hover){
-.dshro-quota:hover{background-color:color-mix(in srgb,var(--dshro-quota-tint) 24%,transparent)}
+.dshro-quota:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary)}
 }
-.dshro-quota:active{background-color:color-mix(in srgb,var(--dshro-quota-tint) 32%,transparent)}
 .dshro-quota:focus-visible{outline:2px solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:2px}
+.dshro-quota[data-loading=true]{cursor:progress}
+/* 余额紧挨在上下文占用之后、仍在同一条居中的统计栏里；前置换位占位抵消新增宽度，其他统计的像素位置不变。 */
+[data-composer-dock] .dshro-quota{order:1}
+[data-composer-dock] .dshro-quota-spacer{order:-1}
 .dshro-quota-value{flex:none;letter-spacing:-.01em}
 .dshro-quota-reel{font-variant-numeric:tabular-nums;white-space:nowrap}
 .dshro-quota-digit{display:inline-block;position:relative}
@@ -39,13 +33,19 @@ export function installRelayOneStyles(): void {
 .dshro-quota-digit>[data-previous]::before{content:attr(data-previous)}
 @keyframes dshro-quota-in{from{transform:translateY(6px);opacity:0}to{transform:none;opacity:1}}
 @keyframes dshro-quota-out{from{transform:none;opacity:1}to{transform:translateY(-6px);opacity:0}}
-.dshro-quota-alert{line-height:1}
-.dshro-quota-stale{color:var(--dsw-alias-label-secondary);font-size:11px}
+/* 状态栏数字轮按 ChatUX 的槽位法排：读数、数字槽和静态符号共用同一个行高，不靠垂直对齐属性去凑。 */
+.dshro-quota-value .dshro-quota-reel{--dshro-quota-reel-cell:calc(20px + var(--dsh-content-font-delta-secondary,0px));--dshro-quota-reel-rise:6px;--dshro-quota-reel-turn:500ms;display:inline-flex;align-items:center;height:var(--dshro-quota-reel-cell);font-size:calc(var(--dsh-content-font-size-secondary,13px) - 1px);line-height:var(--dshro-quota-reel-cell);font-variant-numeric:tabular-nums;white-space:nowrap}
+.dshro-quota-value .dshro-quota-digit{display:block;position:relative;flex:none;height:var(--dshro-quota-reel-cell)}
+.dshro-quota-value .dshro-quota-digit-cell{display:block;height:100%;line-height:var(--dshro-quota-reel-cell);text-align:center;will-change:transform,opacity;animation:dshro-quota-in var(--dshro-quota-reel-turn) cubic-bezier(.34,1.45,.64,1) backwards;animation-delay:inherit}
+.dshro-quota-value .dshro-quota-digit-was{display:block;position:absolute;inset:0;line-height:var(--dshro-quota-reel-cell);text-align:center;will-change:transform,opacity;animation:dshro-quota-out var(--dshro-quota-reel-turn) cubic-bezier(.34,1.45,.64,1) both;animation-delay:inherit}
+.dshro-quota-value .dshro-quota-reel-static{display:block;flex:none;height:var(--dshro-quota-reel-cell);line-height:var(--dshro-quota-reel-cell)}
 .dshro-quota-sr{clip:rect(0 0 0 0);clip-path:inset(50%);height:1px;overflow:hidden;position:absolute;white-space:nowrap;width:1px}
 @media(prefers-reduced-motion:reduce){
 .dshro-quota{transition:none}
 .dshro-quota-digit>span{animation:none}
 .dshro-quota-digit>[data-previous]{display:none}
+.dshro-quota-value .dshro-quota-digit-cell{animation:none}
+.dshro-quota-value .dshro-quota-digit-was{display:none}
 }
 @media(max-width:640px){
 .dshro-key-row{grid-template-columns:minmax(0,1fr)}

@@ -1,6 +1,6 @@
 # dsh-multi-provider
 
-DeepSeek Harness 的多订阅接入插件，插件管理页显示名为 **第三方代理**，包名仍是 `@alm-allen/dsh-multi-provider`。**一条插件行挂 28 条相互隔离的供应线路**：每条线路自带模型适配器、凭据存储与号池（按线路能力）、模型目录、宿主 HTTP 路由与 Web 设置卡。单条线路的登录异常、额度耗尽或上游故障不波及其余线路。
+DeepSeek Harness 的多订阅接入插件，插件管理页显示名为 **第三方代理**，包名仍是 `@alm-allen/dsh-multi-provider`。**一条插件行挂 29 条相互隔离的供应线路**：每条线路自带模型适配器、凭据存储与号池（按线路能力）、模型目录、宿主 HTTP 路由与 Web 设置卡。单条线路的登录异常、额度耗尽或上游故障不波及其余线路。
 
 由 `@eddyskywalker/dsh-chatgpt-subscription` 裁剪而来：只保留第三方订阅反向代理本身，删掉了进展更新、Agent 预设、媒体生成工具与全部运行时行为干预层。**拉上游新代码时只拿协议适配、模型目录与额度相关的改动**，判据见末节。
 
@@ -36,6 +36,7 @@ DeepSeek Harness 的多订阅接入插件，插件管理页显示名为 **第三
 | `alibaba-token-plan` | 阿里云百炼（Token Plan） | OpenAI Chat | `/alibaba-token-plan/api` | 无 |
 | `volcengine-ark` | 火山方舟（Ark 套餐） | OpenAI Chat / Responses + Anthropic Messages | `/volcengine-ark/api` | 无 |
 | `codearts` | 华为云 CodeArts（码道） | OpenAI Chat（华为云 SDK-HMAC-SHA256 签名） | `/codearts/api` | 有 |
+| `vercel-token-pass` | Vercel Token Pass | OpenAI Chat | `/vercel-token-pass/api` | 无 |
 
 线路细节（鉴权、模型目录策略、多模态与思考档位映射、验证边界）在 `docs/providers.md`，不要凭记忆改协议形状。
 
@@ -53,7 +54,7 @@ DeepSeek Harness 的多订阅接入插件，插件管理页显示名为 **第三
 | 要动什么 | 先读 |
 |---|---|
 | 某条线路的协议形状、鉴权、模型目录 | `docs/providers.md` 对应那一节 |
-| 新增第 28 条线路 | `.dsh/skills/add-subscription-line/SKILL.md` 的接缝清单 |
+| 新增供应线路 | `.dsh/skills/add-subscription-line/SKILL.md` 的接缝清单 |
 | 号池调度、存储后端、冷却与轮换 | `docs/design-multi-account-pool.md`、`src/host/common/account-pool.ts`、`src/host/common/pool-storage.ts` |
 | 部署参数、凭据落在哪、安全边界 | `docs/configuration.md` |
 | 设置中心导航与线路卡片 | `docs/settings-hub-redesign.md`、`src/client/hub/` |
@@ -65,7 +66,7 @@ DeepSeek Harness 的多订阅接入插件，插件管理页显示名为 **第三
 
 ## 每次都要守的
 
-- **存储地址与包名解耦，这是有意的**：`POOL_RECORD_SCOPE`、`DEFAULT_SERVICE`（macOS 钥匙串）、`keychainService`、`$DSH_HOME/storages/dsh-chatgpt-subscription/`、`dsh-chatgpt-subscription-preferences.json`、`PREFERENCES_NAMESPACE` 至今仍是旧名。改成新包名等于换了数据地址，**已登录的 28 条线路与号池会全部读不到**。改名只动包标识（`package.json`、`tsdown` 的 `packageId`、`cordis.patch.yml`、`ROUTE_PREFIX`、日志前缀、User-Agent），不动这些。
+- **存储地址与包名解耦，这是有意的**：`POOL_RECORD_SCOPE`、`DEFAULT_SERVICE`（macOS 钥匙串）、`keychainService`、`$DSH_HOME/storages/dsh-chatgpt-subscription/`、`dsh-chatgpt-subscription-preferences.json`、`PREFERENCES_NAMESPACE` 至今仍是旧名。改成新包名等于换了数据地址，**已登录的线路与号池会全部读不到**。改名只动包标识（`package.json`、`tsdown` 的 `packageId`、`cordis.patch.yml`、`ROUTE_PREFIX`、日志前缀、User-Agent），不动这些。
 - **线路 id 有两套词汇**：`CONTROLLED_PROVIDERS`（`src/host/common/model-request-control.ts`）用线路 id，`HUB_PROVIDERS`（`src/client/hub/providers.tsx`）用卡片 id，两者不一致是既成事实（`codex-chatgpt` 对 `chatgpt`、`claude-subscription` 对 `claude`、`workbuddy-subscription` 对 `workbuddy`）。新增线路两处都要加，`proxyLine` 必须指回线路 id。
 - **配置页挂在插件管理页，不在设置栏**：`ProviderHubSection` 注册到 `plugins.bundle.config`，key 就是包名 `@alm-allen/dsh-multi-provider`。bundle 级页面在包卡片里比组件行少一次点击。`src/client/index.tsx` 里那条 `SlotMap` 声明是本地复述的平台契约：浏览器侧单文件自包含，不依赖插件管理页自己的包。
 - **同源校验不许放宽**：会改变状态的宿主路由必须过 `isSameOriginMutation`（校验 `Origin` 与 `Host`）。
@@ -79,7 +80,7 @@ DeepSeek Harness 的多订阅接入插件，插件管理页显示名为 **第三
 
 ## 从上游拉改动时的判据
 
-上游是 `@eddyskywalker/dsh-chatgpt-subscription`（本机检出在 `../dsh-chatgpt-subscription`）。Provider 层同步基线为上游 `v1.53.1`，已检查到提交 `f7326541`；已吸收与协议形状、模型目录、额度和凭据存储相关的改动，本地版本号为 `1.53.1`。Kimi 高速亲和（speed affinity）、媒体生成工具与媒体输入运行时钩子、persistent/Ultra 行为提示等没有纳入。
+上游是 `@eddyskywalker/dsh-chatgpt-subscription`（本机检出在 `../dsh-chatgpt-subscription`）。本轮已检查到上游 `v1.58.1` 之后的提交 `ba98da27`，本地版本号为 `1.54.0`；已移植 Sub2API DeepSeek `prompt_cache_key` 修复、Gemini Helium、阿里云百炼 Token Plan 目录与思考档位、Vercel Token Pass 新线路及本地模型显示规范。上游同期的 `c625c61d` 响应体超时等 runtime 行为改动、Kimi 高速亲和（speed affinity）、媒体生成工具与媒体输入运行时钩子、persistent/Ultra 行为提示等没有纳入。
 
 **拿**：模型适配器与 mapper 的协议形状、新增模型目录条目、凭据/号池/额度的修正、省掉一次上游请求的短路（如会话标题）、上游新增的 provider 线路（若属于订阅反向代理）。
 

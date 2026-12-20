@@ -78,6 +78,7 @@ const KNOWN_MODEL_FACTS: Readonly<Record<string, Sub2ApiKnownModelFacts>> = {
   'deepseek-v4-pro': { name: 'DeepSeek V4 Pro', vendor: 'deepseek', contextWindow: 1_000_000, maxOutputTokens: 128_000, supportsImages: false, reasoningEfforts: ['high', 'max'], defaultReasoningEffort: 'high' },
   'claude-opus-5': { name: 'Claude Opus 5', vendor: 'anthropic', contextWindow: 1_000_000, maxOutputTokens: 64_000, supportsImages: true, reasoningEfforts: [], defaultReasoningEffort: null },
   'claude-sonnet-5': { name: 'Claude Sonnet 5', vendor: 'anthropic', contextWindow: 1_000_000, maxOutputTokens: 64_000, supportsImages: true, reasoningEfforts: [], defaultReasoningEffort: null },
+  'gemini-helium': { name: 'Gemini Helium', vendor: 'google', contextWindow: 1_048_576, maxOutputTokens: 65_536, supportsImages: true, reasoningEfforts: ['minimal', 'low', 'medium', 'high', 'xhigh'], defaultReasoningEffort: 'high' },
   'gemini-4-argon': { name: 'Gemini 4 Argon', vendor: 'google', contextWindow: 1_048_576, maxOutputTokens: 65_536, supportsImages: true, reasoningEfforts: [], defaultReasoningEffort: null },
   'gemini-4-carbon': { name: 'Gemini 4 Carbon', vendor: 'google', contextWindow: 1_048_576, maxOutputTokens: 65_536, supportsImages: true, reasoningEfforts: [], defaultReasoningEffort: null },
   'gemini-4-neon': { name: 'Gemini 4 Neon', vendor: 'google', contextWindow: 1_048_576, maxOutputTokens: 65_536, supportsImages: true, reasoningEfforts: [], defaultReasoningEffort: null },
@@ -98,6 +99,11 @@ const REASONING_EFFORT_IDS = new Set(['none', 'minimal', 'low', 'medium', 'high'
 function bareModelId(id: string): string {
   const slash = id.lastIndexOf('/')
   return (slash >= 0 ? id.slice(slash + 1) : id).trim().toLowerCase()
+}
+
+/** Only OpenAI-family models are known to accept a prompt cache key through Sub2API. */
+export function isSub2ApiPromptCacheKeyModel(id: string): boolean {
+  return /^(?:gpt(?:-|\d)|o[1-9](?:-|$)|codex|chatgpt)/i.test(bareModelId(id))
 }
 
 function knownModelFacts(id: string): Sub2ApiKnownModelFacts | undefined {

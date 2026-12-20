@@ -26,7 +26,7 @@ export function relayOneQuotaLevel(remainingPercent: number): RelayOneQuotaLevel
 }
 
 /**
- * 把宿主已有的额度快照变成输入框胶囊要显示的事实。
+ * 把宿主已有的额度快照变成状态栏余额要显示的事实。
  * 优先显示折算后的剩余金额；上游没给 quota_per_unit 时退回原有的百分比或额度数字。
  */
 export function selectRelayOneBadgeFacts(
@@ -72,7 +72,7 @@ function quotaNeedsRefresh(status: RelayOneQuotaStatusDto): boolean {
   return quota.fetchedAt === null || Date.now() - quota.fetchedAt >= QUOTA_POLL_MS
 }
 
-type Props = PropsRuntime<'conversation.input.right'> & PropsLocale<typeof NS_RELAYONE> & {
+type Props = PropsRuntime<'conversation.composer.dock'> & PropsLocale<typeof NS_RELAYONE> & {
   directory: SnapshotStore<ModelDirectoryState>
   loadModelDirectory(): void
 }
@@ -96,11 +96,28 @@ interface QuotaCapsuleProps {
   level: RelayOneQuotaLevel
   loading: boolean
   alert?: boolean
-  stale?: string
+  stale?: boolean
   onRefresh: () => void
 }
 
-function QuotaCapsule({ label, text, tooltip, level, loading, alert = false, stale = '', onRefresh }: QuotaCapsuleProps): React.JSX.Element {
+function RelayOneCoinsIcon(): React.JSX.Element {
+  // Lucide Coins (ISC), 24-unit path scaled to the 14px DSH stats-pill size; 1.75 keeps the same optical stroke as the native 1px icons.
+  return <svg className="dshro-quota-icon" data-icon="lucide-coins" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M13.744 17.736a6 6 0 1 1-7.48-7.48" />
+    <path d="M15 6h1v4" />
+    <path d="m6.134 14.768.866-.5 2 3.464" />
+    <circle cx="16" cy="8" r="6" />
+  </svg>
+}
+
+function QuotaValue({ text }: { text: string }): React.JSX.Element {
+  return <>
+    <RelayOneCoinsIcon />
+    <span className="dshro-quota-value" aria-hidden="true"><RelayOneQuotaReel text={text} /></span>
+  </>
+}
+
+function QuotaCapsule({ label, text, tooltip, level, loading, alert = false, stale = false, onRefresh }: QuotaCapsuleProps): React.JSX.Element {
   const descriptionId = useId()
   return <>
     <button
@@ -109,6 +126,7 @@ function QuotaCapsule({ label, text, tooltip, level, loading, alert = false, sta
       data-level={level}
       data-loading={loading ? 'true' : undefined}
       data-alert={alert ? 'true' : undefined}
+      data-stale={stale ? 'true' : undefined}
       aria-busy={loading || undefined}
       aria-label={`${label} ${text}`}
       aria-describedby={descriptionId}
@@ -116,11 +134,11 @@ function QuotaCapsule({ label, text, tooltip, level, loading, alert = false, sta
       onMouseDown={(event) => { event.preventDefault() }}
       onClick={onRefresh}
     >
-      <span className="dshro-quota-value" aria-hidden="true"><RelayOneQuotaReel text={text} /></span>
-      {stale !== '' && <span className="dshro-quota-stale">{stale}</span>}
-      {alert && <span className="dshro-quota-alert" aria-hidden="true">!</span>}
+      <QuotaValue text={text} />
     </button>
     <span id={descriptionId} className="dshro-quota-sr" aria-live="polite">{tooltip}</span>
+    {/* 用同内容的隐藏占位把居中统计行重新配平：视觉余额在 ContextMeter 之后紧邻，其他统计的像素位置不动。 */}
+    <span className="dshro-quota-spacer" aria-hidden="true"><QuotaValue text={text} /></span>
   </>
 }
 
@@ -259,7 +277,7 @@ export function RelayOneComposerQuota({ directory, loadModelDirectory, t }: Prop
     level={shownLevel}
     loading={loading}
     alert={failed || facts.level !== 'normal' || facts.stale}
-    stale={facts.stale ? t('quotaStaleShort') : ''}
+    stale={facts.stale}
     onRefresh={() => void fetchStatus('click')}
   />
 }

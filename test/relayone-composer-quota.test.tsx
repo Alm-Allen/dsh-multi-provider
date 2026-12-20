@@ -175,7 +175,11 @@ describe('RelayOneComposerQuota', () => {
     expect(badge.title).toContain('已用 $0.500')
     expect(badge.textContent).toBe('$1.500')
     expect(badge.querySelector('.dshro-quota-dot, .dshro-quota-ring, .dshro-quota-label')).toBeNull()
-    expect(badge.querySelector('.dshro-quota-refresh, svg')).toBeNull()
+    const icon = badge.querySelector<SVGSVGElement>('svg.dshro-quota-icon')
+    expect(icon).not.toBeNull()
+    expect(icon?.getAttribute('data-icon')).toBe('lucide-coins')
+    expect(icon?.getAttribute('aria-hidden')).toBe('true')
+    expect(badge.querySelector('.dshro-quota-refresh, .dshro-quota-dot, .dshro-quota-ring, .dshro-quota-label')).toBeNull()
     expect(badge.getAttribute('data-loading')).toBeNull()
     const down = new MouseEvent('mousedown', { bubbles: true, cancelable: true })
     badge.dispatchEvent(down)
@@ -189,10 +193,22 @@ describe('RelayOneComposerQuota', () => {
     const badge = container.querySelector<HTMLButtonElement>('.dshro-quota')!
     expect(badge.textContent).toBe('$1.500')
     expect(badge.getAttribute('aria-label')).toBe('余额 $1.500')
-    expect([...badge.children].map(child => child.getAttribute('class'))).toEqual(['dshro-quota-value'])
+    expect([...badge.children].map(child => child.getAttribute('class'))).toEqual(['dshro-quota-icon', 'dshro-quota-value'])
   })
 
-  it('按小数点对齐余额，进位和精度变化时只轮转新增和换字的数位', async () => {
+  it('keeps an aria-hidden equal-size spacer so the centred stats do not move', async () => {
+    globalThis.fetch = vi.fn(async () => Response.json({ ok: true, value: statusOf(quota()) }))
+    await mount()
+    const badge = container.querySelector<HTMLButtonElement>('.dshro-quota')!
+    const spacer = container.querySelector<HTMLElement>('.dshro-quota-spacer')!
+    expect(spacer.tagName).toBe('SPAN')
+    expect(spacer.getAttribute('aria-hidden')).toBe('true')
+    expect(spacer.textContent).toBe(badge.textContent)
+    expect(spacer.querySelector('[data-icon="lucide-coins"]')).not.toBeNull()
+    expect(spacer.querySelectorAll('.dshro-quota-digit')).toHaveLength(4)
+  })
+
+  it('余额刷新时只让变化位在共用行高的数字槽里跳动，支持进位和精度变化', async () => {
     let totalAvailable = 49_750_000
     globalThis.fetch = vi.fn(async () => Response.json({ ok: true, value: statusOf(quota({ totalAvailable })) }))
     await mount()
@@ -201,6 +217,9 @@ describe('RelayOneComposerQuota', () => {
     expect(badge.textContent).toBe('$99.500')
     expect([...before].map(digit => digit.style.animationDelay)).toEqual(['0ms', '70ms', '140ms', '210ms', '280ms'])
     expect(badge.querySelector('[data-previous]')).toBeNull()
+    expect([...badge.querySelectorAll('.dshro-quota-reel-static')].map(part => part.textContent)).toEqual(['$', '.'])
+    expect([...badge.querySelectorAll('.dshro-quota-digit-cell')].map(cell => cell.textContent).join('')).toBe('99500')
+    expect(badge.querySelector('svg[data-icon="lucide-coins"]')).not.toBeNull()
 
     totalAvailable = 99_755_000
     await act(async () => badge.click())
@@ -212,6 +231,8 @@ describe('RelayOneComposerQuota', () => {
     expect(after[3]).toBe(before[2])
     expect(badge.querySelectorAll('[data-previous]')).toHaveLength(1)
     expect(after[4]?.querySelector('[data-previous]')?.getAttribute('data-previous')).toBe('0')
+    expect(after[4]?.querySelector('.dshro-quota-digit-was')).not.toBeNull()
+    expect(after[4]?.querySelector('.dshro-quota-digit-cell')?.textContent).toBe('1')
 
     await act(async () => badge.click())
     const same = badge.querySelectorAll('.dshro-quota-digit')
@@ -229,6 +250,7 @@ describe('RelayOneComposerQuota', () => {
     await act(async () => badge.click())
     expect(badge.textContent).toBe('∞')
     expect(badge.querySelector('.dshro-quota-reel')).toBeNull()
+    expect(badge.querySelector('svg[data-icon="lucide-coins"]')).not.toBeNull()
   })
 
   it('polls only the quota every five visible seconds, independent of directory reloads', async () => {
@@ -370,7 +392,7 @@ describe('RelayOneComposerQuota', () => {
     expect(descriptionOf(badge)).toContain('refresh exploded')
   })
 
-  it('shows a visible stale word and warning mark for an HTTP-successful stale quota snapshot', async () => {
+  it('marks an HTTP-successful stale quota snapshot through state attributes and the accessible description', async () => {
     let posts = 0
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
       if (String(input).endsWith('/relayone/api/status')) return Response.json({ ok: true, value: statusOf(quota()) })
@@ -382,11 +404,13 @@ describe('RelayOneComposerQuota', () => {
     const badge = container.querySelector<HTMLButtonElement>('.dshro-quota')!
     await act(async () => { badge.click() })
     expect(posts).toBe(1)
-    await vi.waitFor(() => expect(container.querySelector('.dshro-quota-stale')?.textContent).toBe('已过期'))
+    await vi.waitFor(() => expect(container.querySelector('.dshro-quota')?.getAttribute('data-stale')).toBe('true'))
     const staleBadge = container.querySelector<HTMLButtonElement>('.dshro-quota')!
     expect(staleBadge.getAttribute('data-level')).toBe('warning')
     expect(staleBadge.getAttribute('data-alert')).toBe('true')
     expect(descriptionOf(staleBadge)).toContain(zh.quotaStale)
+    expect(staleBadge.textContent).toBe('$1.500')
+    expect(staleBadge.querySelector('.dshro-quota-stale')).toBeNull()
   })
 
   it('refreshes from a click, keeps the old number during the request and applies the new one', async () => {
@@ -461,28 +485,47 @@ describe('RelayOneComposerQuota', () => {
     await vi.waitFor(() => expect(container.querySelector('.dshro-quota-value')?.textContent).toBe('$0.5000'))
   })
 
-  it('uses only DSH semantic tokens for the capsule and installs under the existing relayone sheet', () => {
+  it('uses the plain status-bar treatment without glass effects and installs under the existing relayone sheet', () => {
     installRelayOneStyles()
     const css = document.getElementById(STYLE_ID)?.textContent ?? ''
     expect(css).toContain('.dshro-quota{')
+    expect(css).toContain('background:transparent')
+    expect(css).toContain('color:var(--dsw-alias-label-tertiary)')
+    expect(css).toContain('font-size:calc(var(--dsh-content-font-size-secondary,13px) - 1px)')
+    expect(css).toContain('.dshro-quota svg{height:14px;width:14px;flex:none}')
+    expect(css).toContain('padding:1px 8px')
+    expect(css).not.toContain('backdrop-filter')
+    expect(css).not.toContain('linear-gradient(')
+    expect(css).not.toContain('box-shadow')
+    expect(css).not.toContain('var(--dsw-shadow-lv1)')
     expect(css).not.toContain('var(--dsw-alias-state-success-primary)')
-    expect(css).toContain('var(--dsw-alias-state-warn-primary)')
-    expect(css).toContain('var(--dsw-alias-state-error-primary)')
-    expect(css).toContain('var(--dsw-alias-bg-overlay)')
-    expect(css).toContain('backdrop-filter:blur(')
-    expect(css).toContain('linear-gradient(')
-    expect(css).toContain('var(--dsw-shadow-lv1)')
-    expect(css).toContain('height:28px')
-    expect(css).toContain('padding:0 12px')
+    expect(css).not.toContain('var(--dsw-alias-state-warn-primary)')
+    expect(css).not.toContain('var(--dsw-alias-state-error-primary)')
     expect(css).not.toContain('dshro-quota-refresh')
     expect(css).not.toContain('dshro-quota-spin')
-    expect(css).toContain('.dshro-quota-stale{')
+    expect(css).not.toContain('.dshro-quota-stale{')
     expect(css).toContain('.dshro-quota-sr{')
     expect(css).toContain('@media(hover:hover)')
-    expect(css).toContain('dshro-quota-in 500ms cubic-bezier(.34,1.45,.64,1)')
+    // 设置页的 RelayOneQuotaReel 仍使用共享的滚动数字样式，不是状态栏余额。
+    expect(css).toContain('.dshro-quota-reel{')
+    // 状态栏数字轮的槽位与静态符号共享同一个 20px + 字体差值的行盒。
+    expect(css).toContain('--dshro-quota-reel-cell:calc(20px + var(--dsh-content-font-delta-secondary,0px))')
+    expect(css).toContain('.dshro-quota-value .dshro-quota-reel{--dshro-quota-reel-cell:calc(20px + var(--dsh-content-font-delta-secondary,0px));--dshro-quota-reel-rise:6px;--dshro-quota-reel-turn:500ms;display:inline-flex;align-items:center;height:var(--dshro-quota-reel-cell);font-size:calc(var(--dsh-content-font-size-secondary,13px) - 1px);line-height:var(--dshro-quota-reel-cell);font-variant-numeric:tabular-nums;white-space:nowrap}')
+    expect(css).toContain('.dshro-quota-value .dshro-quota-digit{display:block;position:relative;flex:none;height:var(--dshro-quota-reel-cell)}')
+    expect(css).toContain('.dshro-quota-value .dshro-quota-digit-cell{display:block;height:100%;line-height:var(--dshro-quota-reel-cell);text-align:center;will-change:transform,opacity;animation:dshro-quota-in var(--dshro-quota-reel-turn) cubic-bezier(.34,1.45,.64,1) backwards;animation-delay:inherit}')
+    expect(css).toContain('.dshro-quota-value .dshro-quota-digit-was{display:block;position:absolute;inset:0;line-height:var(--dshro-quota-reel-cell);text-align:center;will-change:transform,opacity;animation:dshro-quota-out var(--dshro-quota-reel-turn) cubic-bezier(.34,1.45,.64,1) both;animation-delay:inherit}')
+    expect(css).toContain('.dshro-quota-value .dshro-quota-reel-static{display:block;flex:none;height:var(--dshro-quota-reel-cell);line-height:var(--dshro-quota-reel-cell)}')
+    // 余额排在默认 order 0 的 ContextMeter 之后（同一条居中统计栏的末尾），不再绝对贴到整栏最右。
+    expect(css).toContain('[data-composer-dock] .dshro-quota{order:1}')
+    expect(css).toContain('[data-composer-dock] .dshro-quota-spacer{order:-1}')
+    expect(css).toContain('visibility:hidden;pointer-events:none')
+    expect(css).not.toContain('[data-composer-dock]:has(.dshro-quota)')
+    expect(css).not.toContain('[data-composer-dock] .dshro-quota{position:absolute')
     const reducedMotion = css.split('@media(prefers-reduced-motion:reduce)')[1]
     expect(reducedMotion).toContain('.dshro-quota-digit>span{animation:none}')
     expect(reducedMotion).toContain('.dshro-quota-digit>[data-previous]{display:none}')
+    expect(reducedMotion).toContain('.dshro-quota-value .dshro-quota-digit-cell{animation:none}')
+    expect(reducedMotion).toContain('.dshro-quota-value .dshro-quota-digit-was{display:none}')
     expect(document.getElementById(STYLE_ID)?.getAttribute('data-plugin-css')).toBe('@alm-allen/dsh-multi-provider/relayone')
   })
 })

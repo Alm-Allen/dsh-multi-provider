@@ -29,7 +29,7 @@ import { sub2ApiUrl, type Sub2ApiResolvedProtocol } from '../../shared/sub2api-c
 import { lockedProtocolMessage } from '../../shared/protocol-preference.ts'
 import type { Sub2ApiAccountPool } from './account-pool.ts'
 import { sub2ApiCredentialFingerprint, sub2ApiEffectiveProtocol, Sub2ApiSettingsStore } from './token-store.ts'
-import { Sub2ApiCatalogManager, resolveSub2ApiModel, sub2ApiEffectiveReasoningEffort, sub2ApiModelOptions, type Sub2ApiModelEntry } from './model-catalog.ts'
+import { Sub2ApiCatalogManager, isSub2ApiPromptCacheKeyModel, resolveSub2ApiModel, sub2ApiEffectiveReasoningEffort, sub2ApiModelOptions, type Sub2ApiModelEntry } from './model-catalog.ts'
 import { assertSub2ApiStreamComplete, buildSub2ApiChatRequest, closeSub2ApiChatStream, createSub2ApiChatStreamState, processSub2ApiStreamLine } from './mapper.ts'
 import { buildSub2ApiResponsesRequest } from './mapper-responses.ts'
 import { assertSub2ApiAnthropicStreamComplete, buildSub2ApiMessagesRequest, closeSub2ApiAnthropicStream, createSub2ApiAnthropicStreamState, processSub2ApiAnthropicLine } from './mapper-messages.ts'
@@ -97,10 +97,6 @@ function isProtocolUnsupported(status: number, detail: string): boolean {
   if (status !== 400 && status !== 422) return false
   if (/context length|maximum context|too many tokens|max_tokens|max_output_tokens/i.test(detail)) return false
   return /unsupported (?:api|protocol|endpoint)|not supported|unknown (?:api|protocol|endpoint)|no route|method not allowed/i.test(detail)
-}
-
-function isOpenAIModel(id: string): boolean {
-  return /^(?:gpt-|o[134](?:-|$)|codex|chatgpt)/i.test(id)
 }
 
 function withSub2ApiProvider(chunk: StreamChunk): StreamChunk {
@@ -260,7 +256,7 @@ export class Sub2ApiAdapter extends LlmAdapter {
     }
     if (protocol === 'gemini') return buildSub2ApiGeminiRequest(requestOptions, images, entry, settings)
     const body = buildSub2ApiChatRequest(requestOptions, images, entry, settings)
-    if (sessionKey !== undefined && isOpenAIModel(entry.id)) body.prompt_cache_key = sessionKey
+    if (sessionKey !== undefined && isSub2ApiPromptCacheKeyModel(entry.id)) body.prompt_cache_key = sessionKey
     return body
   }
 
@@ -513,7 +509,9 @@ export class Sub2ApiAdapter extends LlmAdapter {
       let response: Response | null = null
       let retryAccount = false
       for (let recovery = 0; recovery < 3; recovery += 1) {
-        const candidate = await this.openRequest(credentials, protocol, entry.id, body, signal, false, sessionKey)
+        // Sub2API 的 OpenAI Chat 网关会把这个头复制成 API Key 账号的 prompt_cache_key，DeepSeek 的 Responses 桥不接受该字段
+        const sessionAffinity = protocol === 'chat' && !isSub2ApiPromptCacheKeyModel(entry.id) ? undefined : sessionKey
+        const candidate = await this.openRequest(credentials, protocol, entry.id, body, signal, false, sessionAffinity)
         activity?.pulse()
         if (candidate.ok) { response = candidate; break }
         const classified = await classifySub2ApiResponse(candidate, credentials.apiKey)

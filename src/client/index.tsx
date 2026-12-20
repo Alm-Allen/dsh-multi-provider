@@ -71,6 +71,9 @@ import { dictionaries as chatGptApiDicts, NS_CHATGPT_API, type ChatGptApiLocaleK
 import { installChatGptApiStyles } from './chatgpt-api/styles.ts'
 import { dictionaries as grokDicts, NS_GROK, type GrokLocaleKey } from './grok/locales.ts'
 import { installGrokStyles } from './grok/styles.ts'
+import { VercelTokenPassComposerQuota } from './vercel-token-pass/VercelTokenPassComposerQuota.tsx'
+import { dictionaries as vercelTokenPassDicts, NS_VERCEL_TOKEN_PASS, type VercelTokenPassLocaleKey } from './vercel-token-pass/locales.ts'
+import { installVercelTokenPassStyles } from './vercel-token-pass/styles.ts'
 
 declare module '@deepseek-ai/dsh-client-ui-slots' {
   /**
@@ -104,6 +107,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
   'dsh-codearts': CodeartsLocaleKey
     'dsh-qianfan-token-plan': QianfanLocaleKey
     'dsh-xiaomi-mimo': XiaomiMimoLocaleKey
+    'dsh-vercel-token-pass': VercelTokenPassLocaleKey
   }
 
   /**
@@ -292,6 +296,11 @@ ctx.effect(() => installHostLocaleMirror(ctx.locale), 'dsh-multi-provider: host 
     installCodeartsStyles()
     return () => {}
   }, 'dsh-codearts: styles')
+  ctx.effect(() => ctx.locale.register(NS_VERCEL_TOKEN_PASS, vercelTokenPassDicts), 'dsh-vercel-token-pass: dictionaries')
+  ctx.effect(() => {
+    installVercelTokenPassStyles()
+    return () => {}
+  }, 'dsh-vercel-token-pass: styles')
   // Badge variants the shared account-pool card adds on top of each provider's
   // own stylesheet; additive, so it never restyles an existing tab.
   ctx.effect(() => {
@@ -345,11 +354,11 @@ ctx.effect(() => installHostLocaleMirror(ctx.locale), 'dsh-multi-provider: host 
     inject: () => ({ configForms: ctx.reflect.get('configForms') }),
   }, ProviderHubSectionWrapper))
 
-  // 输入框余额胶囊只属于 MOSBRIDGE：当前会话选择 relayone 模型时才显示并轮询。
-  ctx.slots.inject('conversation.input.right', () => ctx.slots.register({
-    name: 'conversation.input.right',
+  // MOSBRIDGE 余额和 activity、usage 一起排在 conversation.composer.dock，位于缓存命中之后、上下文环之前。
+  ctx.slots.inject('conversation.composer.dock', () => ctx.slots.register({
+    name: 'conversation.composer.dock',
     id: 'relayone-quota',
-    order: 50,
+    order: 2,
     locale: NS_RELAYONE,
     inject: (sessionId) => {
       const directory = ctx.modelDirectories.directoryFor(sessionId as SessionId)
@@ -359,5 +368,18 @@ ctx.effect(() => installHostLocaleMirror(ctx.locale), 'dsh-multi-provider: host 
       }
     },
   }, RelayOneComposerQuota))
+  ctx.slots.inject('conversation.input.right', () => ctx.slots.register({
+    name: 'conversation.input.right',
+    id: 'vercel-token-pass-quota',
+    order: 64,
+    locale: NS_VERCEL_TOKEN_PASS,
+    inject: (sessionId) => {
+      const directory = ctx.modelDirectories.directoryFor(sessionId as SessionId)
+      return {
+        directory: directory.store,
+        loadModelDirectory: () => { void directory.load().catch(() => undefined) },
+      }
+    },
+  }, VercelTokenPassComposerQuota))
 
 }

@@ -242,6 +242,7 @@ export const dictionary: Record<LocaleKey, string> = {
   'cardName.alibaba-token-plan': 'Alibaba Cloud Bailian (Token Plan)',
   'cardName.volcengine-ark': 'Volcengine Ark (план Ark)',
   'cardName.codearts': 'Huawei Cloud CodeArts',
+  'cardName.vercel-token-pass': 'Vercel Token Pass',
     modelChecklistCount: 'Включено {count}/{total}',
   codeRunTitle: 'Код',
   codeRunOutput: 'Вывод',

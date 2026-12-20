@@ -11,8 +11,8 @@ const RelayOneQuotaDigit = ({ digit, order }: RelayOneQuotaDigitProps) => {
 	if (turn.current !== digit) setTurn({ current: digit, previous: turn.current, order })
 
 	return <span key={digit} className="dshro-quota-digit" style={{ animationDelay: `${turn.order * 70}ms` }}>
-		{turn.previous && <span aria-hidden="true" data-previous={turn.previous} />}
-		<span>{digit}</span>
+		{turn.previous && <span className="dshro-quota-digit-was" aria-hidden="true" data-previous={turn.previous} />}
+		<span className="dshro-quota-digit-cell">{digit}</span>
 	</span>
 }
 

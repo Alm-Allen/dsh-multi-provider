@@ -4,6 +4,18 @@ All notable changes to this package are recorded here.
 
 ## Unreleased
 
+## 1.54.0 - 2026-12-20
+
+### Added
+
+- **Vercel Token Pass provider line.** Added `vercel-token-pass` for Vercel AI Gateway's Token Pass: one host-stored API Key, OpenAI Chat Completions, an eight-model featured catalog with live listing, local snapshots and bundled fallback, configurable reasoning effort, image detail, context-window overrides, automatic cache markers and a composer cache-hit badge. It shows no quota because Vercel has no API-Key-readable Token Pass quota endpoint.
+
+### Changed
+
+- **Provider catalog updates.** Ported the refreshed Alibaba Cloud Bailian Token Plan catalog (24 models, team-only and deprecated metadata, per-model reasoning ladders and budgets) and its `none` → `enable_thinking: false` mapping. Added Gemini Helium (`google/gemini-helium`) with `xhigh` support and updated its display name and capability tier.
+- **Sub2API DeepSeek prompt-cache fix.** Sub2API now sends `prompt_cache_key` only for OpenAI-family models on the Responses wire and stops sending the Chat `x-session-affinity` alias for DeepSeek, avoiding the gateway copying either into an unsupported DeepSeek `prompt_cache_key` field and returning HTTP 400.
+- **MOSBRIDGE balance display.** The MOSBRIDGE balance sits immediately to the right of the context-occupancy meter in the centred bottom status bar, with an equal-size hidden spacer keeping the other stats in their original positions. It uses a plain Lucide Coins icon plus currency symbol and balance amount, with no glass blur, gradient or shadow. Per-digit rolling is restored in the status bar and kept on the settings page: digit slots, currency symbols and punctuation share one line box, so the reading stays aligned while the digits turn and after they settle.
+
 ## 1.53.2 - 2026-12-18
 
 ### Changed

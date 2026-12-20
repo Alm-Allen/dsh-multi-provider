@@ -189,6 +189,7 @@ export const zh = {
   'provider.tencent-tokenhub': '腾讯 TokenHub（Token Plan）',
   'provider.alibaba-token-plan': '阿里云百炼（Token Plan）',
   'provider.opencode-zen': 'OpenCode Zen',
+  'provider.vercel-token-pass': 'Vercel Token Pass',
   'provider.chatgpt-api': 'ChatGPT API',
   'provider.grok': 'Grok',
   'provider.sub2api': 'Sub2API',

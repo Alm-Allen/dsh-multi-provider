@@ -6,6 +6,7 @@ import {
   createSub2ApiChatStreamState,
   processSub2ApiStreamLine,
 } from '../src/host/sub2api/mapper.ts'
+import { buildSub2ApiResponsesRequest } from '../src/host/sub2api/mapper-responses.ts'
 import type { Sub2ApiModelEntry } from '../src/host/sub2api/model-catalog.ts'
 
 function modelEntry(overrides: Partial<Sub2ApiModelEntry> = {}): Sub2ApiModelEntry {
@@ -70,6 +71,14 @@ describe('Sub2API Chat mapper', () => {
     expect(system?.content).toContain('The tool "read_file" is now available.')
     expect(system?.content).toContain('"write_file" is no longer available.')
     expect(system?.content).toContain('Keep the prefix.')
+  })
+
+  it('sends prompt_cache_key only for OpenAI models on the Responses wire', () => {
+    const options = { provider: 'sub2api', model: 'deepseek-v4.1-flash', messages: [] }
+    const deepseek = buildSub2ApiResponsesRequest(options as never, new Map(), modelEntry({ id: 'deepseek-v4.1-flash', vendor: 'deepseek', protocol: 'responses' }), { enabled: true, protocol: 'auto', accountProtocols: {}, enabledModelIds: null, contextWindowOverrides: {}, defaultReasoningEffort: null }, undefined, 'cache-key')
+    expect(deepseek).not.toHaveProperty('prompt_cache_key')
+    const gpt = buildSub2ApiResponsesRequest({ ...options, model: 'gpt-6.3-astra' } as never, new Map(), modelEntry({ id: 'gpt-6.3-astra', vendor: 'openai', protocol: 'responses' }), { enabled: true, protocol: 'auto', accountProtocols: {}, enabledModelIds: null, contextWindowOverrides: {}, defaultReasoningEffort: null }, undefined, 'cache-key')
+    expect(gpt.prompt_cache_key).toBe('cache-key')
   })
 
   it('parses text, reasoning, tool calls, cache usage and terminal state', () => {

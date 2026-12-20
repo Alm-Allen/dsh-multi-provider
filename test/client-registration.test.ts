@@ -314,9 +314,9 @@ describe('client registration', () => {
     expect(localeNamespaces).toContain('dsh-claude-api')
     expect(document.getElementById('dsh-claude-api-settings-style')).not.toBeNull()
 
-    // The only composer contribution is MOSBRIDGE's own balance capsule; the
-    // other lines stay without one.
-    expect(injectedSlots).toEqual(['plugins.bundle.config', 'conversation.input.right'])
+    // MOSBRIDGE's balance sits in the ambient status-bar dock next to activity
+    // and usage; the only remaining toolbar contribution is Vercel's quota.
+    expect(injectedSlots).toEqual(['plugins.bundle.config', 'conversation.composer.dock', 'conversation.input.right'])
     // Settings no longer carries a section of its own: every line lives in this
     // bundle, so their controls live on the bundle's own page on the Plugins page.
     expect(registrations.filter((registration) => registration.name === 'settings.section')).toEqual([])
@@ -331,10 +331,14 @@ describe('client registration', () => {
       }),
     ])
     expect(registrations.filter((registration) => registration.name === 'plugins.row.config')).toEqual([])
-    const quota = registrations.find((registration) => registration.name === 'conversation.input.right')
+    const quota = registrations.find((registration) => registration.name === 'conversation.composer.dock')
     expect(quota).toEqual(expect.objectContaining({
-      name: 'conversation.input.right', id: 'relayone-quota', order: 50, locale: 'dsh-relayone',
+      name: 'conversation.composer.dock', id: 'relayone-quota', order: 2, locale: 'dsh-relayone',
     }))
+    expect(registrations.filter((registration) => registration.name === 'conversation.composer.dock')).toHaveLength(1)
+    expect(registrations.filter((registration) => registration.name === 'conversation.input.right')).toEqual([
+      expect.objectContaining({ name: 'conversation.input.right', id: 'vercel-token-pass-quota', order: 64, locale: 'dsh-vercel-token-pass' }),
+    ])
     const injected = (quota!.inject as (sessionId: string) => Record<string, unknown>)('session-1')
     expect(directoryFor).toHaveBeenCalledWith('session-1')
     expect(injected.directory).toBe(directoryStore)
@@ -511,13 +515,13 @@ describe('client registration', () => {
       // The opening screen is the overview: one card per provider, in registry
       // order, and no provider section mounted underneath.
       const cards = [...container.querySelectorAll<HTMLElement>('.dsh-hub-card')]
-      expect(cards.map((card) => card.querySelector('.dsh-hub-card-name')?.textContent)).toEqual(['ChatGPT', 'Command Code', 'Kimi Code', 'MiniMax Code', 'GLM（ZCode 账号）', 'Claude', 'Claude API', 'Ollama', 'Step Code（Step Plan 订阅）', 'Cline Pass', 'Qoder（订阅）', 'OpenDesign', 'WorkBuddy', 'Qwen Token Plan（千问）', 'MOSBRIDGE', 'OpenCode Go（订阅）', 'LongCat', '千帆 Token Plan（百度）', 'Xiaomi MiMo Token Plan（小米）', '腾讯 TokenHub（Token Plan）', '阿里云百炼（Token Plan）', '火山方舟（Ark 套餐）', 'OpenCode Zen', 'GitHub Copilot（订阅）', 'Sub2API', 'ChatGPT API', 'Grok', '华为云 CodeArts（码道）'])
+      expect(cards.map((card) => card.querySelector('.dsh-hub-card-name')?.textContent)).toEqual(['ChatGPT', 'Command Code', 'Kimi Code', 'MiniMax Code', 'GLM（ZCode 账号）', 'Claude', 'Claude API', 'Ollama', 'Step Code（Step Plan 订阅）', 'Cline Pass', 'Qoder（订阅）', 'OpenDesign', 'WorkBuddy', 'Qwen Token Plan（千问）', 'MOSBRIDGE', 'OpenCode Go（订阅）', 'LongCat', '千帆 Token Plan（百度）', 'Xiaomi MiMo Token Plan（小米）', '腾讯 TokenHub（Token Plan）', '阿里云百炼（Token Plan）', '火山方舟（Ark 套餐）', 'OpenCode Zen', 'GitHub Copilot（订阅）', 'Sub2API', 'ChatGPT API', 'Grok', '华为云 CodeArts（码道）', 'Vercel Token Pass'])
       expect(container.querySelector('.dsh-hub-detail')).toBeNull()
       expect(container.querySelector('#dsh-codex-title')).toBeNull()
       // Every toggleable line renders a switch on its card; Ollama, which has
       // no enable switch on the host, renders none. Step Code joins the toggleable
       // side (it posts enabled to its own /settings like every other line).
-      expect(container.querySelectorAll('.dsh-hub-card [role="switch"]')).toHaveLength(27)
+      expect(container.querySelectorAll('.dsh-hub-card [role="switch"]')).toHaveLength(28)
       const ollamaCard = cards.find((card) => card.textContent?.includes('Ollama'))!
       expect(ollamaCard.querySelector('[role="switch"]')).toBeNull()
       // Annotations carry the account count from the aggregated overview.

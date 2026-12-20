@@ -14,11 +14,15 @@ import { ModelChecklist } from '../common/ModelChecklist.tsx'
 import { ContextWindowEditor } from '../common/ContextWindowEditor.tsx'
 import { formatCapacity } from '../common/format.ts'
 import { useLineDict } from '../common/line-locale.ts'
+import { formatEffortName } from '../../shared/effort-display-name.ts'
 import { LineProxySection } from '../common/LineProxySection.tsx'
 import { NS_ATP, zh, type AtpLocaleKey } from './locales.ts'
 import { atpCacheHitRatio, useAtpSection, type AtpSectionProps } from './useAtpSection.ts'
 
-const EFFORT_KEYS: Record<AtpReasoningEffort, AtpLocaleKey> = { none: 'effortNone', high: 'effortHigh' }
+const EFFORT_KEYS: Record<AtpReasoningEffort, AtpLocaleKey> = {
+  none: 'effortNone', minimal: 'effortMinimal', low: 'effortLow', medium: 'effortMedium',
+  high: 'effortHigh', xhigh: 'effortXhigh', max: 'effortMax',
+}
 const DEPLOYMENT_KEYS: Record<AtpDeploymentId, AtpLocaleKey> = { bailian: 'deploymentBailian', alibaba: 'deploymentAlibaba', qwencloud: 'deploymentQwencloud' }
 
 function more(title: string, lines: string[]): React.JSX.Element {
@@ -93,7 +97,7 @@ export function AlibabaTokenPlanSection(props: AtpSectionProps = {}): React.JSX.
     <section className="dsha-group dshatp-thinking">
       <div className="dsha-grouphead"><h3>{t.thinkingSection}</h3></div>
       <div className="dsha-pref-row"><div><strong>{t.defaultEffort}</strong><p className="dsha-muted">{t.effortHint}</p></div><select className="dsha-select" aria-label={t.defaultEffort} value={status?.defaultReasoningEffort ?? ''} disabled={busy !== null} onChange={event => { const value = event.currentTarget.value; void view.setDefaultEffort(isAtpReasoningEffort(value) ? value : null).catch(() => undefined) }}>
-        <option value="">{t.effortDefault}</option>{ATP_REASONING_EFFORTS.map(effort => <option key={effort} value={effort}>{t[EFFORT_KEYS[effort]]}</option>)}
+        <option value="">{t.effortDefault}</option>{ATP_REASONING_EFFORTS.map(effort => <option key={effort} value={effort}>{formatEffortName(t[EFFORT_KEYS[effort]])}</option>)}
       </select></div>
     </section>
 

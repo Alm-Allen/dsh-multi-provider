@@ -178,6 +178,7 @@ export const en: Record<HostLocaleKey, string> = {
   'provider.tencent-tokenhub': 'Tencent TokenHub (Token Plan)',
   'provider.alibaba-token-plan': 'Alibaba Cloud Bailian (Token Plan)',
   'provider.opencode-zen': 'OpenCode Zen',
+  'provider.vercel-token-pass': 'Vercel Token Pass',
   'provider.chatgpt-api': 'ChatGPT API',
   'provider.grok': 'Grok',
   'provider.sub2api': 'Sub2API',

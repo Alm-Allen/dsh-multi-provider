@@ -33,6 +33,8 @@ import { QoderSection } from '../qoder/QoderSection.tsx'
 import { QODER_PROVIDER_NAME, QODER_ROUTE_PREFIX } from '../../shared/qoder-contracts.ts'
 import { CodeartsSection } from '../codearts/CodeartsSection.tsx'
 import { CODEARTS_PROVIDER_NAME, CODEARTS_ROUTE_PREFIX } from '../../shared/codearts-contracts.ts'
+import { VercelTokenPassSection } from '../vercel-token-pass/VercelTokenPassSection.tsx'
+import { VERCEL_TOKEN_PASS_PROVIDER_NAME, VERCEL_TOKEN_PASS_ROUTE_PREFIX } from '../../shared/vercel-token-pass-contracts.ts'
 import { OpenDesignSection } from '../opendesign/OpenDesignSection.tsx'
 import { OPENDESIGN_PROVIDER_NAME, OPENDESIGN_ROUTE_PREFIX } from '../../shared/opendesign-contracts.ts'
 import { WorkBuddySection } from '../workbuddy/WorkBuddySection.tsx'
@@ -322,6 +324,11 @@ export const HUB_PROVIDERS: readonly HubProviderDescriptor[] = [
     id: 'codearts', proxyLine: 'codearts', name: CODEARTS_PROVIDER_NAME,
     setEnabled: (enabled) => postLineSettings(CODEARTS_ROUTE_PREFIX, { enabled }),
     renderDetail: ({ onModelChange }) => <CodeartsSection onModelChange={onModelChange} />,
+  },
+  {
+    id: 'vercel-token-pass', proxyLine: 'vercel-token-pass', name: VERCEL_TOKEN_PASS_PROVIDER_NAME,
+    setEnabled: (enabled) => postLineSettings(VERCEL_TOKEN_PASS_ROUTE_PREFIX, { enabled }),
+    renderDetail: ({ onModelChange }) => <VercelTokenPassSection onModelChange={onModelChange} />,
   },
 ]
 

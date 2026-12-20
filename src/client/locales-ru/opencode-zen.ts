@@ -36,6 +36,7 @@ export const dictionary: Record<ZenLocaleKey, string> = {
   effortLow: 'low',
   effortMedium: 'medium',
   effortHigh: 'high',
+  effortXhigh: 'xhigh',
   effortMax: 'max',
   modelsSection: 'Список моделей',
   modelsHint: 'Каталог берётся из живого списка апстрима; при холодном старте сначала читается локальный снимок.',

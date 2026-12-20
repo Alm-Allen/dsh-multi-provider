@@ -218,6 +218,11 @@ import { OpenCodeZenCatalogManager, OPENCODE_ZEN_MODEL_CATALOG, openCodeZenModel
 import { registerOpenCodeZenRoutes } from './host/opencode-zen/routes.ts'
 import { OpenCodeZenCredentialStore, OpenCodeZenSettingsStore } from './host/opencode-zen/token-store.ts'
 import { PROVIDER_ID as OPENCODE_ZEN_PROVIDER_ID, PROVIDER_NAME as OPENCODE_ZEN_PROVIDER_NAME } from './host/opencode-zen/types.ts'
+import { VercelTokenPassAdapter } from './host/vercel-token-pass/adapter.ts'
+import { VercelTokenPassCredentialStore, VercelTokenPassSettingsStore } from './host/vercel-token-pass/token-store.ts'
+import { VercelTokenPassCatalogManager, VERCEL_TOKEN_PASS_MODEL_CATALOG, vercelTokenPassModelOptions } from './host/vercel-token-pass/model-catalog.ts'
+import { registerVercelTokenPassRoutes } from './host/vercel-token-pass/routes.ts'
+import { VERCEL_TOKEN_PASS_PROVIDER_ID, VERCEL_TOKEN_PASS_PROVIDER_NAME } from './shared/vercel-token-pass-contracts.ts'
 import { CopilotAdapter } from './host/copilot/adapter.ts'
 import { CopilotAccountPool } from './host/copilot/account-pool.ts'
 import { CopilotCatalogManager } from './host/copilot/catalog-manager.ts'
@@ -1179,6 +1184,25 @@ export function apply(ctx: Context, pluginConfig: Config = {}): void {
     })
     void zenCatalog.warm(null).catch(() => undefined)
 
+    // Token Pass uses one encrypted Gateway key and a featured-only public catalog.
+    const vercelTokenPassStore = new VercelTokenPassCredentialStore()
+    const vercelTokenPassSettings = new VercelTokenPassSettingsStore()
+    const vercelTokenPassCatalog = new VercelTokenPassCatalogManager()
+    const vercelTokenPassAdapter = new VercelTokenPassAdapter(vercelTokenPassStore, vercelTokenPassSettings, vercelTokenPassCatalog, {
+      fetchFn: modelFetch[VERCEL_TOKEN_PASS_PROVIDER_ID],
+      attachments: ctx.attachments,
+      promptCache: promptCacheOverrides[VERCEL_TOKEN_PASS_PROVIDER_ID],
+    })
+    const vercelTokenPassClaim = claimProviderRoute(ctx, {
+      providerId: VERCEL_TOKEN_PASS_PROVIDER_ID, label: VERCEL_TOKEN_PASS_PROVIDER_NAME, adapter: vercelTokenPassAdapter,
+    })
+    const disposeVercelTokenPassRoutes = registerVercelTokenPassRoutes(ctx, vercelTokenPassStore, vercelTokenPassSettings, vercelTokenPassCatalog, {
+      fetchFn: proxyFetchFor(VERCEL_TOKEN_PASS_PROVIDER_ID),
+      serving: () => vercelTokenPassClaim.serving(),
+      conflict: () => vercelTokenPassClaim.conflict(),
+    })
+    void vercelTokenPassCatalog.restore().catch(() => undefined)
+
     const copilotPool = new CopilotAccountPool()
     const copilotSettings = new CopilotSettingsStore()
     const copilotSessions = new CopilotSessionTokenCache()
@@ -1864,6 +1888,22 @@ export function apply(ctx: Context, pluginConfig: Config = {}): void {
           }
         },
       },
+      {
+        id: 'vercel-token-pass', providerId: VERCEL_TOKEN_PASS_PROVIDER_ID, canToggle: true,
+        read: async () => {
+          const [current, credentials] = await Promise.all([vercelTokenPassSettings.read(), vercelTokenPassStore.read()])
+          const models = vercelTokenPassModelOptions(vercelTokenPassCatalog.snapshot().entries, current)
+          const enabled = models.filter(model => model.enabled)
+          return {
+            enabled: current.enabled,
+            accountCount: credentials === null ? 0 : 1,
+            authenticated: credentials !== null,
+            enabledModelCount: enabled.length,
+            totalModelCount: VERCEL_TOKEN_PASS_MODEL_CATALOG.length,
+            ...(enabled.length > 0 ? { modelIds: enabled.map(model => model.id) } : {}),
+          }
+        },
+      },
     ]
     const disposeHubOverview = registerHubOverviewRoutes(ctx, hubSources)
     const disposeAdapter = ctx.llm.registerAdapter([PROVIDER_ID], adapter)
@@ -1974,6 +2014,8 @@ export function apply(ctx: Context, pluginConfig: Config = {}): void {
       arkClaim.dispose()
       disposeZenRoutes()
       zenClaim.dispose()
+      disposeVercelTokenPassRoutes()
+      vercelTokenPassClaim.dispose()
       disposeCopilotRoutes()
       copilotClaim.dispose()
       disposeGrokRoutes()
@@ -2802,6 +2844,11 @@ export { registerOpenCodeZenRoutes } from './host/opencode-zen/routes.ts'
 export { OpenCodeZenCredentialStore, OpenCodeZenSettingsStore } from './host/opencode-zen/token-store.ts'
 export { OpenCodeZenCatalogManager, OPENCODE_ZEN_MODEL_CATALOG, openCodeZenModelOptions } from './host/opencode-zen/model-catalog.ts'
 export * from './shared/opencode-zen-contracts.ts'
+export { VercelTokenPassAdapter } from './host/vercel-token-pass/adapter.ts'
+export { VercelTokenPassCredentialStore, VercelTokenPassSettingsStore } from './host/vercel-token-pass/token-store.ts'
+export { VercelTokenPassCatalogManager } from './host/vercel-token-pass/model-catalog.ts'
+export { registerVercelTokenPassRoutes, getVercelTokenPassWebStatus } from './host/vercel-token-pass/routes.ts'
+export * from './shared/vercel-token-pass-contracts.ts'
 export { CopilotAdapter } from './host/copilot/adapter.ts'
 export { CopilotAccountPool } from './host/copilot/account-pool.ts'
 export { CopilotCatalogManager } from './host/copilot/catalog-manager.ts'

@@ -2,7 +2,7 @@
 
 面向 **DeepSeek Harness（DSH）** 的多订阅接入插件包。
 
-插件最初为接入 ChatGPT Plus / Pro / Business 订阅的 Codex 模型而建，现在是一个统一的多订阅服务中枢：在单一插件包内提供 **28 条相互隔离的模型供应线路**、跨平台加密多账号池、逐线路网络代理与额度展示。
+插件最初为接入 ChatGPT Plus / Pro / Business 订阅的 Codex 模型而建，现在是一个统一的多订阅服务中枢：在单一插件包内提供 **29 条相互隔离的模型供应线路**、跨平台加密多账号池、逐线路网络代理与额度展示。
 
 - **跨平台**：Windows、macOS、Linux（含无桌面密钥环的远程服务器部署模式）
 - **宿主面向**：当前最新 DSH 开发基线为 `@deepseek-ai/dsh` `0.3.0-rc.2`；不声明 DSH 版本兼容范围，也不做版本白名单校验
@@ -28,7 +28,7 @@
 
 ## 供应线路总览
 
-插件同时注册 **28 条相互隔离的供应线路**。每条线路拥有独立的 Provider ID、凭据存储、模型目录与上下文窗口覆盖；支持账号池的线路另有独立轮换策略。任意一条线路限流或故障均不影响其它线路。
+插件同时注册 **29 条相互隔离的供应线路**。每条线路拥有独立的 Provider ID、凭据存储、模型目录与上下文窗口覆盖；支持账号池的线路另有独立轮换策略。任意一条线路限流或故障均不影响其它线路。
 
 | Provider ID | 订阅 / 服务 | 传输协议 | 登录与凭据方式 | 模型目录来源 |
 | --- | --- | --- | --- | --- |
@@ -59,6 +59,7 @@
 | `chatgpt-api` | OpenAI API（原生 Responses） | OpenAI Responses | 加密账号池：每账号独立 API Key 与 Base URL，主备 / 轮询 / 粘性调度 | 实时 `/v1/models` + 凭据与端点隔离快照 + 随包兜底 |
 | `grok` | Grok（Grok Build 订阅与 xAI API） | Responses / Chat Completions（按目录 `apiBackend`，不含 Imagine 媒体） | Grok Build 设备码 OAuth / 只读导入 `~/.grok/auth.json` / xAI API Key；加密账号池 | 实时 `/v1/models` + 落盘快照 + 随包 Grok 4.6 / 4.5 |
 | `sub2api` | Sub2API（自托管中转网关） | Responses / Chat Completions / Anthropic Messages / Gemini（默认按模型自动选择） | 自托管部署 URL + API Key；加密账号池 | 当前 Key 的 `/v1/models`（三种 listing 形状）+ 账号隔离快照 |
+| `vercel-token-pass` | Vercel Token Pass | OpenAI Chat Completions | 单个 Vercel AI Gateway API Key（主机加密存储，无账号池） | 公开 AI Gateway `/v1/models` 的 Token Pass featured 模型 + 本地快照 + 随包 8 条兜底 |
 
 > **合规与风险提示**：
 > - `claude-subscription` 通过订阅 OAuth 凭据模拟官方 CLI 身份转发请求，与 Anthropic 现行服务条款存在冲突，未获官方授权，存在账号被限制或封禁的风险。
@@ -110,8 +111,8 @@
 - 支持保存多个 API Key，手动切换后，模型目录和余额都跟随当前选中的 Key。
 - **协议自动选择**：OpenAI 优先 `/v1/responses`，Claude 优先 `/v1/messages`，其余对话模型走 `/v1/chat/completions`；只在协议明确不支持且尚未产生流式输出时回退。设置页可选择线路默认协议并做账号级覆盖，手动锁定后严格按所选协议发送、不自动回退。
 - **动态目录**：可用模型由当前 Key 的 `/v1/models` 决定，公开 `/api/pricing` 只补充分组、端点与 vendor 元数据；快照按 Key 指纹隔离，内容变化才通知模型选择器。
-- **查看余额**：选用 MOSBRIDGE 模型后，输入框模型选择器左侧的胶囊优先显示当前 Key 的剩余金额。悬停可查看授予、已用与过期提示。页面可见时每 5 秒刷新一次，也可点击胶囊手动刷新。
-- **余额动效**：输入框和设置页首次显示余额时，数字依次滚入；刷新时只有新增或变化的数位滚动。开启系统的「减少动态效果」后，余额直接更新。
+- **查看余额**：选用 MOSBRIDGE 模型后，底部状态栏中**紧挨在上下文占用右侧**显示当前 Key 的余额数字：左侧是 Lucide Coins 图标，后面是钱币符号和余额，像这一栏其他元素一样使用普通文字样式，没有毛玻璃、渐变或阴影。它和缓存命中、上下文占用在同一条居中统计行里，间隔沿用全栏统一间距；同内容的隐藏同宽占位会抵消插入宽度，其他元素的位置不变。悬停可查看授予、已用与过期提示。页面可见时每 5 秒刷新一次，也可点击余额手动刷新。
+- **余额数字轮**：状态栏和设置页首次显示余额时，数字依次滚入；刷新时只有新增或变化的数位滚动。数字槽、货币符号与小数点共用同一个 20px 行高（随字号差值伸缩），动画只改 `transform` 和 `opacity`，结束后不留位移，跳动过程中与落定后都和缓存命中、上下文占用的数字保持同一水平线。开启系统的「减少动态效果」后，余额直接更新。
 - **会话粘性**：同一 Key、模型与 DSH 会话使用稳定的匿名标识，Responses 及 Chat 回退发送 `prompt_cache_key`，Anthropic Messages 发送 `metadata.user_id`。
 - **GPT 本地策略**：GPT-6.2 / 6.3 默认上下文 500K，其他已知 GPT 按目录值或 272K 水位；推理档位原值透传，覆盖值作为独立元数据显示，不改变模型名。支持的模型默认请求推理摘要，网关拒绝时自动降级为不带摘要的请求。
 

@@ -56,6 +56,7 @@ export const EXACT_MODEL_TIERS: Readonly<Record<string, ModelCapabilityTier>> = 
   'gemini-4-carbon': 'frontier',
   'gemini-4-argon': 'frontier',
   'gemini-4-hydrogen': 'standard',
+  'gemini-helium': 'standard',
 
   // Standard tier: balanced workhorses, earlier-gen flagships, and top open-weight models
   // (including strong open-weights like Kimi K3.1 Pro, DeepSeek V4.1 Flash, MiniMax M4, GLM-5.4
@@ -176,6 +177,7 @@ export const EXACT_MODEL_TIERS: Readonly<Record<string, ModelCapabilityTier>> = 
   'beam-1.0-501b-a23b': 'standard',
   'laguna-s-2.1': 'standard',
   'laguna-s-2.1-free': 'standard',
+  'ergo-1.0': 'standard',
   // DeepSeek V4 Pro & V4.1 Flash (large MoE, DeepSWE 74-77% / AA ~39.5) + V3.x / R1
   'deepseek-v4-pro': 'standard',
   'deepseek-v4-pro-0813': 'standard',

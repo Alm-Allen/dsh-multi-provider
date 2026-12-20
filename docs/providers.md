@@ -1,6 +1,6 @@
 # 供应线路完整指南与接口参考
 
-本文档详细记录 `@alm-allen/dsh-multi-provider` 接入的全部 **28 条供应线路**（Provider）的鉴权方式、协议细节、模型目录策略、多模态输入与思考档位映射、验证边界以及宿主 HTTP 路由表。
+本文档详细记录 `@alm-allen/dsh-multi-provider` 接入的全部 **29 条供应线路**（Provider）的鉴权方式、协议细节、模型目录策略、多模态输入与思考档位映射、验证边界以及宿主 HTTP 路由表。
 
 > 跨线路共用的号池调度、存储后端（`poolStorage`）、统一网络代理与环境变量详见 [部署配置与安全参考](configuration.md)。
 
@@ -38,6 +38,7 @@
 28. [Grok：`grok`](#28-grokgrok)
 29. [Sub2API：`sub2api`](#29-sub2apisub2api)
 30. [华为云 CodeArts（码道）：`codearts`](#30-华为云-codearts码道codearts)
+31. [Vercel Token Pass：`vercel-token-pass`](#31-vercel-token-passvercel-token-pass)
 
 ---
 
@@ -76,6 +77,7 @@
 | `grok` | Grok | OpenAI Chat Completions / Responses | Grok Build 设备码 OAuth / 只读导入 `~/.grok/auth.json` / xAI API Key；多账号池 | 实时 `/v1/models` + 落盘快照 + 随包 Grok 4.6/4.5 | `/grok/api` |
 | `sub2api` | Sub2API | Responses / Anthropic Messages / Gemini / Chat Completions（默认按模型自动选择） | 自托管 Base URL + API Key；加密账号池 | 当前 Key 实时 `/v1/models`（OpenAI / Anthropic / Gemini 三形状）+ 账号隔离快照 | `/sub2api/api` |
 | `opencode-go` | OpenCode Go（订阅） | 按目录逐模型：Chat Completions / Responses / Messages / Gemini generateContent | OpenCode Console API Key（可多个），独立账号池；`OPENCODE_API_KEY` 作为既有安装的单账号投影 | 当前账号 live `/v1/models` + 按账号隔离快照 | `/opencode-go/api` |
+| `vercel-token-pass` | Vercel Token Pass | OpenAI Chat Completions | 单个 Vercel AI Gateway API Key（主机加密存储，无账号池） | 公开 AI Gateway `/v1/models` 的 Token Pass featured 模型 + 本地快照 + 随包 8 条兜底 | `/vercel-token-pass/api` |
 
 > **合规与风险声明**：
 > - `claude-subscription` 使用订阅 OAuth 凭据模拟客户端身份转发请求，与 Anthropic 现行服务条款冲突，未获官方授权，存在账号受限或封禁风险。
@@ -404,8 +406,8 @@
 - **目录**：当前选中 Key 的 `GET /v1/models` 决定可用 id；公开 `/api/pricing` 只补充分组、端点、vendor 与媒体元数据。快照按 Key 指纹隔离，后台 TTL 刷新，内容变化才通知模型选择器。对话模型额外按厂商能力表显示上下文、输出上限、图片输入和思考档位（该线路的 DeepSeek 系列不接受图片输入，统一按纯文本显示）；目录外的未知 id 保持保守默认值。
 - **协议**：OpenAI 优先 `/v1/responses`，Claude 优先 `/v1/messages`，其他对话模型使用 `/v1/chat/completions`。仅明确协议不支持且在流输出前回退。
 - **额度**：通过官方 `GET /api/usage/token` 读取当前选中 Key 的授予、已用与剩余额度，结合 `/api/status` 的 `quota_per_unit` 显示百分比与美元；无限令牌与有限账户余额并存时取有效较小值。切换 Key 后会重新读取。
-- **输入框余额胶囊**：选用 MOSBRIDGE 模型时，模型选择器左侧优先显示折算后的剩余金额；无法折算时显示剩余百分比或额度。悬停可看授予、已用与过期提示，点击可手动刷新。页面可见时每 5 秒单独刷新余额，上一轮未结束则跳过本轮。
-- **数字轮转**：胶囊和设置页首次显示时，数字依次滚入；刷新时仅新增或变化的数位滚动，未变化的读数不重播。设置页的百分比和金额分别更新，货币符号、小数点和百分号保持静止。系统启用「减少动态效果」时直接显示最新读数。
+- **状态栏余额**：选用 MOSBRIDGE 模型时，底部状态栏（`conversation.composer.dock`）的居中统计行里，余额紧挨在上下文占用右侧并沿用全栏统一的 12px 间距显示：Lucide Coins 图标、货币符号与数字和该栏其他统计同为普通文字样式，无毛玻璃、渐变或阴影。同内容的隐藏同宽占位抵消插入宽度，缓存命中、上下文占用等原有元素的位置不变。无法折算时显示剩余百分比或额度。悬停可看授予、已用与过期提示，点击可手动刷新。页面可见时每 5 秒单独刷新余额，上一轮未结束则跳过本轮。
+- **数字轮转**：状态栏和设置页首次显示时，数字依次滚入；刷新时仅新增或变化的数位滚动，未变化的读数不重播。数字槽、货币符号、小数点和百分号共用同一行高（`20px + 字号差值`），数字使用 `tabular-nums`；进入动画用 `backwards` 填充、只改 `transform`/`opacity`，结束后无残留位移，跳动过程和落定后都保持同一基线。设置页的百分比和金额分别更新。系统启用「减少动态效果」时直接显示最新读数。
 - **会话粘性**：同一 Key、模型和 DSH 会话使用稳定的匿名标识：Responses 及 GPT 的 Chat 回退发送 `prompt_cache_key`，Anthropic Messages 发送 `metadata.user_id`。身份不明或辅助请求不共用主会话键。是否复用渠道取决于网关配置；缓存读取量以实际 `usage` 为准。
 - **GPT 本地策略**：GPT-6.2 / 6.3 默认上下文 500K，其他已知 GPT-6 / GPT-5 按目录值或 272K 水位；完整推理档位原值透传，覆盖值作为独立元数据显示，不改变模型名。支持的模型在 Responses 面请求 `reasoning.summary: 'auto'`，网关明确拒绝时只重试一次不带摘要的请求。
 - **路由**：`GET status`、`PUT/DELETE credentials`、`POST accounts`（`add` / `test` / `use` / `set-primary` / `set-alias` / `delete` / `clear-cooldown`）、`GET/PATCH settings`、`POST catalog/refresh`、`POST quota/refresh`、`POST connection/test`；写操作全部同源校验。号池存在时旧的 `PUT credentials` 等价于 `add`（先验证再入库）。
@@ -789,3 +791,14 @@
 所有写操作校验 `Origin` 与 `Host` 同源。
 
 - **验证边界**：登录、签名与聊天端点来自上游 dsh-codearts 1.4.18 与 CodeArts2API 的公开实现；本工作区没有华为云账号，真实登录与聊天未做外网验收。离线侧覆盖 mapper、签名/协议形状、adapter 与设置卡共 30 个用例，外加俄语字典与包完整性检查。
+
+---
+
+## 31. Vercel Token Pass：`vercel-token-pass`
+
+- **鉴权与凭据**：单个 Vercel AI Gateway API Key，以 `Authorization: Bearer` 发送；只存宿主加密凭据（`$DSH_HOME/storages/vercel-token-pass-credentials.json`），无 OAuth、无账号池。设置页提醒普通 AI Gateway Key 可能按 Gateway 余额计费，需要创建限定 Token Pass 的 Key；连接测试只确认 Key 与路由可用，不证明计费归属。
+- **协议与请求**：固定发 `https://ai-gateway.vercel.sh/v1/chat/completions`（OpenAI Chat Completions）。带稳定的 `x-session-affinity`；`cacheEnabled` 开启时发送 `caching: 'auto'` 并参与前缀协调。推理档位支持 `none/low/medium/high/xhigh/max`，按模型声明发 `reasoning.effort`；图片 detail 支持 `low/auto/high`。
+- **模型目录**：公开 AI Gateway `/v1/models` 只补充 Vercel 文档列出的 Token Pass featured 模型（内置 8 条：Kimi K3、Kimi K3.1 Pro、GLM 5.3、GLM 5.3 Flash、DeepSeek V4.1 Flash 三款（含 1017、1214 快照）、Amazon Ergo 1.0），不把按量付费模型加入。5 分钟本地快照 + 随包兜底，未保存 Key 也能刷新。设置卡支持模型勾选、默认思考档位、逐模型上下文窗口覆盖、图片 detail、自动缓存标记与缓存统计。
+- **额度**：没有 API Key 可读的 Token Pass 额度接口，`quotaSupported: false`；设置卡明确说明，不画额度条也不显示余额。输入框右侧只显示缓存命中率徽标（60 秒刷新）。
+- **宿主路由（`/vercel-token-pass/api`）**：`GET /status`、`GET/POST/PATCH /settings`、`PUT/POST/DELETE /credentials`、`POST /connection/test`、`POST /catalog/refresh`、`POST /cache/reset`；所有写操作校验 `Origin` 与 `Host` 同源。
+- **验证边界**：离线覆盖目录、mapper、路由、设置存储与设置卡；没有真实 Vercel Key，真实网关调用未做外网验收。
