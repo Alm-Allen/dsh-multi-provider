@@ -2,10 +2,13 @@ import React from 'react'
 import {
   QIANWEN_CACHE_TTLS,
   QIANWEN_IMAGE_DETAILS,
+  QIANWEN_QUOTA_SOURCES,
   QIANWEN_REASONING_EFFORTS,
   isQianwenCacheTtl,
   isQianwenImageDetail,
   isQianwenReasoningEffort,
+  isQianwenQuotaSource,
+  type QianwenQuotaFailureCode,
   type QianwenReasoningEffort,
 } from '../../shared/qianwen-token-plan-contracts.ts'
 import { ModelChecklist } from '../common/ModelChecklist.tsx'
@@ -13,6 +16,7 @@ import { ContextWindowEditor } from '../common/ContextWindowEditor.tsx'
 import { formatCapacity } from '../common/format.ts'
 import { LineProxySection } from '../common/LineProxySection.tsx'
 import { useLineDict } from '../common/line-locale.ts'
+import { formatQianwenCredit } from './quota-format.ts'
 import { NS_QIANWEN, zh, type QianwenLocaleKey } from './locales.ts'
 import { useQianwenSection, type QianwenSectionProps } from './useQianwenSection.ts'
 
@@ -24,6 +28,20 @@ function more(title: string, lines: string[]): React.JSX.Element {
   return <details className="dshqw-details"><summary>{title}</summary>{lines.map(line => <p key={line}>{line}</p>)}</details>
 }
 
+const QUOTA_FAILURE_KEYS: Record<QianwenQuotaFailureCode, QianwenLocaleKey> = {
+  'cli-missing': 'quotaCliMissing',
+  'cli-unauthenticated': 'quotaCliUnauthenticated',
+  'cli-timeout': 'quotaCliTimeout',
+  'cli-failed': 'quotaCliFailed',
+  'cli-no-quota': 'quotaCliNoQuota',
+  'cookie-missing': 'quotaCookieMissing',
+  'cookie-failed': 'quotaCookieFailed',
+}
+
+function quotaPercentText(value: number): string {
+  return Number.isInteger(value) ? String(value) : String(Number(value.toFixed(2)))
+}
+
 export function QianwenTokenPlanSection(props: QianwenSectionProps = {}): React.JSX.Element {
   const t = useLineDict(NS_QIANWEN, zh)
   const view = useQianwenSection(props)
@@ -31,6 +49,7 @@ export function QianwenTokenPlanSection(props: QianwenSectionProps = {}): React.
   if (view.loading && status === null) return <div className="dsha-empty">{t.loading}</div>
   const models = status?.models ?? []
   const enabledModels = models.filter(model => model.enabled)
+  const quota = view.quota
   return <div className="dsha-page dshqw-page" data-provider="qianwen-token-plan">
     <section className="dsha-group dshqw-account">
       <div className="dsha-grouphead"><h3>{t.title}</h3><div className="dsha-actions">
@@ -47,6 +66,60 @@ export function QianwenTokenPlanSection(props: QianwenSectionProps = {}): React.
       </div>
       <p className="dsha-muted">{status?.serving === false && status.conflict ? t.routeConflict.replace('{detail}', status.conflict) : t.routeOwned}</p>
       {view.connection !== null && <p className={view.connection.connected ? 'dsha-muted' : 'dsha-notice'}>{view.connection.connected ? t.connectionOk + ' · ' + t.latency.replace('{ms}', String(view.connection.latencyMs)) : t.connectionFailed + ': ' + (view.connection.error ?? '—')}</p>}
+    </section>
+
+    <section className="dsha-group dshqw-quota">
+      <div className="dsha-grouphead"><h3>{t.quotaSection}</h3><div className="dsha-actions">
+        <button className="dsha-btn" disabled={view.quotaLoading} onClick={() => void view.refreshQuota()}>{view.quotaLoading ? t.quotaRefreshing : t.quotaRefresh}</button>
+      </div></div>
+      <p className="dsha-muted">{t.quotaDesc}</p>
+      <div className="dsha-pref-row">
+        <div><strong>{t.quotaSourceSection}</strong><p className="dsha-muted">{t.quotaSourceHint}</p></div>
+        <select className="dsha-select" aria-label={t.quotaSourceSection} value={status?.quotaSource ?? 'cli'} disabled={busy !== null} onChange={event => { if (isQianwenQuotaSource(event.currentTarget.value)) void view.setQuotaSource(event.currentTarget.value) }}>
+          {QIANWEN_QUOTA_SOURCES.map(source => <option key={source} value={source}>{source === 'cli' ? t.quotaSourceCliOption : t.quotaSourceCookieOption}</option>)}
+        </select>
+      </div>
+      {status?.quotaSource === 'cli' && <div className="dshqw-quota-cli-login">
+        <p className="dsha-muted">{t.quotaCliLoginDesc}</p>
+        <div className="dsha-actions">
+          {view.loginState?.status === 'already'
+            ? <button className="dsha-btn" disabled={busy !== null} onClick={() => void view.startCliLogin(true)}>{busy === 'cli-login' ? t.quotaCliLoginStarting : t.quotaCliLoginSwitch}</button>
+            : <button className="dsha-btn" disabled={busy !== null || view.loginState?.status === 'pending'} onClick={() => void view.startCliLogin()}>{busy === 'cli-login' ? t.quotaCliLoginStarting : t.quotaCliLogin}</button>}
+          {view.loginState?.status === 'pending' && view.loginState.authUrl !== undefined && <a href={view.loginState.authUrl} target="_blank" rel="noreferrer">{t.quotaCliLoginOpen}</a>}
+        </div>
+        {view.loginState?.status === 'pending' && <p className="dsha-notice">{t.quotaCliLoginWaiting}</p>}
+        {view.loginState?.status === 'complete' && <p className="dsha-muted">{t.quotaCliLoginComplete}</p>}
+        {view.loginState?.status === 'already' && <p className="dsha-notice">{t.quotaCliLoginAlready}</p>}
+        {view.loginState?.status === 'error' && view.loginState.error !== undefined && <p className="dsha-notice">{view.loginState.error}</p>}
+      </div>}
+      {quota?.ok === true && <div className="dshqw-quota-card" data-quota-source={quota.source}>
+        <div className="dshqw-quota-main">
+          <strong className="dshqw-quota-remaining">{t.quotaRemaining.replace('{credits}', formatQianwenCredit(quota.remainingCredits) ?? '—')}</strong>
+          {quota.totalCredits !== null && <span className="dsha-muted">{t.quotaTotal.replace('{credits}', formatQianwenCredit(quota.totalCredits) ?? quota.totalCredits)}</span>}
+        </div>
+        {quota.usedPercent !== null && <div className="dshqw-quota-meter">
+          <span className="dshqw-quota-bar"><span className="dshqw-quota-fill" style={{ width: Math.min(100, Math.max(0, quota.usedPercent)) + '%' }} /></span>
+          <span>{t.quotaUsed.replace('{percent}', quotaPercentText(quota.usedPercent))}</span>
+        </div>}
+        <div className="dshqw-quota-meta">
+          {quota.planName !== null && <span>{t.quotaPlan.replace('{plan}', quota.planName)}</span>}
+          {quota.status !== null && <span>{t.quotaStatus.replace('{status}', quota.status)}</span>}
+          {quota.resetsAt !== null && <span>{t.quotaReset.replace('{time}', new Date(quota.resetsAt).toLocaleString())}</span>}
+          <span>{t.quotaChecked.replace('{time}', new Date(quota.checkedAt).toLocaleString())}</span>
+          <span>{quota.source === 'cli' ? t.quotaSourceCli : t.quotaSourceCookie}</span>
+        </div>
+      </div>}
+      {quota?.ok === false && <div className="dsha-notice dshqw-quota-unavailable">{t[QUOTA_FAILURE_KEYS[quota.code]]}</div>}
+      {status?.quotaSource === 'cookie' && <div className="dshqw-quota-cookie">
+        <strong>{t.quotaCookieSection}</strong>
+        <p className="dsha-muted">{t.quotaCookieDesc}</p>
+        <div className="dsha-empty">{status?.consoleCookieConfigured ? t.quotaCookieConfigured : t.quotaCookieMissing}</div>
+        <div className="dshqw-key-row">
+          <input className="dsha-select" type="password" autoComplete="off" aria-label={t.quotaCookieLabel} placeholder={t.quotaCookiePlaceholder} value={view.consoleCookieValue} disabled={busy !== null || !status?.authenticated} onChange={event => view.setConsoleCookieValue(event.currentTarget.value)} />
+          <button className="dsha-btn" disabled={busy !== null || !status?.authenticated || view.consoleCookieValue.trim() === ''} onClick={() => void view.saveConsoleCookie()}>{busy === 'console-cookie' ? t.quotaCookieSaving : t.quotaCookieSave}</button>
+        </div>
+        {status?.consoleCookieConfigured && <div className="dsha-actions"><button className="dsha-btn" disabled={busy !== null} onClick={() => void view.removeConsoleCookie()}>{busy === 'clear-console-cookie' ? t.quotaCookieRemoving : t.quotaCookieRemove}</button></div>}
+      </div>}
     </section>
 
     <section className="dsha-group dshqw-cache">

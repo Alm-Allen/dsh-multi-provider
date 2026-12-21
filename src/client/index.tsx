@@ -41,6 +41,7 @@ import { installWorkBuddyStyles } from './workbuddy/styles.ts'
 import { WorkBuddyComposerQuota } from './workbuddy/WorkBuddyComposerQuota.tsx'
 import { dictionaries as qianwenDicts, NS_QIANWEN, type QianwenLocaleKey } from './qianwen-token-plan/locales.ts'
 import { installQianwenStyles } from './qianwen-token-plan/styles.ts'
+import { QianwenTokenPlanComposerQuota } from './qianwen-token-plan/QianwenTokenPlanComposerQuota.tsx'
 import { dictionaries as relayOneDicts, NS_RELAYONE, type RelayOneLocaleKey } from './relayone/locales.ts'
 import { installRelayOneStyles } from './relayone/styles.ts'
 import { RelayOneComposerQuota } from './relayone/RelayOneComposerQuota.tsx'
@@ -75,6 +76,9 @@ import { installGrokStyles } from './grok/styles.ts'
 import { VercelTokenPassComposerQuota } from './vercel-token-pass/VercelTokenPassComposerQuota.tsx'
 import { dictionaries as vercelTokenPassDicts, NS_VERCEL_TOKEN_PASS, type VercelTokenPassLocaleKey } from './vercel-token-pass/locales.ts'
 import { installVercelTokenPassStyles } from './vercel-token-pass/styles.ts'
+import { ComposioSection } from './composio/ComposioSection.tsx'
+import { dictionaries as composioDicts, NS_COMPOSIO, type ComposioLocaleKey } from './composio/locales.ts'
+import { installComposioStyles } from './composio/styles.ts'
 
 declare module '@deepseek-ai/dsh-client-ui-slots' {
   /**
@@ -109,6 +113,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
     'dsh-qianfan-token-plan': QianfanLocaleKey
     'dsh-xiaomi-mimo': XiaomiMimoLocaleKey
     'dsh-vercel-token-pass': VercelTokenPassLocaleKey
+    'dsh-composio': ComposioLocaleKey
   }
 
   /**
@@ -298,10 +303,15 @@ ctx.effect(() => installHostLocaleMirror(ctx.locale), 'dsh-multi-provider: host 
     return () => {}
   }, 'dsh-codearts: styles')
   ctx.effect(() => ctx.locale.register(NS_VERCEL_TOKEN_PASS, vercelTokenPassDicts), 'dsh-vercel-token-pass: dictionaries')
+  ctx.effect(() => ctx.locale.register(NS_COMPOSIO, composioDicts), 'dsh-composio: dictionaries')
   ctx.effect(() => {
     installVercelTokenPassStyles()
     return () => {}
   }, 'dsh-vercel-token-pass: styles')
+  ctx.effect(() => {
+    installComposioStyles()
+    return () => {}
+  }, 'dsh-composio: styles')
   // Badge variants the shared account-pool card adds on top of each provider's
   // own stylesheet; additive, so it never restyles an existing tab.
   ctx.effect(() => {
@@ -383,6 +393,20 @@ ctx.effect(() => installHostLocaleMirror(ctx.locale), 'dsh-multi-provider: host 
       }
     },
   }, WorkBuddyComposerQuota))
+  // 千问套餐积分余额也排在输入框下方同一统计栏，只显示所选 Qwen 模型所属套餐的剩余 Credits
+  ctx.slots.inject('conversation.composer.dock', () => ctx.slots.register({
+    name: 'conversation.composer.dock',
+    id: 'qianwen-token-plan-quota',
+    order: 4,
+    locale: NS_QIANWEN,
+    inject: (sessionId) => {
+      const directory = ctx.modelDirectories.directoryFor(sessionId as SessionId)
+      return {
+        directory: directory.store,
+        loadModelDirectory: () => { void directory.load().catch(() => undefined) },
+      }
+    },
+  }, QianwenTokenPlanComposerQuota))
   ctx.slots.inject('conversation.input.right', () => ctx.slots.register({
     name: 'conversation.input.right',
     id: 'vercel-token-pass-quota',

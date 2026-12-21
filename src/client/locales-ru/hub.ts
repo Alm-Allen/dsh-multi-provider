@@ -243,6 +243,7 @@ export const dictionary: Record<LocaleKey, string> = {
   'cardName.volcengine-ark': 'Volcengine Ark (план Ark)',
   'cardName.codearts': 'Huawei Cloud CodeArts',
   'cardName.vercel-token-pass': 'Vercel Token Pass',
+  'cardName.composio': 'Composio Sandbox (экспериментально)',
     modelChecklistCount: 'Включено {count}/{total}',
   codeRunTitle: 'Код',
   codeRunOutput: 'Вывод',

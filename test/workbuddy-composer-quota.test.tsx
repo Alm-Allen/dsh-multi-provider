@@ -4,6 +4,7 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import type { ModelDirectoryState } from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import { WorkBuddyComposerQuota, formatWorkBuddyCreditBalance, selectWorkBuddyBalanceFacts } from '../src/client/workbuddy/WorkBuddyComposerQuota.tsx'
+import { notifyWorkBuddyAccountChanged } from '../src/client/workbuddy/account-change.ts'
 import { installWorkBuddyStyles } from '../src/client/workbuddy/styles.ts'
 import { zh } from '../src/client/workbuddy/locales.ts'
 import type { WorkBuddyAccountQuota, WorkBuddyWebStatus } from '../src/shared/workbuddy-contracts.ts'
@@ -242,6 +243,18 @@ describe('WorkBuddyComposerQuota', () => {
     await vi.waitFor(() => expect(container.querySelector('.dsh-wb-quota-value')?.textContent).toBe('777'))
     await act(async () => { release?.(Response.json({ ok: true, value: statusOf(quota({ remainingCredits: 111 })) })) })
     expect(container.querySelector('.dsh-wb-quota-value')?.textContent).toBe('777')
+  })
+
+  it('invalidates the old balance and re-reads when the WorkBuddy account switches', async () => {
+    let remaining = 4321
+    const fetchMock = vi.fn(async () => Response.json({ ok: true, value: statusOf(quota({ remainingCredits: remaining })) })) as typeof fetch
+    globalThis.fetch = fetchMock
+    await mount()
+    await vi.waitFor(() => expect(container.querySelector('.dsh-wb-quota-value')?.textContent).toBe('4321'))
+    remaining = 9876
+    await act(async () => { notifyWorkBuddyAccountChanged() })
+    await vi.waitFor(() => expect(container.querySelector('.dsh-wb-quota-value')?.textContent).toBe('9876'))
+    expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 
   it('turns a failed first read into a retryable dash and recovers on click', async () => {

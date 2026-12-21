@@ -3,6 +3,9 @@ import type {
   QianwenCacheStatsDto,
   QianwenConnectionDto,
   QianwenImageDetail,
+  QianwenQuotaDto,
+  QianwenQuotaSource,
+  QianwenLoginStateDto,
   QianwenReasoningEffort,
   QianwenSettingsUpdateDto,
   QianwenStatusDto,
@@ -20,11 +23,15 @@ export function qianwenCacheHitRatio(stats: QianwenCacheStatsDto | null): number
 
 export function useQianwenSection({ onModelChange }: QianwenSectionProps = {}) {
   const [status, setStatus] = useState<QianwenStatusDto | null>(null)
+  const [quota, setQuota] = useState<QianwenQuotaDto | null>(null)
+  const [quotaLoading, setQuotaLoading] = useState(false)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [connection, setConnection] = useState<QianwenConnectionDto | null>(null)
   const [keyValue, setKeyValue] = useState('')
+  const [consoleCookieValue, setConsoleCookieValue] = useState('')
+  const [loginState, setLoginState] = useState<QianwenLoginStateDto | null>(null)
   const [contextDrafts, setContextDrafts] = useState<Record<string, string>>({})
   const [savingModel, setSavingModel] = useState<string | null>(null)
   const [pixelsDraft, setPixelsDraft] = useState('')
@@ -46,6 +53,23 @@ export function useQianwenSection({ onModelChange }: QianwenSectionProps = {}) {
     document.addEventListener('visibilitychange', visible)
     return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', visible) }
   }, [loadStatus])
+  const refreshQuota = useCallback(async () => {
+    setQuotaLoading(true); setError(null)
+    try { setQuota(await get<QianwenQuotaDto>('/quota')) }
+    catch (cause) { setError(messageOf(cause)) }
+    finally { setQuotaLoading(false) }
+  }, [])
+  useEffect(() => { void refreshQuota() }, [refreshQuota])
+  useEffect(() => {
+    if (loginState?.status !== 'pending') return
+    const timer = window.setInterval(() => {
+      void get<QianwenLoginStateDto>('/login/status').then(next => {
+        setLoginState(next)
+        if (next.status === 'complete') { void loadStatus(true); void refreshQuota() }
+      }).catch(() => undefined)
+    }, 1500)
+    return () => window.clearInterval(timer)
+  }, [loginState?.status, loadStatus, refreshQuota])
   const update = useCallback(async (patch: QianwenSettingsUpdateDto, label = 'settings') => {
     setBusy(label); setError(null)
     try {
@@ -78,6 +102,41 @@ export function useQianwenSection({ onModelChange }: QianwenSectionProps = {}) {
     setBusy('connection'); setError(null)
     try { setConnection(await post<QianwenConnectionDto>('/connection', {})) }
     catch (cause) { setError(messageOf(cause)) }
+    finally { setBusy(null) }
+  }, [])
+  /** The Cookie is sent once to the host and kept out of status DTOs and page text. */
+  const saveConsoleCookie = useCallback(async () => {
+    const cookie = consoleCookieValue.trim()
+    if (cookie === '') return
+    setBusy('console-cookie'); setError(null)
+    try {
+      adopt(await request<QianwenStatusDto>('/console-cookie', { method: 'PUT', body: JSON.stringify({ cookie }) }))
+      setConsoleCookieValue('')
+      await refreshQuota()
+    } catch (cause) { setError(messageOf(cause)) }
+    finally { setBusy(null) }
+  }, [adopt, consoleCookieValue, refreshQuota])
+  const removeConsoleCookie = useCallback(async () => {
+    setBusy('clear-console-cookie'); setError(null)
+    try {
+      adopt(await request<QianwenStatusDto>('/console-cookie', { method: 'DELETE' }))
+      await refreshQuota()
+    } catch (cause) { setError(messageOf(cause)) }
+    finally { setBusy(null) }
+  }, [adopt, refreshQuota])
+  const setQuotaSource = useCallback(async (quotaSource: QianwenQuotaSource) => {
+    setQuota(null); setError(null)
+    try { await update({ quotaSource }, 'quota-source'); await refreshQuota() }
+    catch { /* update already exposed the error */ }
+  }, [update, refreshQuota])
+  const startCliLogin = useCallback(async (relogin = false) => {
+    setError(null); setBusy('cli-login')
+    try {
+      const next = await post<QianwenLoginStateDto>('/login', relogin ? { relogin: true } : {})
+      setLoginState(next)
+      if (next.authUrl !== undefined && typeof window !== 'undefined' && typeof window.open === 'function') window.open(next.authUrl, '_blank', 'noopener,noreferrer')
+      if (next.status === 'error' && next.error !== undefined) setError(next.error)
+    } catch (cause) { setError(messageOf(cause)) }
     finally { setBusy(null) }
   }, [])
   const toggleModel = useCallback((id: string, enabled: boolean) => {
@@ -117,10 +176,10 @@ export function useQianwenSection({ onModelChange }: QianwenSectionProps = {}) {
     try { await update({ maxPixels: value }, 'pixels') } catch { /* exposed */ }
   }, [pixelsDraft, update])
   return {
-    status, loading, busy, error, connection, keyValue, contextDrafts, savingModel, pixelsDraft,
-    setKeyValue, setPixelsDraft,
+    status, quota, quotaLoading, loading, busy, error, connection, keyValue, consoleCookieValue, loginState, contextDrafts, savingModel, pixelsDraft,
+    setKeyValue, setConsoleCookieValue, setPixelsDraft, refreshQuota, setQuotaSource,
     setContextDraft: (id: string, draft: string) => setContextDrafts(current => ({ ...current, [id]: draft })),
-    saveKey, removeKey, testConnection, update, toggleModel, setAllModels,
+    saveKey, removeKey, testConnection, saveConsoleCookie, removeConsoleCookie, update, toggleModel, setAllModels, startCliLogin,
     saveContextWindow, resetContextWindow, resetAllContextWindows, savePixels,
     setDefaultEffort: (defaultReasoningEffort: QianwenReasoningEffort | null) => update({ defaultReasoningEffort }, 'effort'),
     setImageDetail: (imageDetail: QianwenImageDetail) => update({ imageDetail }, 'vision'),

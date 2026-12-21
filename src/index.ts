@@ -224,6 +224,11 @@ import { VercelTokenPassCredentialStore, VercelTokenPassSettingsStore } from './
 import { VercelTokenPassCatalogManager, VERCEL_TOKEN_PASS_MODEL_CATALOG, vercelTokenPassModelOptions } from './host/vercel-token-pass/model-catalog.ts'
 import { registerVercelTokenPassRoutes } from './host/vercel-token-pass/routes.ts'
 import { VERCEL_TOKEN_PASS_PROVIDER_ID, VERCEL_TOKEN_PASS_PROVIDER_NAME } from './shared/vercel-token-pass-contracts.ts'
+import { ComposioAdapter } from './host/composio/adapter.ts'
+import { ComposioCredentialStore, ComposioSettingsStore } from './host/composio/token-store.ts'
+import { COMPOSIO_MODEL_CATALOG, catalogModelOptions as composioCatalogModelOptions } from './host/composio/model-catalog.ts'
+import { registerComposioRoutes } from './host/composio/routes.ts'
+import { COMPOSIO_PROVIDER_ID, COMPOSIO_PROVIDER_NAME } from './shared/composio-contracts.ts'
 import { CopilotAdapter } from './host/copilot/adapter.ts'
 import { CopilotAccountPool } from './host/copilot/account-pool.ts'
 import { CopilotCatalogManager } from './host/copilot/catalog-manager.ts'
@@ -1210,6 +1215,22 @@ export function apply(ctx: Context, pluginConfig: Config = {}): void {
     })
     void vercelTokenPassCatalog.restore().catch(() => undefined)
 
+    // Composio: experimental Arena bridge with per-model image input and a local-tool text protocol.
+    const composioStore = new ComposioCredentialStore()
+    const composioSettings = new ComposioSettingsStore()
+    const composioAdapter = new ComposioAdapter(composioStore, composioSettings, {
+      fetchFn: modelFetch[COMPOSIO_PROVIDER_ID],
+      attachments: ctx.attachments,
+    })
+    const composioClaim = claimProviderRoute(ctx, {
+      providerId: COMPOSIO_PROVIDER_ID, label: COMPOSIO_PROVIDER_NAME, adapter: composioAdapter,
+    })
+    const disposeComposioRoutes = registerComposioRoutes(ctx, composioStore, composioSettings, {
+      fetchFn: proxyFetchFor(COMPOSIO_PROVIDER_ID),
+      serving: () => composioClaim.serving(),
+      conflict: () => composioClaim.conflict(),
+    })
+
     const copilotPool = new CopilotAccountPool()
     const copilotSettings = new CopilotSettingsStore()
     const copilotSessions = new CopilotSessionTokenCache()
@@ -1911,6 +1932,22 @@ export function apply(ctx: Context, pluginConfig: Config = {}): void {
           }
         },
       },
+      {
+        id: 'composio', providerId: COMPOSIO_PROVIDER_ID, canToggle: true,
+        read: async () => {
+          const [current, credentials] = await Promise.all([composioSettings.read(), composioStore.read()])
+          const models = composioCatalogModelOptions(current)
+          const enabled = models.filter(model => model.enabled)
+          return {
+            enabled: current.enabled,
+            accountCount: credentials === null ? 0 : 1,
+            authenticated: credentials !== null,
+            enabledModelCount: enabled.length,
+            totalModelCount: COMPOSIO_MODEL_CATALOG.length,
+            ...(enabled.length > 0 ? { modelIds: enabled.map(model => model.id) } : {}),
+          }
+        },
+      },
     ]
     const disposeHubOverview = registerHubOverviewRoutes(ctx, hubSources)
     const disposeAdapter = ctx.llm.registerAdapter([PROVIDER_ID], adapter)
@@ -2023,6 +2060,8 @@ export function apply(ctx: Context, pluginConfig: Config = {}): void {
       zenClaim.dispose()
       disposeVercelTokenPassRoutes()
       vercelTokenPassClaim.dispose()
+      disposeComposioRoutes()
+      composioClaim.dispose()
       disposeCopilotRoutes()
       copilotClaim.dispose()
       disposeGrokRoutes()
@@ -2856,6 +2895,12 @@ export { VercelTokenPassCredentialStore, VercelTokenPassSettingsStore } from './
 export { VercelTokenPassCatalogManager } from './host/vercel-token-pass/model-catalog.ts'
 export { registerVercelTokenPassRoutes, getVercelTokenPassWebStatus } from './host/vercel-token-pass/routes.ts'
 export * from './shared/vercel-token-pass-contracts.ts'
+export { ComposioAdapter } from './host/composio/adapter.ts'
+export { ComposioConversationStore } from './host/composio/conversation-store.ts'
+export { ComposioCredentialStore, ComposioSettingsStore } from './host/composio/token-store.ts'
+export { COMPOSIO_MODEL_CATALOG, catalogModelOptions as composioCatalogModelOptions } from './host/composio/model-catalog.ts'
+export { registerComposioRoutes, getComposioWebStatus } from './host/composio/routes.ts'
+export * from './shared/composio-contracts.ts'
 export { CopilotAdapter } from './host/copilot/adapter.ts'
 export { CopilotAccountPool } from './host/copilot/account-pool.ts'
 export { CopilotCatalogManager } from './host/copilot/catalog-manager.ts'

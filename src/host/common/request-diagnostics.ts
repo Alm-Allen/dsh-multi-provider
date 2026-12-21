@@ -62,6 +62,7 @@ export const DIAGNOSTIC_PROVIDERS = [
   // 华为云 CodeArts（码道）：注册点，缺了它这条线路静默失去诊断日志。
   'codearts',
   'vercel-token-pass',
+  'composio',
 ] as const
 
 export type DiagnosticProviderId = (typeof DIAGNOSTIC_PROVIDERS)[number]

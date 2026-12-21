@@ -31,6 +31,7 @@ import { formatCapacity, parsePositiveCapacity } from '../common/format.ts'
 import { createLineApi } from '../common/line-api.ts'
 import { useLineDict } from '../common/line-locale.ts'
 import { createQuotaFollowUp, type QuotaFollowUp } from '../common/quota-follow-up.ts'
+import { notifyWorkBuddyAccountChanged } from './account-change.ts'
 import { NS_WORKBUDDY, zh } from './locales.ts'
 
 const API = '/workbuddy/api'
@@ -401,6 +402,7 @@ export function useWorkBuddySection({ onModelChange, loadModelDirectory }: WorkB
                   method: 'POST',
                   body: JSON.stringify({ selectedAccountId: poll.accountId }),
                 })
+                notifyWorkBuddyAccountChanged()
               }
               await loadStatus()
               notifyChange()
@@ -446,6 +448,10 @@ export function useWorkBuddySection({ onModelChange, loadModelDirectory }: WorkB
         body: JSON.stringify({ action, accountId }),
       })
       setStatus(normalizeStatus(updated))
+      if (action === 'set-primary') {
+        notifyWorkBuddyAccountChanged()
+        await loadStatus()
+      }
       notifyChange()
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))

@@ -4,16 +4,31 @@ All notable changes to this package are recorded here.
 
 ## Unreleased
 
+## 1.59.0 - 2026-12-21
+
 ### Added
 
+- **Composio Arena provider line (experimental).** Added the `composio` provider line: a Dashboard Arena bridge over a host-encrypted Dashboard session (`orgSlug` + `wos-session`), with 13 per-model context windows, reasoning ladders, image-input declarations and per-model output budgets. An existing DSH conversation reuses its remote conversation and sends only new messages and images; the local-tool text bridge lets a model request DSH tools without native tool support. This is an experimental, non-public web interface rather than a stable public model API.
+- **Composio image input.** Twelve of the thirteen Dashboard Arena models accept conversation images and multiple images (PNG, JPEG, GIF, WebP); DeepSeek V4 Pro stays text-only. Images ride the new message and are not re-sent on continuation; a rebuilt remote conversation resends the full context with its images.
+- **Composio local tool calls.** Models can request DSH-provided local tools through a controlled text protocol. DSH applies its normal permission and approval flow; results and failures go back as text. Undeclared or malformed replies are never executed; the adapter asks the same remote conversation to correct them up to twice and folds rejected-turn usage into the report.
+- **Composio conversation reuse.** The host keeps a private `sessionId` → remote conversation mapping, sends only messages and images not yet in the cloud, and rebuilds the remote conversation on 404. Other failures keep the mapping so a retry does not create extra conversations.
+- **Qwen Token Plan plan balance source and page login.** The settings page now stores a user-selected source (`cli` or `cookie`) and `GET /quota` reads only that source; a failed source never falls back to the other. The official Qwen CLI source reads `subscription tokenplan status` and fills the absolute total from `subscription tokenplan list`; it also adds an in-page official Device Flow login (`POST /login`, `GET /login/status`); the console Cookie source stays manual and encrypted. Errors are coded; no zero balance or estimate is fabricated. The composer dock also shows the remaining Credits as a Lucide Coins capsule, rounded to one decimal for display only; an already-authenticated retry returns an already state and offers an explicit Switch Qwen account action that logs out first.
 - **WorkBuddy account routing and credit details.** Per-account model allow/deny rules and the optional "prefer credits expiring today" preference now participate in account selection and retry with the same hard-constraint boundaries; quota snapshots expose earliest-expiring and per-batch credit details, and the settings UI can edit both controls.
 - **WorkBuddy growth task progress.** A read-only task scanner caches snapshots for 60 seconds, coalesces concurrent reads and keeps the last successful snapshot with a stale marker when a refresh fails; routes and a collapsible settings card expose the progress.
-- **WorkBuddy composer credit balance.** When a WorkBuddy model is selected, the centred status-bar dock shows a Lucide Coins icon and the selected account's `remainingCredits` as a bare integer without a currency symbol. Hover shows the account and read time via DSH's native Tooltip; click forces a quota refresh, the status poll stays on the cached `/status` path, and a quotaRefreshing answer gets a bounded follow-up.
+- **WorkBuddy composer credit balance.** When a WorkBuddy model is selected, the centred status-bar dock shows a Lucide Coins icon and the currently used account's `remainingCredits` as a bare integer without a currency symbol. Hover shows the account and read time via DSH's native Tooltip; click forces a quota refresh, the status poll stays on the cached `/status` path, and a quotaRefreshing answer gets a bounded follow-up.
 
 ### Changed
 
 - **WorkBuddy credential renewal.** Desktop CodeBuddy credentials are read-only to the plugin (no refresh or write-back); plugin-managed accounts share a per-account, per-generation single-flight renewal that only commits the current token generation. Account pool, check-in and adapter retries follow the shared flow.
 - **Composer balance tooltips.** WorkBuddy and MOSBRIDGE now use the DSH native Tooltip for their status-bar balance hints instead of the browser's default title bubble.
+
+### Fixed
+
+- **Composio local-tool prompt duplication and retry conversations.** The full local-tool protocol is injected only once per remote conversation; later tool-catalog changes update that conversation instead of repeating the whole protocol. Transient request failures keep the continuation mapping so a retry does not start a new remote conversation.
+- **Composio hidden-tool calls.** When a model tries an undeclared top-level tool such as `apply_patch`, no call is executed: the same remote conversation is asked to retry with an allowed tool, up to two corrections; if it still cannot recover the turn fails, with usage from rejected turns included.
+- **WorkBuddy balance after account switch.** The composer balance snapshot now invalidates and re-reads when the effective account changes instead of keeping the old account's number until the next poll; the settings card also reloads the new account immediately after `set-primary`.
+- **WorkBuddy balance follows the active account.** Every status and quota refresh reads only the account pool's `activeAccountId`; a lingering `selectedAccountId` is ignored and no other account's snapshot is shown. The previous snapshot is invalidated when the account changes.
+- **Qwen Token Plan CLI balance parsing.** The CLI source now reads the real `qianwen subscription tokenplan status --format json` shape (`individual.tiers[].usedPct/remainingPct/resetAt`) and fills `totalCredits` from `qianwen subscription tokenplan list` for the current plan; `usage summary` is a consumption report and is no longer misread as a balance.
 
 ## 1.54.0 - 2026-12-20
 

@@ -2,7 +2,7 @@
 
 面向 **DeepSeek Harness（DSH）** 的多订阅接入插件包。
 
-插件最初为接入 ChatGPT Plus / Pro / Business 订阅的 Codex 模型而建，现在是一个统一的多订阅服务中枢：在单一插件包内提供 **29 条相互隔离的模型供应线路**、跨平台加密多账号池、逐线路网络代理与额度展示。
+插件最初为接入 ChatGPT Plus / Pro / Business 订阅的 Codex 模型而建，现在是一个统一的多订阅服务中枢：在单一插件包内提供 **30 条相互隔离的模型供应线路**、跨平台加密多账号池、逐线路网络代理与额度展示。
 
 - **跨平台**：Windows、macOS、Linux（含无桌面密钥环的远程服务器部署模式）
 - **宿主面向**：当前最新 DSH 开发基线为 `@deepseek-ai/dsh` `0.3.0-rc.2`；不声明 DSH 版本兼容范围，也不做版本白名单校验
@@ -28,7 +28,7 @@
 
 ## 供应线路总览
 
-插件同时注册 **29 条相互隔离的供应线路**。每条线路拥有独立的 Provider ID、凭据存储、模型目录与上下文窗口覆盖；支持账号池的线路另有独立轮换策略。任意一条线路限流或故障均不影响其它线路。
+插件同时注册 **30 条相互隔离的供应线路**。每条线路拥有独立的 Provider ID、凭据存储、模型目录与上下文窗口覆盖；支持账号池的线路另有独立轮换策略。任意一条线路限流或故障均不影响其它线路。
 
 | Provider ID | 订阅 / 服务 | 传输协议 | 登录与凭据方式 | 模型目录来源 |
 | --- | --- | --- | --- | --- |
@@ -60,6 +60,7 @@
 | `grok` | Grok（Grok Build 订阅与 xAI API） | Responses / Chat Completions（按目录 `apiBackend`，不含 Imagine 媒体） | Grok Build 设备码 OAuth / 只读导入 `~/.grok/auth.json` / xAI API Key；加密账号池 | 实时 `/v1/models` + 落盘快照 + 随包 Grok 4.6 / 4.5 |
 | `sub2api` | Sub2API（自托管中转网关） | Responses / Chat Completions / Anthropic Messages / Gemini（默认按模型自动选择） | 自托管部署 URL + API Key；加密账号池 | 当前 Key 的 `/v1/models`（三种 listing 形状）+ 账号隔离快照 |
 | `vercel-token-pass` | Vercel Token Pass | OpenAI Chat Completions | 单个 Vercel AI Gateway API Key（主机加密存储，无账号池） | 公开 AI Gateway `/v1/models` 的 Token Pass featured 模型 + 本地快照 + 随包 8 条兜底 |
+| `composio` | Composio Arena（实验） | OpenAI Chat Completions（`/api/arena` AI SDK SSE） | Composio Dashboard 登录会话（`orgSlug` + `wos-session`，主机加密，无账号池） | Dashboard Arena 13 个模型 + 逐模型推理档位与图片能力声明 + 本地预算；[设计与边界](docs/composio-line-plan.md) |
 
 > **合规与风险提示**：
 > - `claude-subscription` 通过订阅 OAuth 凭据模拟官方 CLI 身份转发请求，与 Anthropic 现行服务条款存在冲突，未获官方授权，存在账号被限制或封禁的风险。
@@ -104,7 +105,8 @@
 - **显式缓存**：自动断点加最多三个手动 `prompt_cache_breakpoint`，用户可选 5 分钟或 1 小时档，不与 `cache_control` 混用。
 - **密文回放**：Qwen4-Max 默认启用 CoT 摘要与 `encrypted_content` 同模型回放，跨模型不复用密文。
 - **推理与预算**：七档 `none/minimal/low/medium/high/xhigh/max` 原样透传，绝不自动降档，也不与 `thinking_budget` 同时发送；`max_completion_tokens` 限制思考与回答的总量。
-- **视觉与统计**：图片支持 `detail=low/auto/high` 与可选 `max_pixels`；设置页展示本机缓存读、未命中、5m/1h 写、思考 Token 与密文回放诊断。没有公开可验证的剩余额度接口，因此不显示余额或伪造百分比。
+- **视觉与统计**：图片支持 `detail=low/auto/high` 与可选 `max_pixels`；设置页展示本机缓存读、未命中、5m/1h 写、思考 Token 与密文回放诊断。
+- **套餐余额**：设置页在「官方 Qwen CLI」和「控制台 Cookie」之间二选一并持久化，`GET /quota` 只查询所选来源；该来源失败时直接报出失败码，不自动尝试另一种来源。CLI 来源读取 `qianwen subscription tokenplan status --format json` 的当前个人套餐状态（套餐名、状态、已用百分比、重置时间），再用 `qianwen subscription tokenplan list --format json` 的当前套餐 `quotaWindows.totalCredits` 补总额度并按 `remainingPct` 算剩余 Credits，并可在设置页发起 Qwen 官方设备授权登录（打开返回的验证网址，插件轮询至完成），不必在终端手动运行 `qianwen auth login`。控制台 Cookie 来源继续读取只读控制台网关并显示同一组字段，Cookie 仍由用户粘贴并加密保存。并在输入框下方的状态栏显示剩余 Credits 和 Lucide Coins 图标（超过一位小数时四舍五入到一位）；失败不伪造 0% 或估算值。
 
 ### 5. MOSBRIDGE：动态分组与三协议中转
 

@@ -113,7 +113,7 @@ export interface SingleKeyRoutesConfig<
   getStatus: () => Promise<TStatus>
   resetCacheStats: () => void
   invalidApiKeyError: () => string
-  buildCredentials: (apiKey: string, body: Record<string, unknown>) => TCreds
+  buildCredentials: (apiKey: string, body: Record<string, unknown>) => TCreds | Promise<TCreds>
   parseSettingsPatch: (body: Record<string, unknown>) => TPatch
   testConnection: () => Promise<unknown>
   readQuota?: () => Promise<unknown>
@@ -183,7 +183,7 @@ export function registerSingleKeyRoutes<
           const body = await readRequestJson(request)
           const apiKey = typeof body.apiKey === 'string' ? body.apiKey.trim() : ''
           if (apiKey === '' || apiKey.length > 4096) throw new Error(config.invalidApiKeyError())
-          const credentials = config.buildCredentials(apiKey, body)
+          const credentials = await config.buildCredentials(apiKey, body)
           await config.store.write(credentials)
           config.resetCacheStats()
           config.onCredentialsSaved?.(credentials)

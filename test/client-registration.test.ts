@@ -314,9 +314,9 @@ describe('client registration', () => {
     expect(localeNamespaces).toContain('dsh-claude-api')
     expect(document.getElementById('dsh-claude-api-settings-style')).not.toBeNull()
 
-    // MOSBRIDGE and WorkBuddy balances sit in the ambient status-bar dock next
+    // MOSBRIDGE, WorkBuddy and Qwen balances sit in the ambient status-bar dock next
     // to activity and usage; the only remaining toolbar contribution is Vercel's quota.
-    expect(injectedSlots).toEqual(['plugins.bundle.config', 'conversation.composer.dock', 'conversation.composer.dock', 'conversation.input.right'])
+    expect(injectedSlots).toEqual(['plugins.bundle.config', 'conversation.composer.dock', 'conversation.composer.dock', 'conversation.composer.dock', 'conversation.input.right'])
     // Settings no longer carries a section of its own: every line lives in this
     // bundle, so their controls live on the bundle's own page on the Plugins page.
     expect(registrations.filter((registration) => registration.name === 'settings.section')).toEqual([])
@@ -339,7 +339,11 @@ describe('client registration', () => {
     expect(workbuddyQuota).toEqual(expect.objectContaining({
       name: 'conversation.composer.dock', id: 'workbuddy-quota', order: 3, locale: 'dsh-workbuddy',
     }))
-    expect(registrations.filter((registration) => registration.name === 'conversation.composer.dock')).toHaveLength(2)
+    const qianwenQuota = registrations.find((registration) => registration.name === 'conversation.composer.dock' && registration.id === 'qianwen-token-plan-quota')
+    expect(qianwenQuota).toEqual(expect.objectContaining({
+      name: 'conversation.composer.dock', id: 'qianwen-token-plan-quota', order: 4, locale: 'dsh-qianwen-token-plan',
+    }))
+    expect(registrations.filter((registration) => registration.name === 'conversation.composer.dock')).toHaveLength(3)
     expect(registrations.filter((registration) => registration.name === 'conversation.input.right')).toEqual([
       expect.objectContaining({ name: 'conversation.input.right', id: 'vercel-token-pass-quota', order: 64, locale: 'dsh-vercel-token-pass' }),
     ])
@@ -359,7 +363,7 @@ describe('client registration', () => {
   })
 
   it('hosts every subscription provider behind an overview hub on one plugin page', async () => {
-    const TAB_IDS = ['chatgpt', 'command-code', 'kimi-code', 'minimax-code', 'glm-coding-plan', 'claude', 'claude-api', 'ollama', 'step-code', 'cline-pass', 'qoder', 'opendesign', 'workbuddy', 'qianwen-token-plan', 'relayone', 'opencode-go'] as const
+    const TAB_IDS = ['chatgpt', 'command-code', 'kimi-code', 'minimax-code', 'glm-coding-plan', 'claude', 'claude-api', 'ollama', 'step-code', 'cline-pass', 'qoder', 'opendesign', 'workbuddy', 'qianwen-token-plan', 'relayone', 'opencode-go', 'composio'] as const
     const originalActEnvironment = globalThis.IS_REACT_ACT_ENVIRONMENT
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     const originalFetch = globalThis.fetch
@@ -524,13 +528,13 @@ describe('client registration', () => {
       // The opening screen is the overview: one card per provider, in registry
       // order, and no provider section mounted underneath.
       const cards = [...container.querySelectorAll<HTMLElement>('.dsh-hub-card')]
-      expect(cards.map((card) => card.querySelector('.dsh-hub-card-name')?.textContent)).toEqual(['ChatGPT', 'Command Code', 'Kimi Code', 'MiniMax Code', 'GLM（ZCode 账号）', 'Claude', 'Claude API', 'Ollama', 'Step Code（Step Plan 订阅）', 'Cline Pass', 'Qoder（订阅）', 'OpenDesign', 'WorkBuddy', 'Qwen Token Plan（千问）', 'MOSBRIDGE', 'OpenCode Go（订阅）', 'LongCat', '千帆 Token Plan（百度）', 'Xiaomi MiMo Token Plan（小米）', '腾讯 TokenHub（Token Plan）', '阿里云百炼（Token Plan）', '火山方舟（Ark 套餐）', 'OpenCode Zen', 'GitHub Copilot（订阅）', 'Sub2API', 'ChatGPT API', 'Grok', '华为云 CodeArts（码道）', 'Vercel Token Pass'])
+      expect(cards.map((card) => card.querySelector('.dsh-hub-card-name')?.textContent)).toEqual(['ChatGPT', 'Command Code', 'Kimi Code', 'MiniMax Code', 'GLM（ZCode 账号）', 'Claude', 'Claude API', 'Ollama', 'Step Code（Step Plan 订阅）', 'Cline Pass', 'Qoder（订阅）', 'OpenDesign', 'WorkBuddy', 'Qwen Token Plan（千问）', 'MOSBRIDGE', 'OpenCode Go（订阅）', 'LongCat', '千帆 Token Plan（百度）', 'Xiaomi MiMo Token Plan（小米）', '腾讯 TokenHub（Token Plan）', '阿里云百炼（Token Plan）', '火山方舟（Ark 套餐）', 'OpenCode Zen', 'GitHub Copilot（订阅）', 'Sub2API', 'ChatGPT API', 'Grok', '华为云 CodeArts（码道）', 'Vercel Token Pass', 'Composio Sandbox（实验）'])
       expect(container.querySelector('.dsh-hub-detail')).toBeNull()
       expect(container.querySelector('#dsh-codex-title')).toBeNull()
       // Every toggleable line renders a switch on its card; Ollama, which has
       // no enable switch on the host, renders none. Step Code joins the toggleable
       // side (it posts enabled to its own /settings like every other line).
-      expect(container.querySelectorAll('.dsh-hub-card [role="switch"]')).toHaveLength(28)
+      expect(container.querySelectorAll('.dsh-hub-card [role="switch"]')).toHaveLength(29)
       const ollamaCard = cards.find((card) => card.textContent?.includes('Ollama'))!
       expect(ollamaCard.querySelector('[role="switch"]')).toBeNull()
       // Annotations carry the account count from the aggregated overview.

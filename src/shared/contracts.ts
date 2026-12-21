@@ -226,6 +226,7 @@ export const LINE_PROXY_PROVIDER_IDS = [
   'sub2api',
   'codearts',
   'vercel-token-pass',
+  'composio',
 ] as const
 
 export type LineProxyProviderId = typeof LINE_PROXY_PROVIDER_IDS[number]

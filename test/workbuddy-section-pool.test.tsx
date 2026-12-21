@@ -19,6 +19,7 @@ import { createElement } from 'react'
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { WorkBuddySection } from '../src/client/workbuddy/WorkBuddySection.tsx'
+import { subscribeWorkBuddyAccountChanged } from '../src/client/workbuddy/account-change.ts'
 import { accountPoolZh as poolZh } from '../src/client/common/account-pool-labels.ts'
 import { zh } from '../src/client/workbuddy/locales.ts'
 
@@ -343,6 +344,8 @@ describe('WorkBuddy settings card', () => {
   })
 
   it('promotes another account through the provider accounts route', async () => {
+    let switches = 0
+    const stopWatchingSwitch = subscribeWorkBuddyAccountChanged(() => { switches += 1 })
     const calls: Array<{ url: string; body: unknown }> = []
     globalThis.fetch = vi.fn(async (url: unknown, init?: RequestInit) => {
       calls.push({ url: String(url), body: init?.body === undefined ? undefined : JSON.parse(String(init.body)) })
@@ -368,6 +371,8 @@ describe('WorkBuddy settings card', () => {
       url: '/workbuddy/api/accounts/action',
       body: { action: 'set-primary', accountId: 'cn:u2' },
     })
+    expect(switches).toBe(1)
+    stopWatchingSwitch()
   })
 
   it('keeps the settings card mounted while editing reserve credits', async () => {

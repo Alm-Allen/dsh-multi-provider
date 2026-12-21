@@ -7,6 +7,7 @@ import type { SnapshotStore } from '../store.ts'
 import { useStore } from '../common/use-store.ts'
 import { createLineApi } from '../common/line-api.ts'
 import { createQuotaFollowUp, type QuotaFollowUp } from '../common/quota-follow-up.ts'
+import { subscribeWorkBuddyAccountChanged } from './account-change.ts'
 import { NS_WORKBUDDY, zh, type WorkBuddyLocaleKey } from './locales.ts'
 import WorkBuddyQuotaReel from './WorkBuddyQuotaReel.tsx'
 
@@ -132,6 +133,7 @@ export function WorkBuddyComposerQuota({ directory, loadModelDirectory, t }: Pro
   const modelState = useStore(directory)
   const [snapshot, setSnapshot] = useState<BalanceSnapshot | null>(null)
   const [loading, setLoading] = useState(false)
+  const [accountRevision, setAccountRevision] = useState(0)
   const mountedRef = useRef(false)
   const inFlightRef = useRef<'status' | 'quota' | null>(null)
   /** 状态回答带 quotaRefreshing 时，按有限次数追查新的快照 */
@@ -139,7 +141,12 @@ export function WorkBuddyComposerQuota({ directory, loadModelDirectory, t }: Pro
   const sequenceRef = useRef(0)
   const stateRef = useRef(modelState)
   stateRef.current = modelState
-  const selectionKey = workBuddySelectionKey(modelState)
+  const accountRevisionRef = useRef(accountRevision)
+  accountRevisionRef.current = accountRevision
+  const modelSelectionKey = workBuddySelectionKey(modelState)
+  // The status bar's old snapshot is keyed only by provider/model; switching
+  // WorkBuddy's selected account keeps both yet changes whose credits these are.
+  const selectionKey = modelSelectionKey === null ? null : modelSelectionKey + '\u0000account:' + String(accountRevision)
   const isSelected = selectionKey !== null
   const active = snapshot !== null && snapshot.selectionKey === selectionKey ? snapshot : null
   const status = active?.status ?? null
@@ -156,6 +163,7 @@ export function WorkBuddyComposerQuota({ directory, loadModelDirectory, t }: Pro
       sequenceRef.current += 1
     }
   }, [])
+  useEffect(() => subscribeWorkBuddyAccountChanged(() => { setAccountRevision(value => value + 1) }), [])
 
   const fetchStatus = useCallback(async (trigger: 'check' | 'poll' | 'click') => {
     if (!mountedRef.current || selectionKey === null) return
@@ -164,7 +172,8 @@ export function WorkBuddyComposerQuota({ directory, loadModelDirectory, t }: Pro
     if (inFlightRef.current === 'status' && trigger !== 'click') return
     const context = selectionKey
     const sequence = ++sequenceRef.current
-    const isCurrent = () => mountedRef.current && sequence === sequenceRef.current && workBuddySelectionKey(stateRef.current) === context
+    const isCurrent = () => mountedRef.current && sequence === sequenceRef.current
+      && workBuddySelectionKey(stateRef.current) + '\u0000account:' + String(accountRevisionRef.current) === context
     inFlightRef.current = trigger === 'click' ? 'quota' : 'status'
     setLoading(true)
     try {

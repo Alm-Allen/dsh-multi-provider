@@ -246,3 +246,7 @@ MOSBRIDGE 在设置卡粘贴 API Key，可以添加多个，并在账号卡片�
 Claude API 在设置卡粘贴单个 API Key；端点默认官方地址，可改为任意 http/https origin。可配置对话模型勾选（未设置跟随目录、显式空选为全不启用）、上下文窗口覆盖、默认推理等级、缓存时长 5m/1h、快速模式、服务端压缩开关与独立代理。
 
 客户端版本由两条 Claude 线路共享。后台仍读取 npm latest，但只有代码已登记对应 cch 种子的版本才进入候选；未知版本继续使用最后的已验证组合。两条线路各自最近一次活动都超过其记住的缓存 TTL 后才切换，活跃线路会阻止另一线路单独升级。`DSH_CLAUDE_CLI_VERSION` / `DSH_CLAUDE_API_CLI_VERSION` 是同一 pin 的兼容别名，冲突时明确报错；未知 pin 需成对设置 `DSH_CLAUDE_CCH_SEED`。压缩块、版本缓存与模型能力记忆（`claude-api-capability-memory.json`，端点+模型为键、7 天过期）位于 `$DSH_HOME/storages`，属主可读写；服务端压缩对任何路由到本线路的压缩请求生效，上游拒绝时同调用退回客户端压缩。
+
+## Composio Arena（实验）
+
+`composio` 使用 Composio Dashboard 登录会话（`orgSlug` + `wos-session`，作为 JSON 保存）而非项目 API Key；会话保存在主机加密凭据存储中，设置位于 `$DSH_HOME/storages/composio-settings.json`。各模型使用真实上下文与安全的默认输出预算；本地估算按文本长度及每张图片 1,600 tokens 预留，覆盖上下文最小 4,416。12 个视觉模型可接收 PNG、JPEG、GIF 或 WebP 图片，DeepSeek V4 Pro 仅接受文本；Cookie 仅在主机侧发往 Dashboard，不能放进聊天、预设或客户端配置。详见 [Composio 实验线路](composio-line-plan.md)。

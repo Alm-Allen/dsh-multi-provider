@@ -1,6 +1,6 @@
 # 供应线路完整指南与接口参考
 
-本文档详细记录 `@alm-allen/dsh-multi-provider` 接入的全部 **29 条供应线路**（Provider）的鉴权方式、协议细节、模型目录策略、多模态输入与思考档位映射、验证边界以及宿主 HTTP 路由表。
+本文档详细记录 `@alm-allen/dsh-multi-provider` 接入的全部 **30 条供应线路**（Provider）的鉴权方式、协议细节、模型目录策略、多模态输入与思考档位映射、验证边界以及宿主 HTTP 路由表。
 
 > 跨线路共用的号池调度、存储后端（`poolStorage`）、统一网络代理与环境变量详见 [部署配置与安全参考](configuration.md)。
 
@@ -362,7 +362,7 @@
   - **可自选的协议**：设置页提供「API 协议」，默认「自动」按模型系列选择，手动锁定后严格按所选协议发送、不自动回退；账号可单独选择跟随线路、自动或具体协议。
   - **额度与选号**：国区额度卡和账号卡片显示仍有余量的积分中最早到期的一批及剩余积分（每日签到包取 `CycleEndTime`，其他包取 `DeductionEndTime`，只统计 `Status = 0` 且 `CycleCapacityRemainPrecise > 0`）；混合号池的模型请求优先可用国际区账号，全部不可用才回退国区，手动固定仍优先。折叠明细按到期时间列出全部有效批次、今日及 7 日汇总，同一时刻合并、按 UTC+8 自然日汇总；国际区不显示这类积分到期时间。
   - 「优先消耗今日到期积分」默认关闭；开启后仅在现有合格候选的同层内偏好今日仍有正余额积分到期的账号，已过期首包不会遮住后续今日批次。固定账号、国际区优先、模型规则、隐藏、风控、冷却、tried 与额度护栏均不被绕过。
-  - **状态栏积分余额**：选用 WorkBuddy 模型时，底部状态栏（`conversation.composer.dock`）的居中统计行在上下文占用右侧显示 Lucide Coins 图标和已选账号的 `remainingCredits` 原始数字，不带美元、人民币或其他货币符号；悬停使用 DSH 原生 Tooltip 气泡显示账号昵称（没有昵称时用账号 id）与读取时间，页面可见时每 60 秒只读 `GET /status` 的缓存快照，状态回答带 `quotaRefreshing` 时按有限次数追查新快照；点击才强制刷新（`POST /quota`）。该数字只表示设置页所选账号（未固定时为第一个可见账号）的余额，不是当前请求实际消耗的账号，也不是全账号总余额。
+  - **状态栏积分余额**：选用 WorkBuddy 模型时，底部状态栏（`conversation.composer.dock`）的居中统计行在上下文占用右侧显示 Lucide Coins 图标和当前在用账号的 `remainingCredits` 原始数字，不带美元、人民币或其他货币符号；悬停使用 DSH 原生 Tooltip 气泡显示账号昵称（没有昵称时用账号 id）与读取时间，页面可见时每 60 秒只读 `GET /status` 的缓存快照，状态回答带 `quotaRefreshing` 时按有限次数追查新快照；点击才强制刷新（`POST /quota`）。该数字表示当前在用账号的余额：每次刷新只认账号池的 `activeAccountId`（当前实际在用账号），即使 `selectedAccountId` 残留旧值也不采用；没有 `activeAccountId` 时不显示无依据的余额，没有账号池的单账号路径才沿用旧选择，不是全账号总余额；切换账号时旧快照立即失效并重新读取，不等下一轮 60 秒轮询。
   - **账号模型规则**：可为每个账号配置静态黑/白名单；多个黑名单取并集，多个白名单取并集，黑名单优先，未分配账号的规则不生效。规则与其他硬约束一起参与选路和重试判断；其他约束下确有候选但全部被规则挡住时返回不可重试的 400，不伪装成冷却或凭据失效。
   - **成长任务进度**：设置卡折叠区可按需只读扫描，缓存 60 秒并合并并发读取，手动刷新独立原子保存快照；读取失败会保留并标记该账号的上次成功快照。
   - 针对上游 `11128` 渠道校验实现窄指纹修正与单次头部指令搬移记忆；遇到 `11140` 账号受限立即停用该账号，若 30 分钟内第二个不同账号再遇 `11140`，整个号池自动熔断暂停 **30 分钟**以保护剩余账号。
@@ -396,12 +396,13 @@
 - **模型**：随包静态能力表，共 24 个文本与视觉理解条目：Qwen4、Qwen3.8/3.7/3.6、DeepSeek V4、GLM 5.x、团队版 Kimi K2 与 MiniMax-M2.5，以及 Auto 动态路由；图像/语音/视频生成专用模型不混入 Chat Completions。目录不调用 `/models` 远程发现，也不落目录快照，离线回退就是这张表。`deepseek-v4.1-flash-1214` 是官方 2026-12-15 新上线的 Token Plan 快照，按独立 ID 保留；官方 2026-10-27 升级公告说明别名 `deepseek-v4.1-flash` 指向 `deepseek-v4.1-flash-1017`，两者不互相覆盖。stable Qwen4 输出上限 262,144，preview 采用官方 DSH 指南的保守 131,072。旧三模型默认选择经版本化迁移扩展到全目录，显式用户选择不变。
 - **思考与缓存**：七档 `none/minimal/low/medium/high/xhigh/max` 原样透传，绝不自动降档或同时发送 `thinking_budget`；`max_completion_tokens` 限制思考与回答总量。Qwen4-Max 默认启用 CoT 摘要和 encrypted_content 同模型回放，跨模型不复用密文。
 - **显式缓存**：自动断点加最多三个手动 `prompt_cache_breakpoint`，用户选 5m/1h；不混用 `cache_control`。冷启动 singleflight 与静态前缀排序已接入。
-- **视觉与统计**：图片 `detail=low/auto/high` 和可选 `max_pixels`；展示本机缓存读、未命中、5m/1h 写、思考 Token 和密文回放诊断。没有公开可验证的剩余 Credits API，所以不显示余额、金额或伪造的 0%。
+- **视觉与统计**：图片 `detail=low/auto/high` 和可选 `max_pixels`；展示本机缓存读、未命中、5m/1h 写、思考 Token 和密文回放诊断。
+- **套餐余额**：设置里的 `quotaSource` 取 `cli` 或 `cookie`（默认 `cli`），`GET /quota` 只用所选那一种：失败直接返回 `{ok:false, source, code, checkedAt}`，不再回退或带 `attempts`。`cli` 执行固定 `qianwen subscription tokenplan status --format json`（15 秒、不经过 shell）并解析 `individual` 的 `name`、`status`、`tiers[].usedPct`、`remainingPct`、`resetAt`；当该输出没有绝对额度时，再执行 `qianwen subscription tokenplan list --format json`，按 `currentPlan` 找当前套餐的 `quotaWindows[].totalCredits`，以 `remainingPct` 算 `remainingCredits`（不能把 `usage summary` 的 `token_plan_usage` 历史消耗当余额）。设置页可发起官方 Qwen CLI 的 Device Flow：`POST /login` 调 `qianwen auth login --init-only --format json` 并返回 `verification_url`，前端只打开一次该网址，宿主后台跑 `qianwen auth login --complete --format json`（310 秒上限），`GET /login/status` 供界面轮询；成功后凭据由官方 CLI 自己保存，不经过浏览器、不把 OAuth 凭据当 Cookie。`cookie` 调 `platform-home.qianwenai.com` 的控制台数据网关（`cs-data.qianwenai.com/data/api.json` 的 `tokenplan/personal/api/v2/usage`、`quota-config`、`subscription`、`addon/list`），按 `per1MonthPercentage` 与档位 `monthly` 加已购加油包算余额；完整 Cookie 只存加密凭据的 `consoleCookie`，状态只暴露 `consoleCookieConfigured`，仍为手动粘贴，插件没有读取浏览器 HttpOnly Cookie 的宿主接口，不做浏览器抓取。官方 CLI 字段按 qwencloud-usage 契约，控制台网关为非公开网页接口；设置页余额与输入框下方状态栏都展示剩余 Credits；状态栏沿用 WorkBuddy 的 Lucide Coins 胶囊形态并可按 60 秒周期或点击刷新，显示值超过一位小数时四舍五入到一位而 DTO 保留原始文本。已登录时再次点登录，`/login` 会返回 `already` 而不是失败；用户确认切换账号后以 `relogin:true` 调用，宿主先运行 `qianwen auth logout` 再发起新 Device Flow。两条来源与设备登录均仅以离线 mock 验证，未用真实账号验收。
 - **边界**：主链路不使用 Responses 服务端历史，不挂载上游内置工具、Batch 或 Prime；个人版真实 Key 已完成 28 次生成调用验收：个人版通用模型、5m/1h 缓存、CoT 密文回放、工具、视觉和实际 Adapter 均通过；团队版模型与自然 TTL 到期仍未实测。decision-model-preview 经 HTTP 400 证实不属于通用 Chat Completions，已排除。
 
 ### 宿主路由（`/qianwen-token-plan/api`）
 
-`GET /status` · `PUT|POST /credentials` · `DELETE /credentials` · `GET|POST|PATCH /settings` · `POST /connection`（别名 `/connection/test`）· `POST /cache/reset`。所有写操作校验 Origin + Host 同源。
+`GET /status` · `GET /quota` · `POST /login` · `GET /login/status` · `PUT|POST /credentials` · `DELETE /credentials` · `PUT|POST|DELETE /console-cookie` · `GET|POST|PATCH /settings` · `POST /connection`（别名 `/connection/test`）· `POST /cache/reset`。所有写操作校验 Origin + Host 同源。
 
 ## 16. MOSBRIDGE：`relayone`
 
@@ -806,3 +807,13 @@
 - **额度**：没有 API Key 可读的 Token Pass 额度接口，`quotaSupported: false`；设置卡明确说明，不画额度条也不显示余额。输入框右侧只显示缓存命中率徽标（60 秒刷新）。
 - **宿主路由（`/vercel-token-pass/api`）**：`GET /status`、`GET/POST/PATCH /settings`、`PUT/POST/DELETE /credentials`、`POST /connection/test`、`POST /catalog/refresh`、`POST /cache/reset`；所有写操作校验 `Origin` 与 `Host` 同源。
 - **验证边界**：离线覆盖目录、mapper、路由、设置存储与设置卡；没有真实 Vercel Key，真实网关调用未做外网验收。
+
+## Composio Arena（`composio`，实验）
+
+- **认证与调用**：使用 Composio Dashboard 的已登录会话（加密保存 `orgSlug` 与 `wos-session`），以包含文本与可选图片文件部件的消息 POST `/api/arena`，解析 AI SDK UI SSE；同一 DSH 会话自动续用已建立的云端会话，只发送新增消息及新增图片。客户端自定义的 `tools` 定义会被忽略，因此 DSH 工具通过受控文本协议桥接，而不是伪装成原生工具。项目 `ak_` Key 属于 Tool Router，不能访问这组 Dashboard Arena 模型。
+- **模型**：13 个当前页面可用模型：GPT-6.1 Sol、GPT-6.2 Sol、GPT-6.2 Astra、GPT-6.3 Astra、Claude Opus 5.5、Gemini 4 Argon/Carbon/Hydrogen/Neon、Muse Wonder、Kimi K3.1 Pro、DeepSeek V4 Pro、Gemma 4 31B；不暴露页面中已排除的 Claude Fable 5.2。各模型按自身支持列表提供 `none/minimal/low/medium/high/xhigh/max` 的适用子集。除 DeepSeek V4 Pro 仅接受文本外，其余 12 个模型按 Vercel AI Gateway 公开能力元数据声明图片输入；线路只转发对话中的 PNG、JPEG、GIF 或 WebP 图片，不扩展 PDF、视频或图片输出。
+- **窗口与能力**：从 Vercel AI Gateway 公开模型目录核对 2026-12-21 的真实上下文与最大输出：GPT-6.1/6.2 Sol、6.2/6.3 Astra 为 1,050,000 / 128,000；Claude Opus 5.5 为 1,000,000 / 128,000；Gemini 4 Argon/Carbon/Hydrogen/Neon 为 1,000,000 / 1,000,000；Muse Wonder 为 1,048,576 / 1,048,576；Kimi K3.1 Pro 为 1,000,000 / 262,144；DeepSeek V4 Pro 为 1,048,600 / 1,048,600；Gemma 4 31B 为 256,000 / 131,072。输出上限极大时，DSH 默认请求预算采用不挤占输入的保守值（当前为 131,072），仍允许在预算内显式请求更高输出。上下文覆盖最小 4,416。图片由主机附件服务读取为请求版本并作为 AI SDK `file` 部件随文本发送，明文提示词只保留图片位置标记，不含 base64；每张图在本地位图估算中按 1,600 tokens 保守预留，不是上游视觉 token 的精确计量。usage 按 DSH 不重叠计数映射。
+- **续聊与恢复**：主对话按 DSH `sessionId` 建立主机私有映射，保存远端会话 ID、模型、思考档位、已发送消息数与摘要、工具目录 Fingerprint 与首次完整协议是否已注入；助手/工具循环和后续用户轮次只发送尚未出现在云端的本地消息与新图片。重启后映射仍可复用；模型或思考档位改变、编辑/回滚导致前缀变化、云端会话失效（404）时自动新建远端会话并重发完整本地上下文与历史图片。非 404 失败保留映射供重试，避免把一次请求拆成多个云端会话。辅助请求不占用对话映射。
+- **本地工具桥接**：模型可请求调用 DSH 提供的本地工具。插件发送完整工具名、说明与 JSON Schema，并只解析符合 `<dsh_local_tool_call>` 协议的文本为 DSH `tool-call` 块。回复中的未声明工具、畸形或不完整调用不会转发任何可执行块；适配器在同一远端会话内追加纠正提示，只列出本次允许的顶层工具名并要求重答，最多两次，仍无效才报错。原生服务端工具事件仍直接拒绝，被拒绝轮次的上游用量并入报告。完整协议只在一个云端会话首次提供本地工具时注入一次；后续目录变化只在该会话内发送新的工具目录，不重复整段协议。调用由 DSH 在本机按原有权限与审批流程执行，工具结果和失败状态进入下一轮文本。下游只能取得实际执行后回传的结果，不能直接访问文件系统或自行执行命令。
+- **路由与存储**：`/composio/api` 提供 status、credentials、settings、connection；复用单 Key 加密存储。会话与 Cookie 仅保存在主机，不能进入聊天或客户端配置。
+- **路由与存储**：`/composio/api` 下的 status、credentials PUT/POST/DELETE、settings POST、connection POST、cache/reset no-op，全部写操作同源校验。复用单 Key 凭据/设置存储和共享 API-key 卡片，Hub 使用官方 SVG 图标。完整证据、响应形状、错误分类、图标哈希与未验证边界见 [线路设计与证据](composio-line-plan.md)。

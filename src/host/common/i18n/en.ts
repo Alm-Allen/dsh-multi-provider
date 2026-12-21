@@ -192,5 +192,9 @@ export const en: Record<HostLocaleKey, string> = {
   'copilot.nothingToSend': 'There is nothing to send to {provider}.',
   'qwen.notConfigured': 'Configure a Qwen Token Plan API key in settings first.',
   'qwen.invalidApiKey': 'The Qwen Token Plan API key is empty or too long.',
+  'qwen.invalidConsoleCookie': 'The console Cookie is empty, too long, or contains a line break.',
+  'qwen.loginStartFailed': 'Could not start the official Qwen CLI login. Make sure @qianwenai/qianwen-cli is installed and runnable in a terminal.',
+  'qwen.loginFailed': 'The official Qwen CLI login did not complete. Start it again.',
   'qwen.responseMissingChoices': 'The Qianwen response is missing choices.',
+  'provider.composio': 'Composio Sandbox (experimental)',
 }
