@@ -39,9 +39,12 @@ import {
   type WorkBuddyAccountSummaryDto,
   type WorkBuddyMeter,
   type WorkBuddyModelCooldownDto,
+  type WorkBuddyModelRule,
   type WorkBuddyPoolStateDto,
   type WorkBuddyRegion,
 } from '../../shared/workbuddy-contracts.ts'
+import { workBuddyTodayCreditExpiry } from '../../shared/workbuddy-credit-expiry.ts'
+import { workBuddyModelRuleBlockedIds } from './model-rules.ts'
 
 /** One pooled WorkBuddy account: the credential plus the facts the card renders. */
 export interface WorkBuddyPoolAccount extends PoolAccountShape<WorkBuddyCredentials> {
@@ -426,7 +429,12 @@ export interface WorkBuddyAccountPoolOptions {
    * Read on every pick rather than captured once, because both change from the
    * settings card while the adapter is serving requests.
    */
-  selection?: () => { selectedAccountId: string | null; hiddenAccountIds: readonly string[] }
+  selection?: () => {
+    selectedAccountId: string | null
+    hiddenAccountIds: readonly string[]
+    modelRules?: readonly WorkBuddyModelRule[]
+    preferExpiringCredits?: boolean
+  }
 }
 
 /**
@@ -500,13 +508,15 @@ export class WorkBuddyAccountPool extends AccountPoolCore<
       }),
       expiresAt: (credentials) => credentials.expiresAt,
       needsRefresh: (credentials, now) => isExpired(credentials, now),
-      refresh: async (credentials, fetchFn) => {
-        const refreshed = await refreshCredentials(credentials, { fetchFn })
-        // A desktop credential belongs to the IDE, and the refresh token
-        // rotates: the new pair has to reach the IDE's own file, or the IDE is
-        // left holding a token this plugin already spent and gets signed out.
-        if (refreshed.source === 'desktop') await store.writeBack(refreshed)
-        return refreshed
+      refresh: (credentials, fetchFn) => store.renew(
+        credentials,
+        (current) => refreshCredentials(current, { fetchFn }),
+      ),
+      // Check-in, automation and quota reads share this store. If one of them won
+      // the rotation, adopt its committed pair instead of spending the old token.
+      liveCredentialsFor: async (account) => {
+        const live = await store.newerCredential(account.credentials)
+        return live === null ? null : { credentials: live, advanced: true }
       },
       // Only a rejected credential is that account's problem; a transient
       // refresh failure must not cost it its place in the pool.
@@ -538,6 +548,7 @@ export class WorkBuddyAccountPool extends AccountPoolCore<
           return {
             ...(quota === undefined ? {} : { quota }),
             ...(snapshot.nextCreditExpiry == null ? {} : { nextCreditExpiry: snapshot.nextCreditExpiry }),
+            ...(snapshot.creditExpiries === undefined ? {} : { creditExpiries: snapshot.creditExpiries }),
           }
         })(),
         // The models this account is parked on, with the instant each park
@@ -860,6 +871,46 @@ export class WorkBuddyAccountPool extends AccountPoolCore<
     return await super.listAccounts()
   }
 
+  private ruleAccounts(data: PoolData<WorkBuddyPoolAccount>) {
+    return data.accounts.map((account) => ({
+      id: account.id,
+      aliases: [account.id, ...workBuddyAccountIdAliases(account.credentials)],
+    }))
+  }
+
+  private withModelRulesExcluded(
+    excluded: ReadonlySet<string> | undefined,
+    model: string,
+    data: PoolData<WorkBuddyPoolAccount>,
+  ): ReadonlySet<string> | undefined {
+    const blocked = workBuddyModelRuleBlockedIds(this.selection().modelRules, this.ruleAccounts(data), model)
+    if (blocked.size === 0) return excluded
+    return new Set<string>([...(excluded ?? []), ...blocked])
+  }
+
+  private withExpiringCreditPreference(
+    excluded: ReadonlySet<string> | undefined,
+    data: PoolData<WorkBuddyPoolAccount>,
+    selection: AccountSelectionHint | undefined,
+    now: number,
+  ): AccountSelectionHint | undefined {
+    if (!this.selection().preferExpiringCredits) return selection
+    const expiring: { id: string; expiresAt: number }[] = []
+    for (const account of data.accounts) {
+      if (!this.isEligible(account, now, excluded)) continue
+      const quota = getCachedQuotaFor(account.id)
+      const batches = quota?.creditExpiries ?? (quota?.nextCreditExpiry ? [quota.nextCreditExpiry] : [])
+      const expiry = workBuddyTodayCreditExpiry(batches, now)
+      if (expiry !== undefined) expiring.push({ id: account.id, expiresAt: expiry.expiresAt })
+    }
+    if (expiring.length === 0) return selection
+    expiring.sort((a, b) => a.expiresAt - b.expiresAt)
+    return {
+      ...selection,
+      preferAccountIds: [...expiring.map((entry) => entry.id), ...(selection?.preferAccountIds ?? [])],
+    }
+  }
+
   /**
    * Pick an account, healing a stale marker first.
    *
@@ -890,8 +941,22 @@ export class WorkBuddyAccountPool extends AccountPoolCore<
       if (healed) data = await this.read()
     }
     const regionAllowed = model === undefined ? excludeIds : this.withOffRegionExcluded(excludeIds, model, data)
-    const preferred = model === undefined ? regionAllowed : this.withInternationalFirstExcluded(regionAllowed, data)
-    return await super.getEffectiveAccount(preferred, fetchFn, forceRefresh, options, selection, data)
+    const ruleAllowed = model === undefined ? regionAllowed : this.withModelRulesExcluded(regionAllowed, model, data)
+    if (model !== undefined && ruleAllowed !== regionAllowed) {
+      const now = Date.now()
+      // Request exclusions (tried accounts and guardrail blocks) must not turn an
+      // exhausted rotation into a rule refusal. Only rules may explain this 400.
+      const baseRegionAllowed = this.withOffRegionExcluded(undefined, model, data)
+      const baseRuleAllowed = this.withModelRulesExcluded(baseRegionAllowed, model, data)
+      const hadEligible = data.accounts.some((account) => this.isEligible(account, now, baseRegionAllowed))
+      const stillEligible = data.accounts.some((account) => this.isEligible(account, now, baseRuleAllowed))
+      if (hadEligible && !stillEligible) {
+        throw new LlmError(t('wb.pool.modelRulesBlocked', { model }), 'PROVIDER_ERROR', { status: 400 })
+      }
+    }
+    const preferred = model === undefined ? ruleAllowed : this.withInternationalFirstExcluded(ruleAllowed, data)
+    const withExpiry = this.withExpiringCreditPreference(preferred, data, selection, Date.now())
+    return await super.getEffectiveAccount(preferred, fetchFn, forceRefresh, options, withExpiry, data)
   }
 
   /**
@@ -916,28 +981,19 @@ export class WorkBuddyAccountPool extends AccountPoolCore<
     const effective = await this.getEffectiveAccount(
       excluded, fetchFn, false, undefined, undefined, data, model,
     )
-    if (effective.account.source !== 'desktop' || effective.account.sourceFile === undefined) {
-      return effective
-    }
-    const live = await this.store.readDesktopFile(effective.account.sourceFile)
+    // The IDE and the credential store can each write a newer generation. Adopt
+    // only an actually advanced pair: an old desktop snapshot or a stale encrypted
+    // row must not undo the token the pool just refreshed.
+    const live = await this.store.newerCredential(effective.credentials)
     if (live === null) return effective
-    // The IDE refreshes its own token on its own schedule, so a file holding a
-    // usable token is the newer authority. A file whose token is already stale
-    // is not: getEffectiveAccount refreshed through the hook above, which wrote
-    // the new pair back, so that path must NOT refresh a second time here — the
-    // refresh token rotates and a second exchange would invalidate the first.
-    if (isExpired(live)) return effective
-    if (live.accessToken !== effective.credentials.accessToken) {
-      const updated = await this.updateAccountCredentials(
-        effective.account.id,
-        live,
-        effective.credentials,
-      ).catch(() => undefined)
-      if (updated) {
-        return { account: updated, credentials: updated.credentials }
-      }
-    }
-    return { account: effective.account, credentials: live }
+    const updated = await this.updateAccountCredentials(
+      effective.account.id,
+      live,
+      effective.credentials,
+    ).catch(() => undefined)
+    return updated === undefined
+      ? effective
+      : { account: updated, credentials: updated.credentials }
   }
 
   /**
@@ -1073,9 +1129,12 @@ export class WorkBuddyAccountPool extends AccountPoolCore<
     // take over, and answering "yes" would send a rotation loop straight back
     // into a refusal.
     if (this.activePause() !== undefined) return false
+    const data = await this.read()
     const parked = this.parkedAccountIds(model)
-    if (parked.size === 0) return this.hasAnotherAvailableAccount(triedAccountIds)
-    return this.hasAnotherAvailableAccount(new Set<string>([...triedAccountIds, ...parked]))
+    const ruled = workBuddyModelRuleBlockedIds(this.selection().modelRules, this.ruleAccounts(data), model)
+    const excluded = new Set<string>([...triedAccountIds, ...parked, ...ruled])
+    const now = Date.now()
+    return data.accounts.some((account) => this.isEligible(account, now, excluded))
   }
 
   /**
@@ -1116,8 +1175,14 @@ export class WorkBuddyAccountPool extends AccountPoolCore<
     return super.isEligible(account, now, triedAccountIds)
   }
 
-  private selection(): { selectedAccountId: string | null; hiddenAccountIds: readonly string[] } {
-    return this.options_selection?.() ?? { selectedAccountId: null, hiddenAccountIds: [] }
+  private selection(): { selectedAccountId: string | null; hiddenAccountIds: readonly string[]; modelRules: readonly WorkBuddyModelRule[]; preferExpiringCredits: boolean } {
+    const current = this.options_selection?.()
+    return {
+      selectedAccountId: current?.selectedAccountId ?? null,
+      hiddenAccountIds: current?.hiddenAccountIds ?? [],
+      modelRules: current?.modelRules ?? [],
+      preferExpiringCredits: current?.preferExpiringCredits === true,
+    }
   }
 
   /**

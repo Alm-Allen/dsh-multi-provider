@@ -38,6 +38,7 @@ import { dictionaries as openDesignDicts, NS_OPENDESIGN, type OpenDesignLocaleKe
 import { installOpenDesignStyles } from './opendesign/styles.ts'
 import { dictionaries as workBuddyDicts, NS_WORKBUDDY, type WorkBuddyLocaleKey } from './workbuddy/locales.ts'
 import { installWorkBuddyStyles } from './workbuddy/styles.ts'
+import { WorkBuddyComposerQuota } from './workbuddy/WorkBuddyComposerQuota.tsx'
 import { dictionaries as qianwenDicts, NS_QIANWEN, type QianwenLocaleKey } from './qianwen-token-plan/locales.ts'
 import { installQianwenStyles } from './qianwen-token-plan/styles.ts'
 import { dictionaries as relayOneDicts, NS_RELAYONE, type RelayOneLocaleKey } from './relayone/locales.ts'
@@ -368,6 +369,20 @@ ctx.effect(() => installHostLocaleMirror(ctx.locale), 'dsh-multi-provider: host 
       }
     },
   }, RelayOneComposerQuota))
+  // WorkBuddy 的积分余额也排在同一状态栏，只显示状态页所选账号的剩余积分数字
+  ctx.slots.inject('conversation.composer.dock', () => ctx.slots.register({
+    name: 'conversation.composer.dock',
+    id: 'workbuddy-quota',
+    order: 3,
+    locale: NS_WORKBUDDY,
+    inject: (sessionId) => {
+      const directory = ctx.modelDirectories.directoryFor(sessionId as SessionId)
+      return {
+        directory: directory.store,
+        loadModelDirectory: () => { void directory.load().catch(() => undefined) },
+      }
+    },
+  }, WorkBuddyComposerQuota))
   ctx.slots.inject('conversation.input.right', () => ctx.slots.register({
     name: 'conversation.input.right',
     id: 'vercel-token-pass-quota',

@@ -8,6 +8,15 @@ import { installRelayOneStyles, STYLE_ID } from '../src/client/relayone/styles.t
 import { zh } from '../src/client/relayone/locales.ts'
 import type { RelayOneQuotaDto, RelayOneStatusDto } from '../src/shared/relayone-contracts.ts'
 
+const tooltipMock = vi.hoisted(() => ({ labels: [] as string[] }))
+
+vi.mock('@deepseek-ai/dsh-client-ui-primitives', () => ({
+  Tooltip: ({ label, children }: { label: string; children: unknown }) => {
+    tooltipMock.labels.push(label)
+    return children
+  },
+}))
+
 function quota(overrides: Partial<RelayOneQuotaDto> = {}): RelayOneQuotaDto {
   return {
     state: 'ready', totalGranted: 1_000_000, totalUsed: 250_000, totalAvailable: 750_000,
@@ -101,6 +110,7 @@ describe('RelayOneComposerQuota', () => {
 
   beforeEach(() => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
+    tooltipMock.labels.length = 0
     container = document.createElement('div')
     document.body.appendChild(container)
     root = createRoot(container)
@@ -172,7 +182,8 @@ describe('RelayOneComposerQuota', () => {
     expect(badge.getAttribute('aria-label')).toBe('余额 $1.500')
     expect(descriptionOf(badge)).toContain('剩余 $1.500')
     expect(descriptionOf(badge)).toContain('点击刷新')
-    expect(badge.title).toContain('已用 $0.500')
+    expect(badge.getAttribute('title')).toBeNull()
+    expect(tooltipMock.labels.some(label => label.includes('已用 $0.500'))).toBe(true)
     expect(badge.textContent).toBe('$1.500')
     expect(badge.querySelector('.dshro-quota-dot, .dshro-quota-ring, .dshro-quota-label')).toBeNull()
     const icon = badge.querySelector<SVGSVGElement>('svg.dshro-quota-icon')

@@ -150,6 +150,7 @@ import {
 import { WorkBuddyUsageLedger } from './host/workbuddy/guardrails.ts'
 import { PROVIDER_ID as WORKBUDDY_PROVIDER_ID, PROVIDER_NAME as WORKBUDDY_PROVIDER_NAME } from './host/workbuddy/types.ts'
 import { CHECKIN_TICK_MS as WORKBUDDY_CHECKIN_TICK_MS, WorkBuddyCheckinService } from './host/workbuddy/checkin.ts'
+import { WorkBuddyTaskService } from './host/workbuddy/task-service.ts'
 import { QianwenTokenPlanAdapter } from './host/qianwen-token-plan/adapter.ts'
 import { registerQianwenTokenPlanRoutes } from './host/qianwen-token-plan/routes.ts'
 import { QianwenCredentialStore, QianwenSettingsStore } from './host/qianwen-token-plan/token-store.ts'
@@ -542,6 +543,8 @@ export function apply(ctx: Context, pluginConfig: Config = {}): void {
       return {
         selectedAccountId: current.selectedAccountId,
         hiddenAccountIds: current.hiddenAccountIds,
+        modelRules: current.modelRules,
+        preferExpiringCredits: current.preferExpiringCredits,
       }
     },
   })
@@ -906,6 +909,9 @@ export function apply(ctx: Context, pluginConfig: Config = {}): void {
         ctx.logger.warn(`[dsh-multi-provider] WorkBuddy check-in tick failed: ${error instanceof Error ? error.message : String(error)}`)
       })
     }
+    const workBuddyTaskService = new WorkBuddyTaskService(workBuddyStore, {
+      fetchFn: proxyFetchFor('workbuddy-subscription'),
+    })
     const workBuddyCheckinTimer = setInterval(workBuddyCheckinTick, WORKBUDDY_CHECKIN_TICK_MS)
     workBuddyCheckinTick()
     const disposeWorkBuddyRoutes = registerWorkBuddyRoutes(
@@ -919,6 +925,7 @@ export function apply(ctx: Context, pluginConfig: Config = {}): void {
         conflict: () => workBuddyClaim.conflict(),
         accountPool: workBuddyAccountPool,
         checkin: workBuddyCheckin,
+        taskService: workBuddyTaskService,
         atRestKey: workBuddyAtRestKey,
       },
     )

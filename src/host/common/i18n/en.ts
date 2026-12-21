@@ -41,6 +41,7 @@ export const en: Record<HostLocaleKey, string> = {
   'wb.pool.notAccountScoped': 'The {provider} pool only records account-scoped restrictions ({expected}), but received business code {code}; 11128 and 11158 are not account-level refusals and must be handled by the protocol layer.',
   'wb.pool.upstreamRefused': 'Upstream refused {count} different accounts with {code} within {minutes} minutes',
   'wb.pool.desktopAccountUndeletable': 'A desktop account belongs to the CodeBuddy client: it can be hidden, never deleted.',
+  'wb.pool.modelRulesBlocked': 'Account model rules allow no eligible account to use {model}; adjust the rules or choose another model.',
   'qo.modelResolveAborted': '{provider} model resolution was cancelled',
   'qo.requestAborted': '{provider} request was cancelled',
   'qo.requestFailed': '{provider} request failed: {detail}',

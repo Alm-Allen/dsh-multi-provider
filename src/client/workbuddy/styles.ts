@@ -55,6 +55,55 @@ export function installWorkBuddyStyles(): void {
 .dsh-wb-inputrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0 14px}
 .dsh-wb-inputrow>input{background:var(--dsw-alias-bg-layer-2);border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;padding:7px 9px;flex:1 1 260px;min-width:220px;max-width:420px;box-sizing:border-box}
 .dsh-wb-inputrow>input:disabled{opacity:.5}
+/* Optional switches stay folded so the card keeps one heading and one hint line. */
+.dsh-wb-details{margin:8px 0 12px}
+.dsh-wb-details>summary{cursor:pointer;font-size:12px;font-weight:600;padding:4px 0}
+.dsh-wb-task-account{border-top:0.5px solid var(--dsw-alias-border-l2);display:grid;gap:6px;margin-top:8px;padding-top:10px}
+.dsh-wb-task-account-head{align-items:baseline;display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between}
+.dsh-wb-task-row{display:flex;font-size:12px;gap:12px;justify-content:space-between;padding:5px 0}
+.dsh-wb-task-row>div{min-width:0;overflow-wrap:anywhere}
+.dsh-wb-rule{align-items:flex-start;border-top:0.5px solid var(--dsw-alias-border-l2);display:flex;gap:12px;justify-content:space-between;margin-top:8px;padding-top:10px}
+.dsh-wb-rule>div:first-child{min-width:0;overflow-wrap:anywhere}
+.dsh-wb-rule>.dsha-actions{flex-shrink:0;flex-wrap:wrap}
+.dsh-wb-rule-editor{border-top:0.5px solid var(--dsw-alias-border-l2);display:grid;gap:10px;margin-top:10px;padding-top:10px}
+.dsh-wb-rule-editor .dsha-pref-row{align-items:center;display:flex;gap:12px;justify-content:space-between}
+.dsh-wb-rule-editor input:not([type=checkbox]){background:var(--dsw-alias-bg-layer-2);border:0.5px solid var(--dsw-alias-border-l2);border-radius:7px;color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;max-width:280px;padding:7px 9px}
 
+/* 状态栏积分余额与 MOSBRIDGE 的居中统计栏同形：数字外只有图标，不显示货币符号 */
+.dsh-wb-quota{display:inline-flex;align-items:center;flex:none;gap:6px;max-width:100%;box-sizing:border-box;padding:1px 8px;border:none;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-tertiary);font:inherit;font-size:calc(var(--dsh-content-font-size-secondary,13px) - 1px);font-weight:400;font-variant-numeric:tabular-nums;line-height:calc(20px + var(--dsh-content-font-delta-secondary,0px));white-space:nowrap;cursor:pointer}
+.dsh-wb-quota svg{height:14px;width:14px;flex:none}
+.dsh-wb-quota-spacer{display:inline-flex;align-items:center;flex:none;gap:6px;max-width:100%;box-sizing:border-box;padding:1px 8px;border:none;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-tertiary);font:inherit;font-size:calc(var(--dsh-content-font-size-secondary,13px) - 1px);font-weight:400;font-variant-numeric:tabular-nums;line-height:calc(20px + var(--dsh-content-font-delta-secondary,0px));white-space:nowrap;visibility:hidden;pointer-events:none}
+.dsh-wb-quota-spacer svg{height:14px;width:14px;flex:none}
+@media(hover:hover){
+.dsh-wb-quota:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary)}
+}
+.dsh-wb-quota:focus-visible{outline:2px solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:2px}
+.dsh-wb-quota[data-loading=true]{cursor:progress}
+/* 余额紧挨在上下文占用之后、仍在同一条居中的统计栏里；前置换位占位抵消新增宽度，其他统计的像素位置不变。 */
+[data-composer-dock] .dsh-wb-quota{order:1}
+[data-composer-dock] .dsh-wb-quota-spacer{order:-1}
+.dsh-wb-quota-value{flex:none;letter-spacing:-.01em}
+.dsh-wb-quota-reel{font-variant-numeric:tabular-nums;white-space:nowrap}
+.dsh-wb-quota-digit{display:inline-block;position:relative}
+.dsh-wb-quota-digit>span{display:block;animation:dsh-wb-quota-in 500ms cubic-bezier(.34,1.45,.64,1) backwards;animation-delay:inherit}
+.dsh-wb-quota-digit>[data-previous]{position:absolute;inset:0;animation-name:dsh-wb-quota-out;animation-fill-mode:both}
+/* 旧数字只参与绘制，复制余额时只取当前值 */
+.dsh-wb-quota-digit>[data-previous]::before{content:attr(data-previous)}
+@keyframes dsh-wb-quota-in{from{transform:translateY(6px);opacity:0}to{transform:none;opacity:1}}
+@keyframes dsh-wb-quota-out{from{transform:none;opacity:1}to{transform:translateY(-6px);opacity:0}}
+/* 状态栏数字轮按 ChatUX 的槽位法排：读数、数字槽和静态符号共用同一个行高，不靠垂直对齐属性去凑。 */
+.dsh-wb-quota-value .dsh-wb-quota-reel{--dsh-wb-quota-reel-cell:calc(20px + var(--dsh-content-font-delta-secondary,0px));--dsh-wb-quota-reel-rise:6px;--dsh-wb-quota-reel-turn:500ms;display:inline-flex;align-items:center;height:var(--dsh-wb-quota-reel-cell);font-size:calc(var(--dsh-content-font-size-secondary,13px) - 1px);line-height:var(--dsh-wb-quota-reel-cell);font-variant-numeric:tabular-nums;white-space:nowrap}
+.dsh-wb-quota-value .dsh-wb-quota-digit{display:block;position:relative;flex:none;height:var(--dsh-wb-quota-reel-cell)}
+.dsh-wb-quota-value .dsh-wb-quota-digit-cell{display:block;height:100%;line-height:var(--dsh-wb-quota-reel-cell);text-align:center;will-change:transform,opacity;animation:dsh-wb-quota-in var(--dsh-wb-quota-reel-turn) cubic-bezier(.34,1.45,.64,1) backwards;animation-delay:inherit}
+.dsh-wb-quota-value .dsh-wb-quota-digit-was{display:block;position:absolute;inset:0;line-height:var(--dsh-wb-quota-reel-cell);text-align:center;will-change:transform,opacity;animation:dsh-wb-quota-out var(--dsh-wb-quota-reel-turn) cubic-bezier(.34,1.45,.64,1) both;animation-delay:inherit}
+.dsh-wb-quota-value .dsh-wb-quota-reel-static{display:block;flex:none;height:var(--dsh-wb-quota-reel-cell);line-height:var(--dsh-wb-quota-reel-cell)}
+.dsh-wb-quota-sr{clip:rect(0 0 0 0);clip-path:inset(50%);height:1px;overflow:hidden;position:absolute;white-space:nowrap;width:1px}
+@media(prefers-reduced-motion:reduce){
+.dsh-wb-quota{transition:none}
+.dsh-wb-quota-digit>span{animation:none}
+.dsh-wb-quota-digit>[data-previous]{display:none}
+.dsh-wb-quota-value .dsh-wb-quota-digit-cell{animation:none}
+.dsh-wb-quota-value .dsh-wb-quota-digit-was{display:none}
+}
 `, STYLE_ID)
 }

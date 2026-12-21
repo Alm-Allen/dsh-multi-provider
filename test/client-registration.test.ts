@@ -314,9 +314,9 @@ describe('client registration', () => {
     expect(localeNamespaces).toContain('dsh-claude-api')
     expect(document.getElementById('dsh-claude-api-settings-style')).not.toBeNull()
 
-    // MOSBRIDGE's balance sits in the ambient status-bar dock next to activity
-    // and usage; the only remaining toolbar contribution is Vercel's quota.
-    expect(injectedSlots).toEqual(['plugins.bundle.config', 'conversation.composer.dock', 'conversation.input.right'])
+    // MOSBRIDGE and WorkBuddy balances sit in the ambient status-bar dock next
+    // to activity and usage; the only remaining toolbar contribution is Vercel's quota.
+    expect(injectedSlots).toEqual(['plugins.bundle.config', 'conversation.composer.dock', 'conversation.composer.dock', 'conversation.input.right'])
     // Settings no longer carries a section of its own: every line lives in this
     // bundle, so their controls live on the bundle's own page on the Plugins page.
     expect(registrations.filter((registration) => registration.name === 'settings.section')).toEqual([])
@@ -331,11 +331,15 @@ describe('client registration', () => {
       }),
     ])
     expect(registrations.filter((registration) => registration.name === 'plugins.row.config')).toEqual([])
-    const quota = registrations.find((registration) => registration.name === 'conversation.composer.dock')
+    const quota = registrations.find((registration) => registration.name === 'conversation.composer.dock' && registration.id === 'relayone-quota')
     expect(quota).toEqual(expect.objectContaining({
       name: 'conversation.composer.dock', id: 'relayone-quota', order: 2, locale: 'dsh-relayone',
     }))
-    expect(registrations.filter((registration) => registration.name === 'conversation.composer.dock')).toHaveLength(1)
+    const workbuddyQuota = registrations.find((registration) => registration.name === 'conversation.composer.dock' && registration.id === 'workbuddy-quota')
+    expect(workbuddyQuota).toEqual(expect.objectContaining({
+      name: 'conversation.composer.dock', id: 'workbuddy-quota', order: 3, locale: 'dsh-workbuddy',
+    }))
+    expect(registrations.filter((registration) => registration.name === 'conversation.composer.dock')).toHaveLength(2)
     expect(registrations.filter((registration) => registration.name === 'conversation.input.right')).toEqual([
       expect.objectContaining({ name: 'conversation.input.right', id: 'vercel-token-pass-quota', order: 64, locale: 'dsh-vercel-token-pass' }),
     ])
@@ -344,6 +348,11 @@ describe('client registration', () => {
     expect(injected.directory).toBe(directoryStore)
     ;(injected.loadModelDirectory as () => void)()
     expect(directoryLoad).toHaveBeenCalledTimes(1)
+    const workbuddyInjected = (workbuddyQuota!.inject as (sessionId: string) => Record<string, unknown>)('session-2')
+    expect(directoryFor).toHaveBeenLastCalledWith('session-2')
+    expect(workbuddyInjected.directory).toBe(directoryStore)
+    ;(workbuddyInjected.loadModelDirectory as () => void)()
+    expect(directoryLoad).toHaveBeenCalledTimes(2)
     expect(inject).not.toContain('configForms')
     expect(document.querySelector('style[data-plugin="@alm-allen/dsh-multi-provider"]')).not.toBeNull()
     for (const dispose of disposers.reverse()) dispose()

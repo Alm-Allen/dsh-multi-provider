@@ -364,9 +364,7 @@ export class WorkBuddyCheckinService {
       : { date: today, done: false, attempts: 0 }
     this.state[id] = entry
     try {
-      // ensureFresh serializes refreshes per account and writes the rotated
-      // token back wherever the credential lives; the check-in never handles
-      // the refresh itself.
+      // ensureFresh shares the process-wide per-account flight and persists the rotated pair.
       let fresh = await this.store.ensureFresh(credentials, (current) =>
         refreshCredentials(current, { fetchFn: this.fetchFn }))
       let status = await this.post(`${fresh.backend}${CHECKIN_STATUS_PATH}`, workBuddyHeaders(fresh))
@@ -374,7 +372,7 @@ export class WorkBuddyCheckinService {
       // 401 has to be answered with one forced refresh rather than a burned
       // attempt: the reference script retries exactly this way.
       if (isUnauthorized(status)) {
-        fresh = await this.forceRefresh(credentials, fresh)
+        fresh = await this.forceRefresh(fresh)
         status = await this.post(`${fresh.backend}${CHECKIN_STATUS_PATH}`, workBuddyHeaders(fresh))
       }
       const statusData = isRecord(status?.data) ? status.data : {}
@@ -397,7 +395,7 @@ export class WorkBuddyCheckinService {
       delete entry.inactiveAt
       let result = await this.post(`${fresh.backend}${CHECKIN_PATH}`, workBuddyHeaders(fresh))
       if (isUnauthorized(result)) {
-        fresh = await this.forceRefresh(credentials, fresh)
+        fresh = await this.forceRefresh(fresh)
         result = await this.post(`${fresh.backend}${CHECKIN_PATH}`, workBuddyHeaders(fresh))
       }
       const payload = isRecord(result?.data) ? result.data : {}
@@ -435,23 +433,10 @@ export class WorkBuddyCheckinService {
     if (totalCredits !== undefined) entry.totalCredits = totalCredits
   }
 
-  /**
-   * Refresh a token the server rejected, bypassing the store's expiry check.
-   *
-   * `ensureFresh` only acts on a locally expired token, so a session the server
-   * revoked early would otherwise fail every retry until the file's own clock
-   * caught up. The rotation is written back through the store either way.
-   */
-  private async forceRefresh(
-    credentials: WorkBuddyCredentials,
-    current: WorkBuddyCredentials,
-  ): Promise<WorkBuddyCredentials> {
+  /** Renew through the shared flight after an early server rejection, never around it. */
+  private async forceRefresh(current: WorkBuddyCredentials): Promise<WorkBuddyCredentials> {
     try {
-      const refreshed = await refreshCredentials(current, { fetchFn: this.fetchFn })
-      const merged: WorkBuddyCredentials = { ...credentials, ...refreshed }
-      if (credentials.source === 'managed') await this.store.addManaged(merged)
-      else await this.store.writeBack(merged)
-      return merged
+      return await this.store.renew(current, (candidate) => refreshCredentials(candidate, { fetchFn: this.fetchFn }))
     } catch (error) {
       this.logger?.warn(`[workbuddy-checkin] token refresh after 401 failed: ${error instanceof Error ? error.message : String(error)}`)
       return current

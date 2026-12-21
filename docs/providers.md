@@ -356,18 +356,22 @@
 
 - **鉴权与区域**：
   - 支持国区 `copilot.tencent.com` 与国际区 `www.workbuddy.ai`（按凭据 `domain` 绑定区域）；
-  - 支持浏览器轮询登录或只读采纳本机 CodeBuddy 桌面端登录态（桌面端账号只可隐藏、不可删除）；支持国区每日自动签到与本地用量护栏。
+  - 支持浏览器轮询登录或只读采纳本机 CodeBuddy 桌面端登录态（桌面端账号只可隐藏、不可删除）；支持国区每日自动签到与本地用量护栏。桌面端共享的登录凭据始终由官方客户端负责续期：插件只读取并跟随它已写入的新令牌，绝不会用共享的刷新令牌向续期接口换取新令牌，也不会改写官方登录文件；只有通过插件浏览器登录、由插件独占的账号才由插件自动续期。若桌面端账号被拒（包括续期返回 12153），请重启或打开官方客户端完成续期，插件不会把它误标为失效，也不会消耗它的刷新令牌。
 - **协议与风控保护**：
   - 协议按模型系列选择：常规模型走 `/v2/chat/completions`；Claude 系列走 `/v1/messages`（保留签名 thinking 与 `output_config.effort`）；国际区 GPT 系列走 OpenAI Responses（`/v2/responses`）；国际区 Gemini 系列走 Google Generate Content（`/v1beta/models/{model}:streamGenerateContent?alt=sse`）；目录取自 `/v3/config`；DeepSeek V4.1 Flash 走共享精确家族识别，实时配置新增的带日期快照（如 `deepseek-v4.1-flash-1214`）和已声明变体沿用同一回放规则。
   - **可自选的协议**：设置页提供「API 协议」，默认「自动」按模型系列选择，手动锁定后严格按所选协议发送、不自动回退；账号可单独选择跟随线路、自动或具体协议。
-  - **额度与选号**：国区额度卡和账号卡片显示仍有余量的积分中最早到期的一批及剩余积分（每日签到包取 `CycleEndTime`，其他包取 `DeductionEndTime`，只统计 `Status = 0` 且 `CycleCapacityRemainPrecise > 0`）；混合号池的模型请求优先可用国际区账号，全部不可用才回退国区，手动固定仍优先。
+  - **额度与选号**：国区额度卡和账号卡片显示仍有余量的积分中最早到期的一批及剩余积分（每日签到包取 `CycleEndTime`，其他包取 `DeductionEndTime`，只统计 `Status = 0` 且 `CycleCapacityRemainPrecise > 0`）；混合号池的模型请求优先可用国际区账号，全部不可用才回退国区，手动固定仍优先。折叠明细按到期时间列出全部有效批次、今日及 7 日汇总，同一时刻合并、按 UTC+8 自然日汇总；国际区不显示这类积分到期时间。
+  - 「优先消耗今日到期积分」默认关闭；开启后仅在现有合格候选的同层内偏好今日仍有正余额积分到期的账号，已过期首包不会遮住后续今日批次。固定账号、国际区优先、模型规则、隐藏、风控、冷却、tried 与额度护栏均不被绕过。
+  - **状态栏积分余额**：选用 WorkBuddy 模型时，底部状态栏（`conversation.composer.dock`）的居中统计行在上下文占用右侧显示 Lucide Coins 图标和已选账号的 `remainingCredits` 原始数字，不带美元、人民币或其他货币符号；悬停使用 DSH 原生 Tooltip 气泡显示账号昵称（没有昵称时用账号 id）与读取时间，页面可见时每 60 秒只读 `GET /status` 的缓存快照，状态回答带 `quotaRefreshing` 时按有限次数追查新快照；点击才强制刷新（`POST /quota`）。该数字只表示设置页所选账号（未固定时为第一个可见账号）的余额，不是当前请求实际消耗的账号，也不是全账号总余额。
+  - **账号模型规则**：可为每个账号配置静态黑/白名单；多个黑名单取并集，多个白名单取并集，黑名单优先，未分配账号的规则不生效。规则与其他硬约束一起参与选路和重试判断；其他约束下确有候选但全部被规则挡住时返回不可重试的 400，不伪装成冷却或凭据失效。
+  - **成长任务进度**：设置卡折叠区可按需只读扫描，缓存 60 秒并合并并发读取，手动刷新独立原子保存快照；读取失败会保留并标记该账号的上次成功快照。
   - 针对上游 `11128` 渠道校验实现窄指纹修正与单次头部指令搬移记忆；遇到 `11140` 账号受限立即停用该账号，若 30 分钟内第二个不同账号再遇 `11140`，整个号池自动熔断暂停 **30 分钟**以保护剩余账号。
   - 目录补齐 `minimax-m4`（国区，1M 上下文、128K 输出、`low`/`medium`/`high`/`xhigh`/`max`、默认 `high`）；`default-model`、`hy4-preview-x`、`hunyuan-chat`、`hy4std`、`hy4flash-free`、`hy4flash` 只是网关 id 而非已确认模型名，因此按 128K/32K 兜底，不声明图片输入与思考档位；
   - 上游流里的工具调用缺有效编号时不再把空编号交给宿主：编号缺失的调用等线上给出非空编号后才宣告，始终没有编号的在收尾时用 `call_<序号>` 宣告并避开流内已有编号；Messages 面按 `toolu_<序号>` 兜底；
 
 ### 宿主路由（`/workbuddy/api`）
 
-`GET /status` · `GET /accounts` · `POST /accounts/login` · `GET /accounts/login/status` · `POST /accounts/action` · `POST /accounts/strategy` · `POST /at-rest-key` · `POST /rescan` · `GET /quota` · `POST /connection/test` · `GET|POST /models` · `GET|POST /settings` · `POST /catalog/refresh` · `POST /checkin/now`
+`GET /status` · `GET /accounts` · `POST /accounts/login` · `GET /accounts/login/status` · `POST /accounts/action` · `POST /accounts/strategy` · `POST /at-rest-key` · `POST /rescan` · `GET /quota` · `POST /connection/test` · `GET|POST /models` · `GET|POST /settings` · `POST /catalog/refresh` · `POST /checkin/now` · `GET /automation/tasks` · `POST /automation/tasks/refresh`
 
 ---
 
@@ -406,7 +410,7 @@
 - **目录**：当前选中 Key 的 `GET /v1/models` 决定可用 id；公开 `/api/pricing` 只补充分组、端点、vendor 与媒体元数据。快照按 Key 指纹隔离，后台 TTL 刷新，内容变化才通知模型选择器。对话模型额外按厂商能力表显示上下文、输出上限、图片输入和思考档位（该线路的 DeepSeek 系列不接受图片输入，统一按纯文本显示）；目录外的未知 id 保持保守默认值。
 - **协议**：OpenAI 优先 `/v1/responses`，Claude 优先 `/v1/messages`，其他对话模型使用 `/v1/chat/completions`。仅明确协议不支持且在流输出前回退。
 - **额度**：通过官方 `GET /api/usage/token` 读取当前选中 Key 的授予、已用与剩余额度，结合 `/api/status` 的 `quota_per_unit` 显示百分比与美元；无限令牌与有限账户余额并存时取有效较小值。切换 Key 后会重新读取。
-- **状态栏余额**：选用 MOSBRIDGE 模型时，底部状态栏（`conversation.composer.dock`）的居中统计行里，余额紧挨在上下文占用右侧并沿用全栏统一的 12px 间距显示：Lucide Coins 图标、货币符号与数字和该栏其他统计同为普通文字样式，无毛玻璃、渐变或阴影。同内容的隐藏同宽占位抵消插入宽度，缓存命中、上下文占用等原有元素的位置不变。无法折算时显示剩余百分比或额度。悬停可看授予、已用与过期提示，点击可手动刷新。页面可见时每 5 秒单独刷新余额，上一轮未结束则跳过本轮。
+- **状态栏余额**：选用 MOSBRIDGE 模型时，底部状态栏（`conversation.composer.dock`）的居中统计行里，余额紧挨在上下文占用右侧并沿用全栏统一的 12px 间距显示：Lucide Coins 图标、货币符号与数字和该栏其他统计同为普通文字样式，无毛玻璃、渐变或阴影。同内容的隐藏同宽占位抵消插入宽度，缓存命中、上下文占用等原有元素的位置不变。无法折算时显示剩余百分比或额度。悬停通过 DSH 原生 Tooltip 气泡可看授予、已用与过期提示，点击可手动刷新。页面可见时每 5 秒单独刷新余额，上一轮未结束则跳过本轮。
 - **数字轮转**：状态栏和设置页首次显示时，数字依次滚入；刷新时仅新增或变化的数位滚动，未变化的读数不重播。数字槽、货币符号、小数点和百分号共用同一行高（`20px + 字号差值`），数字使用 `tabular-nums`；进入动画用 `backwards` 填充、只改 `transform`/`opacity`，结束后无残留位移，跳动过程和落定后都保持同一基线。设置页的百分比和金额分别更新。系统启用「减少动态效果」时直接显示最新读数。
 - **会话粘性**：同一 Key、模型和 DSH 会话使用稳定的匿名标识：Responses 及 GPT 的 Chat 回退发送 `prompt_cache_key`，Anthropic Messages 发送 `metadata.user_id`。身份不明或辅助请求不共用主会话键。是否复用渠道取决于网关配置；缓存读取量以实际 `usage` 为准。
 - **GPT 本地策略**：GPT-6.2 / 6.3 默认上下文 500K，其他已知 GPT-6 / GPT-5 按目录值或 272K 水位；完整推理档位原值透传，覆盖值作为独立元数据显示，不改变模型名。支持的模型在 Responses 面请求 `reasoning.summary: 'auto'`，网关明确拒绝时只重试一次不带摘要的请求。
@@ -770,7 +774,7 @@
 
 - **登录**：设置页发起 OAuth2 授权，PKCE verifier 与 DPoP P-256 私钥只留在宿主；回调由宿主的本地回环服务接收（GET 与 POST 表单两种形状都接），卡片只轮询流程状态。refresh token 与 DPoP 私钥绑定，两者一起加密存储；刷新时保留旧 refresh token，避免一次竞态把账号登出。响应 200 但没有临时 AK/SK 一律判失败——那是上游的半成品响应，不是成功。
 - **请求**：聊天走 CodeArts 的 OpenAI 兼容端点，但必须用 STS 临时 AK/SK 做华为云 `SDK-HMAC-SHA256` 签名并附 `x-auth-token`。`Chat-Id` / `Session-Id` 在签名之后追加——`Session-Id` 被签进去上游会拒收。每个账号使用固定的 `x-ot-session-id` / `user-session-id`，同一账号复用一条上游会话，绕开每账号 3 个并发会话的上限。
-- **目录**：登录后读账号的 `/v1/model/builtin`，并用 `allSettled` 合并 agent-center 与福利网关两路发现，`/v1/model/thinking-variants` 补思考档位；随包保守表兜底（裸 `deepseek-v4.1-flash` 按 131K 文本窗口 / 65K 输出 / 不支持图片处理，那是实测值，不要抬成 1M）。目录落盘快照，离线冷启动仍有模型可选；模型勾选白名单只对实时目录生效，兜底表不会被白名单挡掉。状态路由先返回答案、再把目录与额度的刷新排到后台，一次状态轮询不会变成一次网络加载测试；只有目录指纹真的变了才发 `llm/adapters-updated`。
+- **目录**：登录后读账号的 `/v1/model/builtin`，并用 `allSettled` 合并 agent-center 与福利网关两路发现，`/v1/model/thinking-variants` 补思考档位；随包保守表兜底（裸 `deepseek-v4.1-flash` 按 131K 文本窗口 / 65K 输出 / 不支持图片处理，那是实测值，不要抬成 1M）。目录落盘快照，离线冷启动仍有模型可选；模型勾选白名单只对实时目录生效，兜底表不会被白名单挡掉。设置页支持模型勾选与上下文窗口覆盖。状态路由先返回答案、再把目录与额度的刷新排到后台，一次状态轮询不会变成一次网络加载测试；只有目录指纹真的变了才发 `llm/adapters-updated`。
 - **额度**：读 `/snap-manager/v1/statistics/plugin` 的积分指标；总量缺失或为 0 时显示未知，不画 0% 进度条。额度读取失败不阻断聊天，卡片按 `diagnostics` 报出读取失败。
 - **错误分类**：`TM.00001041` 归为 `RATE_LIMIT` 并冷却 15 秒；401/403 与 429 各自换一次号后仍失败才向上报。
 - **账号池**：复用共享 `AccountPoolCore`。身份取 `userId` / `userName`（`domainId` 是租户级，不能当身份）；STS 到期前 5 分钟刷新；支持主账号、顺序/轮询/粘性、冷却清除、失效重登与删除，摘要带 userName / domainId / planName 与单账号额度。
@@ -790,7 +794,7 @@
 
 所有写操作校验 `Origin` 与 `Host` 同源。
 
-- **验证边界**：登录、签名与聊天端点来自上游 dsh-codearts 1.4.18 与 CodeArts2API 的公开实现；本工作区没有华为云账号，真实登录与聊天未做外网验收。离线侧覆盖 mapper、签名/协议形状、adapter 与设置卡共 30 个用例，外加俄语字典与包完整性检查。
+- **验证边界**：登录、签名与聊天端点来自上游 dsh-codearts 1.4.18 与 CodeArts2API 的公开实现；本工作区没有华为云账号，真实登录与聊天未做外网验收。OAuth 与模型网关来自客户端协议而非公开 API，上游变更时可能需要重新登录或等待线路适配。离线侧覆盖 mapper、签名/协议形状、adapter 与设置卡共 30 个用例，外加俄语字典与包完整性检查。
 
 ---
 

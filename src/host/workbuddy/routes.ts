@@ -50,6 +50,7 @@ import type {
   WorkBuddyAccountSummaryDto,
   WorkBuddyCheckinSettings,
   WorkBuddyConnectionDto,
+  WorkBuddyAutomationTaskSnapshot,
   WorkBuddyModelProtocol,
   WorkBuddyModelOption,
   WorkBuddyWebStatus,
@@ -62,6 +63,7 @@ import type { WorkBuddyAccountPool } from './account-pool.ts'
 import type { ContextWindowOverridePatch } from '../common/context-window-overrides.ts'
 import { sendJson, sendMethodNotAllowed, readRequestJsonRawError as readRequestJson, readRouteOption as readOption } from '../common/route-http.ts'
 import { isRecord } from '../common/json-utils.ts'
+import { validateWorkBuddyModelRules } from './model-rules.ts'
 
 /** Membership test for one posted reasoning level; the set is catalog-wide. */
 function isWorkBuddyReasoningEffort(value: unknown): value is (typeof WORKBUDDY_REASONING_EFFORTS)[number] {
@@ -138,6 +140,8 @@ export interface WorkBuddyStatusOptions {
   accountPool?: WorkBuddyAccountPool
   /** Daily check-in scheduler; absent leaves the card's check-in row empty. */
   checkin?: Pick<WorkBuddyCheckinService, 'tick' | 'summary'>
+  /** Read-only growth-task progress scanner; absent leaves the task section empty. */
+  taskService?: { tasks(force?: boolean): Promise<WorkBuddyAutomationTaskSnapshot> }
   /**
    * Storage for the `$wbEncrypted` at-rest key.
    *
@@ -246,6 +250,8 @@ export async function getWorkBuddyWebStatus(
     protocol: parseProtocolMode(settings.protocol, WORKBUDDY_PROTOCOLS) ?? 'auto',
     accountProtocols,
     guardrails: normalizeGuardrails(settings.guardrails),
+    modelRules: settings.modelRules,
+    preferExpiringCredits: settings.preferExpiringCredits,
     atRestKeySet: hasAtRestKey(),
     sealedAccounts: sealedDiagnostics.sealedFiles,
     sealedAccountsError: sealedDiagnostics.missingKey
@@ -570,6 +576,17 @@ export function registerWorkBuddyRoutes(
             }
             patch.guardrails = guardrails
           }
+          if (body.modelRules !== undefined) {
+            try {
+              patch.modelRules = validateWorkBuddyModelRules(body.modelRules)
+            } catch (error) {
+              return sendJson(response, 400, { ok: false, error: error instanceof Error ? error.message : String(error) })
+            }
+          }
+          if (body.preferExpiringCredits !== undefined) {
+            if (typeof body.preferExpiringCredits !== 'boolean') return sendJson(response, 400, { ok: false, error: 'preferExpiringCredits must be boolean.' })
+            patch.preferExpiringCredits = body.preferExpiringCredits
+          }
           if (body.outboundIdentity !== undefined) {
             const requested = normalizeOutboundSetting(body.outboundIdentity)
             if (requested !== body.outboundIdentity) {
@@ -696,6 +713,23 @@ export function registerWorkBuddyRoutes(
           // but still skips accounts already signed in today.
           await service.tick(true)
           const value = await getWorkBuddyWebStatus(store, modelSettings, preferences, options)
+          return sendJson(response, 200, { ok: true, value })
+        }
+
+        if (path === 'automation/tasks') {
+          if (method !== 'GET') return sendMethodNotAllowed(response)
+          const service = options.taskService
+          if (service?.tasks === undefined) return sendJson(response, 400, { ok: false, error: 'Automation is not installed.' })
+          const value = await service.tasks(false)
+          return sendJson(response, 200, { ok: true, value })
+        }
+
+        if (path === 'automation/tasks/refresh') {
+          if (method !== 'POST') return sendMethodNotAllowed(response)
+          if (!isSameOriginMutation(request)) return sendJson(response, 403, { ok: false, error: 'Cross-origin request rejected.' })
+          const service = options.taskService
+          if (service?.tasks === undefined) return sendJson(response, 400, { ok: false, error: 'Automation is not installed.' })
+          const value = await service.tasks(true)
           return sendJson(response, 200, { ok: true, value })
         }
 

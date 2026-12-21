@@ -13,9 +13,11 @@ import type {
   WorkBuddyAccount,
   WorkBuddyAccountQuota,
   WorkBuddyAccountSummaryDto,
+  WorkBuddyAutomationTaskSnapshot,
   WorkBuddyCheckinSettings,
   WorkBuddyGuardrailsDto,
   WorkBuddyModelOption,
+  WorkBuddyModelRule,
   WorkBuddyModelProtocol,
   WorkBuddyOutboundSetting,
   WorkBuddyReasoningEffort,
@@ -172,6 +174,9 @@ export interface WorkBuddySectionView {
     contextDrafts: Record<string, string>
     /** Model id whose context-window save or restore is in flight. */
     savingModel: string | null
+    taskSnapshot: WorkBuddyAutomationTaskSnapshot | null
+    taskError: string | null
+    taskLoading: boolean
   }
   /** Facts read straight off the current status answer. */
   derived: {
@@ -250,6 +255,10 @@ export interface WorkBuddySectionView {
     updateAccountProtocol(accountId: string, protocol: AccountProtocolMode<WorkBuddyModelProtocol>): Promise<void>
     /** Arm, change or clear the local quota guardrails. */
     updateGuardrails(guardrails: Partial<WorkBuddyGuardrailsDto>): Promise<void>
+    loadTasks(force?: boolean): Promise<void>
+    saveModelRule(rule: WorkBuddyModelRule): Promise<boolean>
+    deleteModelRule(ruleId: string): Promise<void>
+    updatePreferExpiringCredits(enabled: boolean): Promise<void>
     /** Store the desktop client's at-rest key so sealed credentials can be read. */
     saveAtRestKey(key: string): Promise<void>
     /** Forget that key; sealed accounts become unreadable again. */
@@ -274,6 +283,9 @@ export function useWorkBuddySection({ onModelChange, loadModelDirectory }: WorkB
   const quotaFollowUp = useRef<QuotaFollowUp | null>(null)
   const [contextDrafts, setContextDrafts] = useState<Record<string, string>>({})
   const [savingModel, setSavingModel] = useState<string | null>(null)
+  const [taskSnapshot, setTaskSnapshot] = useState<WorkBuddyAutomationTaskSnapshot | null>(null)
+  const [taskError, setTaskError] = useState<string | null>(null)
+  const [taskLoading, setTaskLoading] = useState(false)
 
   // The dictionary is read through the locale registry, never captured: a card
   // that resolved its words once at module load would keep rendering Chinese
@@ -765,6 +777,75 @@ export function useWorkBuddySection({ onModelChange, loadModelDirectory }: WorkB
     setContextDrafts((prev) => ({ ...prev, [modelId]: draft }))
   }
 
+  const loadTasks = useCallback(async (force = false) => {
+    setTaskLoading(true)
+    setTaskError(null)
+    try {
+      const value = await api.request<WorkBuddyAutomationTaskSnapshot>(
+        force ? '/automation/tasks/refresh' : '/automation/tasks',
+        force ? { method: 'POST' } : undefined,
+      )
+      setTaskSnapshot(value)
+    } catch (error) {
+      setTaskError(error instanceof Error ? error.message : String(error))
+    } finally {
+      setTaskLoading(false)
+    }
+  }, [])
+
+  const saveModelRule = async (rule: WorkBuddyModelRule): Promise<boolean> => {
+    try {
+      setBusy('model-rules')
+      setError(null)
+      const current = status?.modelRules ?? []
+      const modelRules = [...current.filter((candidate) => candidate.id !== rule.id), rule]
+      const updated = await api.request<WorkBuddyWebStatus>('/settings', {
+        method: 'POST',
+        body: JSON.stringify({ modelRules }),
+      })
+      setStatus(normalizeStatus(updated))
+      return true
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+      return false
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const deleteModelRule = async (ruleId: string): Promise<void> => {
+    try {
+      setBusy('model-rules')
+      setError(null)
+      const modelRules = (status?.modelRules ?? []).filter((candidate) => candidate.id !== ruleId)
+      const updated = await api.request<WorkBuddyWebStatus>('/settings', {
+        method: 'POST',
+        body: JSON.stringify({ modelRules }),
+      })
+      setStatus(normalizeStatus(updated))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const updatePreferExpiringCredits = async (preferExpiringCredits: boolean): Promise<void> => {
+    try {
+      setBusy('expiring-credits')
+      setError(null)
+      const updated = await api.request<WorkBuddyWebStatus>('/settings', {
+        method: 'POST',
+        body: JSON.stringify({ preferExpiringCredits }),
+      })
+      setStatus(normalizeStatus(updated))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy(null)
+    }
+  }
+
   // Only checked models get a context row; the batch restore still covers every
   // stored override, including one left behind by a model the user unchecked.
   const contextModels = status?.models.filter((model) => model.enabled) ?? []
@@ -785,6 +866,9 @@ export function useWorkBuddySection({ onModelChange, loadModelDirectory }: WorkB
       loginProgress,
       contextDrafts,
       savingModel,
+      taskSnapshot,
+      taskError,
+      taskLoading,
     },
     derived: {
       poolAccounts,
@@ -820,6 +904,10 @@ export function useWorkBuddySection({ onModelChange, loadModelDirectory }: WorkB
       updateProtocol,
       updateAccountProtocol,
       updateGuardrails,
+      loadTasks,
+      saveModelRule,
+      deleteModelRule,
+      updatePreferExpiringCredits,
       saveAtRestKey,
       clearAtRestKey,
     },

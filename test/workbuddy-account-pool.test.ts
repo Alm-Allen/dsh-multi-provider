@@ -10,6 +10,7 @@ import {
   WORKBUDDY_POOL_PAUSED_CODE,
   WORKBUDDY_RESTRICTION_ESCALATION_WINDOW_MS,
   WorkBuddyAccountPool,
+  type WorkBuddyAccountPoolOptions,
   WorkBuddyPoolPausedError,
   parseWorkBuddyPoolData,
   workBuddyPoolPath,
@@ -21,7 +22,8 @@ import {
   type WorkBuddyCredentials,
 } from '../src/host/workbuddy/token-store.ts'
 import { createWorkBuddyStore } from './support/workbuddy-fixtures.ts'
-import { clearCachedCatalog, clearCachedQuota } from '../src/host/workbuddy/client.ts'
+import type { WorkBuddyModelRule } from '../src/shared/workbuddy-contracts.ts'
+import { clearCachedCatalog, clearCachedQuota, fetchAccountQuota, refreshCredentials } from '../src/host/workbuddy/client.ts'
 
 const temporaryDirs: string[] = []
 
@@ -88,7 +90,7 @@ async function makeAuthDir(files: Record<string, unknown>): Promise<string> {
   return dir
 }
 
-function makePool(store: FileCredentialStore, extra: { selection?: () => { selectedAccountId: string | null; hiddenAccountIds: readonly string[] } } = {}) {
+function makePool(store: FileCredentialStore, extra: { selection?: WorkBuddyAccountPoolOptions['selection'] } = {}) {
   const backend = new PoolBackend(parseWorkBuddyPoolData)
   const pool = new WorkBuddyAccountPool({
     store,
@@ -474,6 +476,120 @@ describe('WorkBuddy pool scheduling', () => {
     }
   }
 
+  async function primeExpiry(store: FileCredentialStore, accountId: string, batches: { expiresAt: number; remainingCredits: number }[]) {
+    await fetchAccountQuota(store, (async () => Response.json({
+      code: 0,
+      data: { Response: { Data: { Accounts: batches.map((batch) => ({
+        Status: 0,
+        CycleCapacityRemainPrecise: batch.remainingCredits,
+        DeductionEndTime: batch.expiresAt,
+      })) } } },
+    })) as unknown as typeof fetch, true, accountId)
+  }
+
+  it('applies deny and allow model rules during real selection and reports a full rule block', async () => {
+    const dir = await makeAuthDir({})
+    const store = createWorkBuddyStore(dir)
+    const rules: WorkBuddyModelRule[] = [{ id: 'expensive', name: 'Expensive', mode: 'deny', modelIds: ['model-a'], accountIds: ['cn:u1'] }]
+    const { pool } = makePool(store, {
+      selection: () => ({ selectedAccountId: null, hiddenAccountIds: [], modelRules: rules, preferExpiringCredits: false }),
+    })
+    await pool.addAccount(credential(1))
+    await pool.addAccount(credential(2))
+
+    expect((await pool.getEffectiveCredential(new Set(), fetch, 'model-a')).account.id).toBe('cn:u2')
+    expect((await pool.getEffectiveCredential(new Set(), fetch, 'model-b')).account.id).toBe('cn:u1')
+    expect(await pool.hasAnotherAvailableAccountFor(new Set(), 'model-a')).toBe(true)
+
+    rules.splice(0, 1, { id: 'only', name: 'Only', mode: 'allow', modelIds: ['model-b'], accountIds: ['cn:u2'] })
+    expect((await pool.getEffectiveCredential(new Set(), fetch, 'model-a')).account.id).toBe('cn:u1')
+    rules.push({ id: 'deny-c', name: 'Deny C', mode: 'deny', modelIds: ['model-c'], accountIds: ['cn:u1', 'cn:u2'] })
+    await expect(pool.getEffectiveCredential(new Set(), fetch, 'model-c')).rejects.toMatchObject({ code: 'PROVIDER_ERROR', failure: { status: 400 } })
+    expect(await pool.hasAnotherAvailableAccountFor(new Set(), 'model-c')).toBe(false)
+  })
+
+  it('does not bypass model rules for a pinned account or when every account is cooling', async () => {
+    const dir = await makeAuthDir({})
+    const store = createWorkBuddyStore(dir)
+    const rules = [{ id: 'deny', name: 'Deny', mode: 'deny' as const, modelIds: ['model-a'], accountIds: ['cn:u1', 'cn:u2'] }]
+    const { pool } = makePool(store, {
+      selection: () => ({ selectedAccountId: 'cn:u1', hiddenAccountIds: [], modelRules: rules, preferExpiringCredits: false }),
+    })
+    await pool.addAccount(credential(1))
+    await pool.addAccount(credential(2))
+    await expect(pool.getEffectiveCredential(new Set(), fetch, 'model-a')).rejects.toMatchObject({ failure: { status: 400 } })
+
+    await pool.markCooldown('cn:u1', 60_000, '429')
+    await pool.markCooldown('cn:u2', 60_000, '429')
+    await expect(pool.getEffectiveCredential(new Set(), fetch, 'model-a')).rejects.toMatchObject({ code: 'RATE_LIMIT', failure: { status: 429 } })
+  })
+
+  it('does not report a rule block after every permitted account was already tried', async () => {
+    const dir = await makeAuthDir({})
+    const store = createWorkBuddyStore(dir)
+    const rules: WorkBuddyModelRule[] = [{ id: 'deny-u3', name: 'Deny u3', mode: 'deny', modelIds: ['model-a'], accountIds: ['cn:u3'] }]
+    const { pool } = makePool(store, {
+      selection: () => ({ selectedAccountId: null, hiddenAccountIds: [], modelRules: rules, preferExpiringCredits: false }),
+    })
+    for (const n of [1, 2, 3]) await pool.addAccount(credential(n))
+
+    await expect(pool.getEffectiveCredential(new Set(['cn:u1', 'cn:u2']), fetch, 'model-a'))
+      .rejects.toMatchObject({ code: 'RATE_LIMIT', failure: { status: 429 } })
+  })
+
+  it('does not report a rule block when the only permitted account is excluded by a guardrail', async () => {
+    const dir = await makeAuthDir({})
+    const store = createWorkBuddyStore(dir)
+    const rules: WorkBuddyModelRule[] = [{ id: 'deny-rest', name: 'Deny rest', mode: 'deny', modelIds: ['model-a'], accountIds: ['cn:u2', 'cn:u3'] }]
+    const { pool } = makePool(store, {
+      selection: () => ({ selectedAccountId: null, hiddenAccountIds: [], modelRules: rules, preferExpiringCredits: false }),
+    })
+    for (const n of [1, 2, 3]) await pool.addAccount(credential(n))
+
+    // The adapter preloads guardrail-blocked accounts into the tried set.
+    await expect(pool.getEffectiveCredential(new Set(['cn:u1']), fetch, 'model-a'))
+      .rejects.toMatchObject({ code: 'RATE_LIMIT', failure: { status: 429 } })
+  })
+
+  it('keeps today-expiring preference inside existing eligibility and international-first routing', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-01T04:00:00Z'))
+    try {
+    const dir = await makeAuthDir({
+      'u1.info': desktopFile({ uid: 'u1' }),
+      'u2.info': desktopFile({ uid: 'u2' }),
+    })
+    const store = createWorkBuddyStore(dir)
+    const { pool } = makePool(store, {
+      selection: () => ({ selectedAccountId: null, hiddenAccountIds: [], modelRules: [], preferExpiringCredits: true }),
+    })
+    await pool.syncDesktopAccounts()
+    const now = Date.now()
+    await primeExpiry(store, 'cn:u1', [{ expiresAt: now + 30 * 86_400_000, remainingCredits: 10 }])
+    await primeExpiry(store, 'cn:u2', [
+      { expiresAt: now - 1_000, remainingCredits: 50 },
+      { expiresAt: now + 60_000, remainingCredits: 20 },
+    ])
+
+    expect((await pool.getEffectiveCredential(new Set(), fetch, 'model-a')).account.id).toBe('cn:u2')
+    expect((await pool.getEffectiveCredential(new Set(['cn:u2']), fetch, 'model-a')).account.id).toBe('cn:u1')
+
+    const mixedDir = await makeAuthDir({
+      'u1.info': desktopFile({ uid: 'u1' }),
+      'u3.info': desktopFile({ uid: 'u3', domain: 'www.codebuddy.ai' }),
+    })
+    const mixedStore = createWorkBuddyStore(mixedDir)
+    const mixed = makePool(mixedStore, {
+      selection: () => ({ selectedAccountId: null, hiddenAccountIds: [], modelRules: [], preferExpiringCredits: true }),
+    }).pool
+    await mixed.syncDesktopAccounts()
+    await primeExpiry(mixedStore, 'cn:u1', [{ expiresAt: now + 60_000, remainingCredits: 20 }])
+    expect((await mixed.getEffectiveCredential(new Set(), fetch, 'model-a')).account.id).toBe('intl:u3')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('honors a pinned account while it is eligible', async () => {
     const dir = await makeAuthDir({})
     const store = createWorkBuddyStore(dir)
@@ -854,6 +970,35 @@ describe('WorkBuddy adapter over an account pool', () => {
     expect((await pool.listAccounts()).find((account) => account.id === 'cn:u1')?.cooldownUntil).toBeGreaterThan(Date.now())
   })
 
+  it('does not retry after permitted accounts are exhausted while only a rule-denied account remains', async () => {
+    const dir = await makeAuthDir({})
+    const store = createWorkBuddyStore(dir)
+    const rules: WorkBuddyModelRule[] = [{
+      id: 'deny-third', name: 'Deny third', mode: 'deny', modelIds: ['deepseek-v4.1-flash'], accountIds: ['cn:u3'],
+    }]
+    const { pool } = makePool(store, {
+      selection: () => ({ selectedAccountId: null, hiddenAccountIds: [], modelRules: rules, preferExpiringCredits: false }),
+    })
+    for (const n of [1, 2, 3]) {
+      await pool.addAccount({
+        accessToken: `at-${n}`, refreshToken: `rt-${n}`, expiresAt: Date.now() + 3_600_000, region: 'cn',
+        domain: 'copilot.tencent.com', backend: 'https://copilot.tencent.com', uid: `u${n}`,
+        sourceFile: '', sourceMtimeMs: 0, source: 'managed',
+      })
+    }
+    const triedTokens: string[] = []
+    const fetchFn = (async (_url: string, init: any) => {
+      triedTokens.push(String(init.headers.authorization))
+      return new Response('upstream rate limited', { status: 429 })
+    }) as unknown as typeof fetch
+    let failure: unknown
+    try {
+      for await (const _chunk of makeAdapter(store, fetchFn, pool).stream(options())) { }
+    } catch (error) { failure = error }
+    expect(triedTokens).toEqual(['Bearer at-1', 'Bearer at-2'])
+    expect(failure).toMatchObject({ code: 'RATE_LIMIT', failure: { status: 429 } })
+  })
+
   it('renews a refused token once and finishes the same turn on the renewed credential', async () => {
     const dir = await makeAuthDir({})
     const store = createWorkBuddyStore(dir)
@@ -927,22 +1072,170 @@ describe('WorkBuddy adapter over an account pool', () => {
     expect((await pool.listAccounts())[0]?.authStatus).toBeUndefined()
   })
 
-  it('writes a rotated desktop token back to the IDE file so the IDE is not signed out', async () => {
-    const dir = await makeAuthDir({ 'workbuddy-desktop.info': desktopFile({ uid: 'u1', expiresAt: Date.now() - 1000 }) })
+  it('never refreshes or rewrites a desktop-owned credential after an HTTP 401', async () => {
+    const file = path.join(await makeAuthDir({ 'workbuddy-desktop.info': desktopFile({ uid: 'u1', accessToken: 'desktop-at', refreshToken: 'desktop-rt' }) }), 'workbuddy-desktop.info')
+    const before = await fs.readFile(file, 'utf8')
+    const store = createWorkBuddyStore(path.dirname(file))
+    const { pool } = makePool(store)
+    await pool.syncDesktopAccounts()
+    let refreshCalls = 0
+    let chatCalls = 0
+    const fetchFn = (async (url: string) => {
+      if (String(url).includes('/v2/plugin/auth/token/refresh')) {
+        refreshCalls += 1
+        return new Response(JSON.stringify({ code: 0, data: { accessToken: 'rotated-at', refreshToken: 'rotated-rt', expiresIn: 3600 } }), { status: 200 })
+      }
+      chatCalls += 1
+      return new Response('<html><title>401 Authorization Required</title><body>APISIX</body></html>', { status: 401 })
+    }) as unknown as typeof fetch
+    let failure: unknown
+    try {
+      for await (const _chunk of makeAdapter(store, fetchFn, pool).stream(options())) { }
+    } catch (error) { failure = error }
+
+    expect(failure).toMatchObject({ code: 'PROVIDER_ERROR' })
+    expect(String((failure as Error).message)).toContain('desktop owns this sign-in')
+    expect(refreshCalls).toBe(0)
+    expect(chatCalls).toBe(1)
+    expect(await fs.readFile(file, 'utf8')).toBe(before)
+    const accounts = await pool.listAccounts()
+    expect(accounts[0]?.authStatus).toBeUndefined()
+    expect(accounts[0]?.cooldownUntil).toBeUndefined()
+  })
+
+  it('adopts and replays with the desktop client replacement after a 401 without touching its file', async () => {
+    const dir = await makeAuthDir({ 'workbuddy-desktop.info': desktopFile({ uid: 'u1', accessToken: 'desktop-at-1', refreshToken: 'desktop-rt-1' }) })
+    const file = path.join(dir, 'workbuddy-desktop.info')
     const store = createWorkBuddyStore(dir)
     const { pool } = makePool(store)
     await pool.syncDesktopAccounts()
-    const fetchFn = (async (url: string) => {
+    const official = JSON.stringify(desktopFile({
+      uid: 'u1', accessToken: 'desktop-at-2', refreshToken: 'desktop-rt-2', expiresAt: Date.now() + 7_200_000,
+    }), null, 2)
+    const sent: string[] = []
+    let refreshCalls = 0
+    const fetchFn = (async (url: string, init: any) => {
       if (String(url).includes('/v2/plugin/auth/token/refresh')) {
-        return new Response(JSON.stringify({ code: 0, data: { accessToken: 'rotated-at', refreshToken: 'rotated-rt', expiresIn: 3600 } }), { status: 200 })
+        refreshCalls += 1
+        return new Response(JSON.stringify({ code: 0, data: { accessToken: 'plugin-at', refreshToken: 'plugin-rt', expiresIn: 3600 } }), { status: 200 })
+      }
+      sent.push(String(init.headers.authorization))
+      if (sent.length === 1) {
+        await fs.writeFile(file, official, 'utf8')
+        return new Response('<html>401</html>', { status: 401 })
       }
       return new Response(SSE_BODY, { status: 200 })
     }) as unknown as typeof fetch
-    for await (const _chunk of makeAdapter(store, fetchFn, pool).stream(options())) { /* drain */ }
-    const onDisk = JSON.parse(await fs.readFile(path.join(dir, 'workbuddy-desktop.info'), 'utf8'))
-    expect(onDisk.auth.accessToken).toBe('rotated-at')
-    expect(onDisk.auth.refreshToken).toBe('rotated-rt')
+
+    const chunks: any[] = []
+    for await (const chunk of makeAdapter(store, fetchFn, pool).stream(options())) chunks.push(chunk)
+
+    expect(sent).toEqual(['Bearer desktop-at-1', 'Bearer desktop-at-2'])
+    expect(refreshCalls).toBe(0)
+    expect(chunks.filter((chunk) => chunk.type === 'text-delta').map((chunk) => chunk.text).join('')).toBe('ok')
+    expect(await fs.readFile(file, 'utf8')).toBe(official)
+    const effective = await pool.getEffectiveCredential(new Set(), fetchFn)
+    expect(effective.credentials.accessToken).toBe('desktop-at-2')
+    expect(effective.credentials.refreshToken).toBe('desktop-rt-2')
   })
+
+  it('shares one renewal between a pooled request and a direct credential-store refresh', async () => {
+    const dir = await makeAuthDir({})
+    const store = createWorkBuddyStore(dir)
+    const { pool } = makePool(store)
+    const stale: WorkBuddyCredentials = {
+      accessToken: 'at-old', refreshToken: 'rt-old', expiresAt: Date.now() - 1000, region: 'cn',
+      domain: 'copilot.tencent.com', backend: 'https://copilot.tencent.com', uid: 'u1',
+      sourceFile: '', sourceMtimeMs: 0, source: 'managed',
+    }
+    await store.addManaged(stale)
+    await pool.addAccount(stale)
+    let refreshCalls = 0
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    const fetchFn = (async (url: string) => {
+      if (String(url).includes('/v2/plugin/auth/token/refresh')) {
+        refreshCalls += 1
+        await gate
+        return new Response(JSON.stringify({
+          code: 0,
+          data: { accessToken: 'at-rotated', refreshToken: 'rt-rotated', expiresIn: 3600 },
+        }), { status: 200 })
+      }
+      return new Response(SSE_BODY, { status: 200 })
+    }) as unknown as typeof fetch
+    const stored = (await store.read({ force: true, accountId: 'cn:u1' }))!
+    const direct = store.ensureFresh(stored, (current) => refreshCredentials(current, { fetchFn }))
+    const pooled = pool.getEffectiveCredential(new Set(), fetchFn)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    release()
+    const [viaStore, viaPool] = await Promise.all([direct, pooled])
+
+    expect(refreshCalls).toBe(1)
+    expect(viaStore.refreshToken).toBe('rt-rotated')
+    expect(viaPool.credentials.refreshToken).toBe('rt-rotated')
+    expect((await store.read({ force: true, accountId: 'cn:u1' }))?.refreshToken).toBe('rt-rotated')
+    const pooledRow = (await pool.read()).accounts.find((account) => account.id === 'cn:u1')
+    expect(pooledRow?.credentials.refreshToken).toBe('rt-rotated')
+  })
+
+  it('keeps a fresh sign-in when an older renewal finishes later', async () => {
+    const dir = await makeAuthDir({})
+    const store = createWorkBuddyStore(dir)
+    const old: WorkBuddyCredentials = {
+      accessToken: 'at-old', refreshToken: 'rt-old', expiresAt: Date.now() + 1000, region: 'cn',
+      domain: 'copilot.tencent.com', backend: 'https://copilot.tencent.com', uid: 'u1',
+      sourceFile: '', sourceMtimeMs: 0, source: 'managed',
+    }
+    await store.addManaged(old)
+    const stored = (await store.read({ force: true, accountId: 'cn:u1' }))!
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    let refreshStarted!: () => void
+    const started = new Promise<void>((resolve) => { refreshStarted = resolve })
+    const renewal = store.renew(stored, async (current) => {
+      refreshStarted()
+      await gate
+      return { ...current, accessToken: 'at-old-refreshed', refreshToken: 'rt-old-refreshed', expiresAt: Date.now() + 3_600_000 }
+    })
+    await started
+    const relogin = { ...stored, accessToken: 'at-relogin', refreshToken: 'rt-relogin', expiresAt: Date.now() + 7_200_000 }
+    await store.addManaged(relogin)
+    release()
+    const result = await renewal
+
+    expect(result.accessToken).toBe('at-relogin')
+    expect(result.refreshToken).toBe('rt-relogin')
+    const persisted = (await store.read({ force: true, accountId: 'cn:u1' }))!
+    expect(persisted.accessToken).toBe('at-relogin')
+    expect(persisted.refreshToken).toBe('rt-relogin')
+  })
+
+  it('adopts a newer sign-in from the credential store without spending the old refresh token', async () => {
+    const dir = await makeAuthDir({})
+    const store = createWorkBuddyStore(dir)
+    const { pool } = makePool(store)
+    const old: WorkBuddyCredentials = {
+      accessToken: 'at-old', refreshToken: 'rt-old', expiresAt: Date.now() + 3_600_000, region: 'cn',
+      domain: 'copilot.tencent.com', backend: 'https://copilot.tencent.com', uid: 'u1',
+      sourceFile: '', sourceMtimeMs: 0, source: 'managed',
+    }
+    await store.addManaged(old)
+    await pool.addAccount(old)
+    await store.addManaged({ ...old, accessToken: 'at-relogin', refreshToken: 'rt-relogin', expiresAt: Date.now() + 7_200_000 })
+    let refreshCalls = 0
+    const fetchFn = (async () => {
+      refreshCalls += 1
+      throw new Error('the old refresh token must not be spent')
+    }) as unknown as typeof fetch
+    const effective = await pool.getEffectiveCredential(new Set(), fetchFn)
+
+    expect(refreshCalls).toBe(0)
+    expect(effective.credentials.accessToken).toBe('at-relogin')
+    expect(effective.credentials.refreshToken).toBe('rt-relogin')
+    expect((await pool.read()).accounts[0]?.credentials.refreshToken).toBe('rt-relogin')
+  })
+
 })
 
 describe('WorkBuddy 按区域路由的模型', () => {

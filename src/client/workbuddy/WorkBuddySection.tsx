@@ -45,6 +45,9 @@ import { useLineDict } from '../common/line-locale.ts'
 import { LineProxySection } from '../common/LineProxySection.tsx'
 import { useWorkBuddySection, type WorkBuddySectionProps } from './useWorkBuddySection.ts'
 import { NS_WORKBUDDY, zh } from './locales.ts'
+import { WorkBuddyTaskDetails } from './WorkBuddyTaskDetails.tsx'
+import { WorkBuddyCreditExpiryDetails } from './WorkBuddyCreditExpiryDetails.tsx'
+import { WorkBuddyModelRules } from './WorkBuddyModelRules.tsx'
 
 /**
  * Display label per reasoning level. The locale dictionary only accepts flat
@@ -244,7 +247,7 @@ export function restrictionLines(
 
 export function WorkBuddySection({ onModelChange, loadModelDirectory }: WorkBuddySectionProps): React.ReactElement {
   const { state, derived, actions } = useWorkBuddySection({ onModelChange, loadModelDirectory })
-  const { status, loading, busy, error, connection, loginProgress, contextDrafts, savingModel } = state
+  const { status, loading, busy, error, connection, loginProgress, contextDrafts, savingModel, taskSnapshot, taskError, taskLoading } = state
   const {
     poolAccounts, effortChoices, allModels, strayEffort, contextModels, overrideCount,
     quota, authenticated, unreachable, poolLabels,
@@ -255,6 +258,7 @@ export function WorkBuddySection({ onModelChange, loadModelDirectory }: WorkBudd
     checkinNow, updateCheckin, toggleModel, setAllModels, updateEffort, refreshCatalog,
     saveContextWindow, resetContextWindow, resetAllContextWindows, updateContextDraft,
     updateOutboundIdentity, updateProtocol, updateAccountProtocol, saveAtRestKey, clearAtRestKey, updateGuardrails,
+    loadTasks, saveModelRule, deleteModelRule, updatePreferExpiringCredits,
   } = actions
 
   // The pasted secret never leaves this component except through the one POST
@@ -400,6 +404,7 @@ export function WorkBuddySection({ onModelChange, loadModelDirectory }: WorkBudd
                 {t.quotaCreditExpiry}: {formatCreditExpiry(candidate.nextCreditExpiry, t.credits)}
               </div>
             ) : null}
+            <WorkBuddyCreditExpiryDetails expiries={candidate.creditExpiries ?? []} now={clock} labels={t} />
             {/* A park that already lifted is dropped rather than listed: naming
                 an expired park tells the user an eligible model is unavailable. */}
             {liveWorkBuddyModelCooldowns(candidate.modelCooldowns, clock).length > 0 ? (
@@ -507,6 +512,22 @@ export function WorkBuddySection({ onModelChange, loadModelDirectory }: WorkBudd
           ))}
         </div>
 
+        <div className="dsha-pref-row">
+          <div>
+            <strong>{t.preferExpiringCredits}</strong>
+            <p className="dsha-muted">{t.preferExpiringCreditsHint}</p>
+          </div>
+          <input
+            type="checkbox"
+            role="switch"
+            className="dsha-switch"
+            aria-label={t.preferExpiringCredits}
+            checked={status?.preferExpiringCredits === true}
+            disabled={busy !== null}
+            onChange={(event) => void updatePreferExpiringCredits(event.currentTarget.checked)}
+          />
+        </div>
+
         <p className="dsha-label" style={{ fontWeight: 600, marginTop: 12 }}>{t.atRestSection}</p>
         <p className="dsha-muted">{t.atRestHint}</p>
         {sealedCount > 0 ? (
@@ -575,6 +596,14 @@ export function WorkBuddySection({ onModelChange, loadModelDirectory }: WorkBudd
               {busy === 'checkin' ? t.checkinRunning : t.checkinNow}
             </button>
           </div>
+          <WorkBuddyTaskDetails
+            snapshot={taskSnapshot}
+            error={taskError}
+            busy={taskLoading}
+            accounts={poolAccounts}
+            labels={t}
+            onLoad={loadTasks}
+          />
         </section>
       ) : null}
 
@@ -646,6 +675,15 @@ export function WorkBuddySection({ onModelChange, loadModelDirectory }: WorkBudd
           onToggle={(id, enabled) => void toggleModel(id, enabled)}
           onToggleAll={(enabled) => void setAllModels(enabled)}
           labels={{ selectAll: t.selectAll, clearAll: t.unselectAll, list: t.modelsSection }}
+        />
+        <WorkBuddyModelRules
+          rules={status?.modelRules ?? []}
+          accounts={poolAccounts}
+          models={allModels}
+          busy={busy !== null}
+          labels={t}
+          onSave={saveModelRule}
+          onDelete={deleteModelRule}
         />
       </section>
 

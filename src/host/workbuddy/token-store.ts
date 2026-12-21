@@ -1,4 +1,5 @@
 import { isRecord } from '../common/json-utils.ts'
+import { LlmError } from '../common/llm-compat.ts'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import os from 'node:os'
@@ -6,6 +7,7 @@ import { isDeepStrictEqual } from 'node:util'
 import z from '@deepseek-ai/schemastery'
 import type {
   WorkBuddyCheckinSettings,
+  WorkBuddyModelRule,
   WorkBuddyModelProtocol,
   WorkBuddyReasoningEffort,
   WorkBuddyRegion,
@@ -39,6 +41,7 @@ import {
   normalizeOutboundSetting,
   type WorkBuddyOutboundSetting,
 } from './outbound-identity.ts'
+import { normalizeWorkBuddyModelRules } from './model-rules.ts'
 import {
   AtRestError,
   activeAtRestKey,
@@ -76,8 +79,8 @@ function isReasoningEffort(value: unknown): value is WorkBuddyReasoningEffort {
  *
  * These files are the IDE's own credential store, not this plugin's: the plugin
  * reads them so a user who is already signed in to the IDE needs no second
- * login. A refreshed token is written back so both clients stay valid instead of
- * racing each other with a rotating refresh token.
+ * login. The desktop client remains the sole owner of its rotating tokens: the
+ * plugin follows new generations from disk but never refreshes or writes them back.
  */
 export interface WorkBuddyCredentials {
   /** Bearer token for the chat and billing APIs. Host-only. */
@@ -153,6 +156,10 @@ export interface WorkBuddyModelSettings {
   accountProtocols: Record<string, AccountProtocolMode<WorkBuddyModelProtocol>>
   /** Local quota guardrails; all-off by default. */
   guardrails: WorkBuddyGuardrails
+  /** Account-scoped static model admission rules. */
+  modelRules: WorkBuddyModelRule[]
+  /** Prefer accounts with credits expiring today, after every existing hard exclusion. */
+  preferExpiringCredits: boolean
 }
 
 export interface WorkBuddyPreferenceStore {
@@ -180,6 +187,8 @@ export interface WorkBuddyPreferenceStore {
     /** Internal cleanup when an account is deleted; never accepted from the settings route. */
     accountProtocolRemovals?: readonly string[]
     guardrails?: Partial<WorkBuddyGuardrails>
+    modelRules?: WorkBuddyModelRule[]
+    preferExpiringCredits?: boolean
   }): Promise<WorkBuddyModelSettings>
 }
 
@@ -251,6 +260,8 @@ export function registerWorkBuddyPreferenceStore(
       protocol: normalizeProtocol(value.protocol),
       accountProtocols: normalizeAccountProtocols(value.accountProtocols),
       guardrails: normalizeGuardrails(value.guardrails),
+      modelRules: normalizeWorkBuddyModelRules(value.modelRules),
+      preferExpiringCredits: value.preferExpiringCredits === true,
     }
   }
   return createRegisteredPreferenceStore({
@@ -270,6 +281,8 @@ export function registerWorkBuddyPreferenceStore(
       protocol: 'auto',
       accountProtocols: {},
       guardrails: { ...DEFAULT_GUARDRAILS },
+      modelRules: [],
+      preferExpiringCredits: false,
     }),
     schema: z.object({
       enabled: z.boolean().default(true),
@@ -296,6 +309,8 @@ export function registerWorkBuddyPreferenceStore(
         dailyCredits: z.number().min(0).default(0),
         quotaSkipPercent: z.number().min(0).max(100).default(0),
       }).default({ ...DEFAULT_GUARDRAILS }),
+      modelRules: z.array(z.any()).default([]),
+      preferExpiringCredits: z.boolean().default(false),
     }),
     onReady: async (scope) => {
       const value = scope.get() as RawScopeValue
@@ -345,6 +360,8 @@ export function registerWorkBuddyPreferenceStore(
       guardrails: patch.guardrails !== undefined
         ? normalizeGuardrails({ ...current.guardrails, ...patch.guardrails })
         : current.guardrails,
+      modelRules: patch.modelRules ?? current.modelRules,
+      preferExpiringCredits: patch.preferExpiringCredits ?? current.preferExpiringCredits,
     }),
   })
 }
@@ -532,6 +549,36 @@ export function parseCredentialFile(value: unknown, sourceFile: string, sourceMt
 export function isExpired(credentials: WorkBuddyCredentials, now = Date.now()): boolean {
   if (!Number.isFinite(credentials.expiresAt) || credentials.expiresAt <= 0) return false
   return now >= credentials.expiresAt - 60_000
+}
+
+/** Whether two records describe the same rotation generation. */
+function sameCredentialGeneration(left: WorkBuddyCredentials, right: WorkBuddyCredentials): boolean {
+  return left.accessToken === right.accessToken && left.refreshToken === right.refreshToken
+}
+
+/**
+ * Whether an authoritative record has replaced the one a caller started from.
+ * An older snapshot can still be readable on disk without being a newer login;
+ * only a later or equally recent expiry may displace the caller's generation.
+ */
+export function isNewerCredential(candidate: WorkBuddyCredentials, current: WorkBuddyCredentials): boolean {
+  return !sameCredentialGeneration(candidate, current) && candidate.expiresAt >= current.expiresAt
+}
+
+/**
+ * A desktop account's refresh token belongs to the WorkBuddy client. Spending it
+ * here races that client's own rotation and can make the identity provider revoke
+ * the whole token family (12153). Surface the wait instead of treating the login
+ * as dead: the next official refresh makes the account usable again.
+ */
+export function desktopOwnedCredentialError(): LlmError {
+  return new LlmError(
+    'WorkBuddy desktop owns this sign-in and is the only client allowed to renew it. '
+    + 'Open or restart the WorkBuddy desktop client so it can renew the credential, then retry. '
+    + 'The sign-in was not marked invalid and was not refreshed by this plugin.',
+    'PROVIDER_ERROR',
+    { status: 401 },
+  )
 }
 
 /**
@@ -727,6 +774,15 @@ function createManagedCredentialBackend(filePath: string): CredentialStore<{ ver
 
 const managedOperations = new Map<string, Promise<void>>()
 
+interface WorkBuddyRefreshFlight {
+  accessToken: string
+  refreshToken: string
+  result: Promise<WorkBuddyCredentials>
+}
+
+/** Process-wide per-authority refresh flights: separate store instances share the same rotating token. */
+const workBuddyRefreshes = new Map<string, WorkBuddyRefreshFlight>()
+
 /** Encrypted credentials added through the WorkBuddy settings page. */
 export class ManagedCredentialStore {
   constructor(
@@ -778,6 +834,29 @@ export class ManagedCredentialStore {
     return this.add(credentials)
   }
 
+  /**
+   * Persist a refresh only if this row still holds the generation that was refreshed.
+   * A login or deletion that landed while the request was in flight is authoritative;
+   * it must not be overwritten by the older refresh's late response.
+   */
+  async updateIfCurrent(expected: WorkBuddyCredentials, refreshed: WorkBuddyCredentials): Promise<WorkBuddyCredentials> {
+    return this.serialize(async () => {
+      const current = (await this.backend.load())?.accounts ?? []
+      const accounts = current.map((candidate) => withResolvedIdentity(candidate))
+      const normalized: WorkBuddyCredentials = withResolvedIdentity({ ...refreshed, source: 'managed', sourceFile: '', sourceMtimeMs: 0 })
+      const id = workBuddyAccountId(normalized)
+      const index = accounts.findIndex((candidate) => workBuddyAccountId(candidate) === id)
+      if (index < 0) return normalized
+      if (!sameCredentialGeneration(accounts[index]!, expected)) return accounts[index]!
+      accounts[index] = normalized
+      const payload = { version: 1 as const, accounts }
+      await this.backend.save(payload)
+      const restored = await this.backend.load()
+      if (!isDeepStrictEqual(restored, payload)) throw new Error('WorkBuddy encrypted account verification failed')
+      return normalized
+    })
+  }
+
   async delete(accountId: string): Promise<boolean> {
     return this.serialize(async () => {
       const current = (await this.backend.load())?.accounts ?? []
@@ -803,8 +882,6 @@ export class ManagedCredentialStore {
 export class FileCredentialStore {
   private cached: WorkBuddyCredentials | null = null
   private scannedAt = 0
-  /** Serializes refresh/write-back per account; different accounts never share a token. */
-  private readonly refreshInFlight = new Map<string, Promise<WorkBuddyCredentials>>()
 
   constructor(
     private readonly dir = codeBuddyAuthDir(),
@@ -949,75 +1026,107 @@ export class FileCredentialStore {
     return this.renew(credentials, refresh)
   }
 
-  /** Renew after an upstream 401, even when the local expiry still looks valid. */
+  /** Read the authority this credential belongs to, without consulting the scan cache. */
+  private async authoritativeCredential(credentials: WorkBuddyCredentials): Promise<WorkBuddyCredentials | null> {
+    if (credentials.source === 'managed') {
+      const id = workBuddyAccountId(credentials)
+      return (await this.managed.list()).find((candidate) => workBuddyAccountId(candidate) === id) ?? null
+    }
+    return await this.readDesktopFile(credentials.sourceFile)
+  }
+
+  /** The authority's record when it has advanced beyond the caller's generation. */
+  async newerCredential(credentials: WorkBuddyCredentials): Promise<WorkBuddyCredentials | null> {
+    const latest = await this.authoritativeCredential(credentials).catch(() => null)
+    return latest !== null && isNewerCredential(latest, credentials) ? latest : null
+  }
+
+  private refreshKey(credentials: WorkBuddyCredentials): string {
+    const authority = credentials.source === 'managed'
+      ? this.managed.path()
+      : path.resolve(credentials.sourceFile || this.dir)
+    const normalized = process.platform === 'win32' ? authority.toLowerCase() : authority
+    return `${credentials.source}\u0000${normalized}\u0000${workBuddyAccountId(credentials)}`
+  }
+
+  /** Keep the cached selection on the pair that was actually persisted. */
+  private rememberRefreshed(accountId: string, credentials: WorkBuddyCredentials): void {
+    if (this.cached !== null && workBuddyAccountId(this.cached) === accountId) {
+      this.cached = credentials
+      this.scannedAt = Date.now()
+    }
+  }
+
+  /**
+   * Renew after an upstream 401, even when the local expiry still looks valid.
+   *
+   * Plugin-owned refresh tokens rotate once per use, so concurrent callers in this
+   * process share one flight per generation and commit conditionally. Desktop-owned
+   * tokens never enter that flight: only their official client may refresh them.
+   */
   async renew(
     credentials: WorkBuddyCredentials,
     refresh: (current: WorkBuddyCredentials) => Promise<WorkBuddyCredentials>,
   ): Promise<WorkBuddyCredentials> {
     const accountId = workBuddyAccountId(credentials)
-    const pending = this.refreshInFlight.get(accountId)
-    if (pending !== undefined) return pending
-    const operation = (async () => {
-      const refreshed = await refresh(credentials)
-      if (credentials.source === 'managed') await this.managed.update(refreshed)
-      else await this.writeBack(refreshed)
-      if (this.cached !== null && workBuddyAccountId(this.cached) === accountId) {
-        this.cached = refreshed
-        this.scannedAt = Date.now()
+    const key = this.refreshKey(credentials)
+    // A desktop credential is shared with a process that has its own refresh
+    // scheduler and no lock we can share. Never spend its rotating token: only
+    // adopt a generation the desktop client already committed to disk.
+    if (credentials.source === 'desktop') {
+      const live = await this.newerCredential(credentials).catch(() => null)
+      if (live !== null) {
+        this.rememberRefreshed(accountId, live)
+        return live
       }
-      return refreshed
+      throw desktopOwnedCredentialError()
+    }
+    const pending = workBuddyRefreshes.get(key)
+    if (pending !== undefined
+      && pending.accessToken === credentials.accessToken
+      && pending.refreshToken === credentials.refreshToken) {
+      const shared = await pending.result
+      // The caller may hold another store instance with the pre-rotation entry
+      // cached; move that cache to the committed generation as well.
+      this.rememberRefreshed(accountId, shared)
+      return shared
+    }
+    const operation = (async () => {
+      // A fresh login or another plugin surface may already have rotated the
+      // plugin-owned chain; spending this older token would revoke its replacement.
+      const before = await this.newerCredential(credentials).catch(() => null)
+      if (before !== null) {
+        this.rememberRefreshed(accountId, before)
+        return before
+      }
+      let refreshed: WorkBuddyCredentials
+      try {
+        refreshed = await refresh(credentials)
+      } catch (error) {
+        // A sign-in can land between the pre-read and this request. Its replacement
+        // is still usable even when the older plugin-owned refresh token was refused.
+        const live = await this.newerCredential(credentials).catch(() => null)
+        if (live !== null) {
+          this.rememberRefreshed(accountId, live)
+          return live
+        }
+        throw error
+      }
+      // Only plugin-owned credentials reach this point. A conditional commit keeps
+      // a sign-in or deletion that landed during the request authoritative.
+      const persisted = await this.managed.updateIfCurrent(credentials, refreshed)
+      this.rememberRefreshed(accountId, persisted)
+      return persisted
     })()
-    this.refreshInFlight.set(accountId, operation)
+    const flight = { accessToken: credentials.accessToken, refreshToken: credentials.refreshToken, result: operation }
+    workBuddyRefreshes.set(key, flight)
     try {
       return await operation
     } finally {
-      if (this.refreshInFlight.get(accountId) === operation) this.refreshInFlight.delete(accountId)
+      if (workBuddyRefreshes.get(key) === flight) workBuddyRefreshes.delete(key)
     }
   }
 
-  /**
-   * Persist a refreshed token back into the IDE's own credential file.
-   *
-   * Only the `auth` block is rewritten, and the write is atomic so a crash
-   * cannot leave the IDE with a half-written file. A failure here is not fatal
-   * to the in-flight request: the refreshed token still works for this process,
-   * and the next scan simply finds the older token on disk.
-   */
-  async writeBack(credentials: WorkBuddyCredentials): Promise<void> {
-    try {
-      const raw = await fs.readFile(credentials.sourceFile, 'utf8')
-      const parsed = JSON.parse(raw) as unknown
-      if (!isRecord(parsed) || !isRecord(parsed.auth)) return
-      parsed.auth.accessToken = credentials.accessToken
-      if (credentials.refreshToken !== '') parsed.auth.refreshToken = credentials.refreshToken
-      parsed.auth.expiresAt = credentials.expiresAt
-      parsed.auth.lastRefreshTime = Date.now()
-      // The IDE keeps this file private. A temporary created with the process
-      // umask and renamed over it would widen its permissions on POSIX, so the
-      // original mode is carried over onto the replacement.
-      const sourceMode = process.platform === 'win32'
-        ? undefined
-        : (await fs.stat(credentials.sourceFile)).mode & 0o777
-      const tmp = `${credentials.sourceFile}.tmp.${process.pid}`
-      try {
-        await fs.writeFile(tmp, JSON.stringify(parsed, null, 2), {
-          encoding: 'utf8',
-          ...(sourceMode === undefined ? {} : { mode: sourceMode }),
-        })
-        await fs.rename(tmp, credentials.sourceFile)
-      } finally {
-        // The temporary holds the same tokens, so a failed rename must not
-        // leave it behind next to the IDE's file.
-        await fs.unlink(tmp).catch(() => undefined)
-      }
-      // The write changed the file, so the cached mtime must follow it or the
-      // very next read would consider the cache stale and rescan.
-      const stats = await fs.stat(credentials.sourceFile)
-      credentials.sourceMtimeMs = stats.mtimeMs
-    } catch {
-      // Best-effort: a read-only or locked profile must not break a call.
-    }
-  }
 }
 
 /** Plain-JSON model settings used when the settings service is unavailable. */
@@ -1067,6 +1176,8 @@ export class FileModelSettingsStore {
           protocol: normalizeProtocol(parsed.protocol),
           accountProtocols: normalizeAccountProtocols(parsed.accountProtocols),
           guardrails: normalizeGuardrails(parsed.guardrails),
+          modelRules: normalizeWorkBuddyModelRules(parsed.modelRules),
+          preferExpiringCredits: parsed.preferExpiringCredits === true,
         }
         // The marker is written back ONCE. Without the write-back a legacy
         // `cli` would be re-migrated on every start, and — worse — a `cli` the
@@ -1092,6 +1203,8 @@ export class FileModelSettingsStore {
       protocol: 'auto',
       accountProtocols: {},
       guardrails: { ...DEFAULT_GUARDRAILS },
+      modelRules: [],
+      preferExpiringCredits: false,
     }
   }
 
@@ -1116,6 +1229,8 @@ export class FileModelSettingsStore {
     accountProtocols?: Readonly<Record<string, AccountProtocolMode<WorkBuddyModelProtocol>>>
     accountProtocolRemovals?: readonly string[]
     guardrails?: Partial<WorkBuddyGuardrails>
+    modelRules?: WorkBuddyModelRule[]
+    preferExpiringCredits?: boolean
   }): Promise<WorkBuddyModelSettings> {
     const current = await this.read()
     const next: WorkBuddyModelSettings = {
@@ -1155,6 +1270,8 @@ export class FileModelSettingsStore {
       ...(patch.guardrails !== undefined
         ? { guardrails: normalizeGuardrails({ ...normalizeGuardrails(current.guardrails), ...patch.guardrails }) }
         : {}),
+      ...(patch.modelRules !== undefined ? { modelRules: normalizeWorkBuddyModelRules(patch.modelRules) } : {}),
+      ...(patch.preferExpiringCredits !== undefined ? { preferExpiringCredits: patch.preferExpiringCredits } : {}),
     }
     await this.write(next)
     return next

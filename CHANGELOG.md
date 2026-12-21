@@ -4,6 +4,17 @@ All notable changes to this package are recorded here.
 
 ## Unreleased
 
+### Added
+
+- **WorkBuddy account routing and credit details.** Per-account model allow/deny rules and the optional "prefer credits expiring today" preference now participate in account selection and retry with the same hard-constraint boundaries; quota snapshots expose earliest-expiring and per-batch credit details, and the settings UI can edit both controls.
+- **WorkBuddy growth task progress.** A read-only task scanner caches snapshots for 60 seconds, coalesces concurrent reads and keeps the last successful snapshot with a stale marker when a refresh fails; routes and a collapsible settings card expose the progress.
+- **WorkBuddy composer credit balance.** When a WorkBuddy model is selected, the centred status-bar dock shows a Lucide Coins icon and the selected account's `remainingCredits` as a bare integer without a currency symbol. Hover shows the account and read time via DSH's native Tooltip; click forces a quota refresh, the status poll stays on the cached `/status` path, and a quotaRefreshing answer gets a bounded follow-up.
+
+### Changed
+
+- **WorkBuddy credential renewal.** Desktop CodeBuddy credentials are read-only to the plugin (no refresh or write-back); plugin-managed accounts share a per-account, per-generation single-flight renewal that only commits the current token generation. Account pool, check-in and adapter retries follow the shared flow.
+- **Composer balance tooltips.** WorkBuddy and MOSBRIDGE now use the DSH native Tooltip for their status-bar balance hints instead of the browser's default title bubble.
+
 ## 1.54.0 - 2026-12-20
 
 ### Added

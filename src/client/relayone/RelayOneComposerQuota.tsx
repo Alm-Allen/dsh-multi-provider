@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { ModelDirectoryState } from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import { RELAYONE_PROVIDER_ID, type RelayOneQuotaStatusDto } from '../../shared/relayone-contracts.ts'
@@ -120,22 +121,24 @@ function QuotaValue({ text }: { text: string }): React.JSX.Element {
 function QuotaCapsule({ label, text, tooltip, level, loading, alert = false, stale = false, onRefresh }: QuotaCapsuleProps): React.JSX.Element {
   const descriptionId = useId()
   return <>
-    <button
-      type="button"
-      className="dshro-quota"
-      data-level={level}
-      data-loading={loading ? 'true' : undefined}
-      data-alert={alert ? 'true' : undefined}
-      data-stale={stale ? 'true' : undefined}
-      aria-busy={loading || undefined}
-      aria-label={`${label} ${text}`}
-      aria-describedby={descriptionId}
-      title={tooltip}
-      onMouseDown={(event) => { event.preventDefault() }}
-      onClick={onRefresh}
-    >
-      <QuotaValue text={text} />
-    </button>
+    {/* title 属性会走浏览器默认的气泡，主题和 DSH 不一致；悬停统一用原生 Tooltip */}
+    <Tooltip label={tooltip} side="top" delayMs={200} portal maxWidth={360}>
+      <button
+        type="button"
+        className="dshro-quota"
+        data-level={level}
+        data-loading={loading ? 'true' : undefined}
+        data-alert={alert ? 'true' : undefined}
+        data-stale={stale ? 'true' : undefined}
+        aria-busy={loading || undefined}
+        aria-label={`${label} ${text}`}
+        aria-describedby={descriptionId}
+        onMouseDown={(event) => { event.preventDefault() }}
+        onClick={onRefresh}
+      >
+        <QuotaValue text={text} />
+      </button>
+    </Tooltip>
     <span id={descriptionId} className="dshro-quota-sr" aria-live="polite">{tooltip}</span>
     {/* 用同内容的隐藏占位把居中统计行重新配平：视觉余额在 ContextMeter 之后紧邻，其他统计的像素位置不动。 */}
     <span className="dshro-quota-spacer" aria-hidden="true"><QuotaValue text={text} /></span>
