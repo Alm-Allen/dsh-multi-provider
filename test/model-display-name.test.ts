@@ -6,6 +6,7 @@ describe('formatModelDisplayName', () => {
 	it.each([
 		['gpt-6.3-astra', 'GPT-6.3-Astra'],
 		['deepseek-v4.1-flash 1214', 'DeepSeek-V4.1-Flash 1214'],
+		['deepseek-v4.1-flash-eco-1214', 'DeepSeek-V4.1-Flash-Eco-1214'],
 		['qwen', 'Qwen'],
 		['DEEPSEEK-v4.1-FLASH', 'DeepSeek-V4.1-Flash'],
 		['openai/gpt-4o-mini', 'OpenAI/GPT-4o-Mini'],

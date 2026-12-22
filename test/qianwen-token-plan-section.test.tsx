@@ -13,7 +13,7 @@ import { QIANWEN_TOKEN_PLAN_PROVIDER_ID, type QianwenQuotaDto, type QianwenStatu
 function makeStatus(): QianwenStatusDto {
   const settings = defaultQianwenSettings()
   return {
-    providerId: QIANWEN_TOKEN_PLAN_PROVIDER_ID, enabled: true, authenticated: false, hasCredentials: false, quotaSource: 'cli', consoleCookieConfigured: false,
+    providerId: QIANWEN_TOKEN_PLAN_PROVIDER_ID, enabled: true, authenticated: false, hasCredentials: false, quotaSource: 'cli', consoleCookieConfigured: false, quotaOAuthConfigured: false,
     storagePath: 'Keychain: test', models: catalogModelOptions(settings), contextWindowOverrides: {},
     defaultReasoningEffort: null, cacheEnabled: true, cacheTtl: '5m', thinkingSummary: true,
     imageDetail: 'auto', maxPixels: null, serving: true, conflict: null,
@@ -133,15 +133,15 @@ describe('Qwen Token Plan settings UI', () => {
     expect(markup).toContain('data:image/png;base64,')
     expect(markup).not.toContain('dsh-hub-brand-mono')
   })
-  it('shows the official CLI plan balance with exact Credits and source', async () => {
+  it('shows the official Qwen plan balance rounded to two decimal places and its source', async () => {
     currentQuota = { ok: true, source: 'cli', checkedAt: 1700000000000, planName: 'Token Plan 个人版', status: 'VALID', totalCredits: '63028.84805624', remainingCredits: '52821.30805624', usedPercent: 16.2, resetsAt: 1798761600000 }
     await render()
     const card = container.querySelector('.dshqw-quota-card')
     expect(card?.getAttribute('data-quota-source')).toBe('cli')
-    expect(card?.textContent).toContain('剩余额度 52821.3 Credits')
-    expect(card?.textContent).toContain('总额度 63028.8 Credits')
+    expect(card?.textContent).toContain('剩余额度 52821.31 Credits')
+    expect(card?.textContent).toContain('总额度 63028.85 Credits')
     expect(card?.textContent).toContain('已用 16.2%')
-    expect(card?.textContent).toContain('来源：官方 Qwen CLI')
+    expect(card?.textContent).toContain('来源：官方 Qwen 登录')
   })
   it('shows a Cookie-source success and no raw Cookie ever appears', async () => {
     current = { ...current, authenticated: true, hasCredentials: true, quotaSource: 'cookie', consoleCookieConfigured: true }
@@ -152,7 +152,7 @@ describe('Qwen Token Plan settings UI', () => {
   })
   it('shows only the selected source failure instead of a fake zero balance', async () => {
     await render()
-    expect(container.querySelector('.dshqw-quota-unavailable')?.textContent).toContain('未找到 qianwen 命令')
+    expect(container.querySelector('.dshqw-quota-unavailable')?.textContent).toContain('尚未登录官方 Qwen 账号')
     expect(container.querySelector('.dshqw-quota-unavailable')?.textContent).not.toContain('控制台 Cookie')
     expect(container.textContent).not.toMatch(/剩余额度\s*0/)
   })
@@ -166,11 +166,11 @@ describe('Qwen Token Plan settings UI', () => {
     expect(JSON.parse(String(call?.[1]?.body))).toEqual({ quotaSource: 'cookie' })
     expect(current.quotaSource).toBe('cookie')
   })
-  it('starts the official Qwen CLI device login and exposes the verification link', async () => {
+  it('starts the built-in official Qwen device login and exposes the verification link', async () => {
     current = { ...current, authenticated: true, hasCredentials: true }
     const open = vi.spyOn(window, 'open').mockReturnValue(null)
     await render()
-    const button = [...container.querySelectorAll<HTMLButtonElement>('.dshqw-quota-cli-login button')].find(item => item.textContent === '登录官方 Qwen CLI')!
+    const button = [...container.querySelectorAll<HTMLButtonElement>('.dshqw-quota-cli-login button')].find(item => item.textContent === '登录官方 Qwen 账号')!
     await act(async () => button.click())
     const call = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls.find(([url]) => String(url).endsWith('/login'))
     expect(call?.[1]?.method).toBe('POST')

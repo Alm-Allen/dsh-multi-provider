@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { resolveModelFacts } from '../src/host/common/model-facts.ts'
+import { resolveModelCapabilityTier } from '../src/host/common/model-capability-tier.ts'
 
 describe('DeepSeek V4.1 Flash 1214 model facts', () => {
   it('keeps RelayOne 1017 facts and maps the rolling aliases to 1214', () => {
@@ -28,5 +29,16 @@ describe('DeepSeek V4.1 Flash 1214 model facts', () => {
     expect(record?.fields.maxOutputTokens?.value).toBe(393_216)
     expect(record?.fields.reasoningEfforts?.value).toEqual(['none', 'low', 'high', 'max'])
     expect(record?.fields.inputModalities?.value).toEqual(['text', 'image'])
+  })
+
+  it('records OpenDesign Eco 1214 context and image support as route-scoped facts', () => {
+    const record = resolveModelFacts('opendesign', 'deepseek-v4.1-flash-eco-1214')
+    expect(record?.identity).toBe('exact')
+    expect(record?.resolvedVersion).toBe('DeepSeek-V4.1-Flash-Eco-1214')
+    expect(record?.fields.contextWindowTokens?.value).toBe(1_000_000)
+    expect(record?.fields.inputModalities?.value).toEqual(['text', 'image'])
+    expect(resolveModelFacts('opendesign', 'deepseek-v4.1-flash-eco-12140')).toBeUndefined()
+    expect(resolveModelFacts('relayone', 'deepseek-v4.1-flash-eco-1214')).toBeUndefined()
+    expect(resolveModelCapabilityTier('deepseek-v4.1-flash-eco-1214', 'opendesign')).toBe('standard')
   })
 })

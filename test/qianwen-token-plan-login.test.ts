@@ -1,71 +1,113 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { beginQianwenLogin, getQianwenLoginState, isQianwenAlreadyAuthenticated, parseQianwenLoginInit, resetQianwenLoginState } from '../src/host/qianwen-token-plan/login.ts'
+import { createHash } from 'node:crypto'
+import type { CredentialStore } from '../src/host/token-store.ts'
+import { beginQianwenLogin, getQianwenLoginState, resetQianwenLoginState } from '../src/host/qianwen-token-plan/login.ts'
+import { createQianwenPkce, type QianwenOAuthCredential } from '../src/host/qianwen-token-plan/oauth.ts'
+import { QianwenOAuthCredentialStore } from '../src/host/qianwen-token-plan/token-store.ts'
 
-const initOutput = JSON.stringify({ events: [{ event: 'device_code', verification_url: 'https://account.qianwenai.com/sso/OIDCAuth?auth_token=test', expires_in: 300 }] })
+class MemoryOAuthBackend implements CredentialStore<QianwenOAuthCredential> {
+  value: QianwenOAuthCredential | null = null
+  async load() { return this.value }
+  async save(value: QianwenOAuthCredential) { this.value = value }
+  async clear() { this.value = null }
+}
 
-afterEach(() => resetQianwenLoginState())
+function makeStore(initial: QianwenOAuthCredential | null = null) {
+  const backend = new MemoryOAuthBackend()
+  const store = new QianwenOAuthCredentialStore('/tmp/qianwen-oauth-login-test', backend)
+  backend.value = initial
+  return { backend, store }
+}
 
-describe('Qwen official CLI device login', () => {
-  it('parses only the device-code verification URL from CLI JSON', () => {
-    expect(parseQianwenLoginInit(initOutput)).toBe('https://account.qianwenai.com/sso/OIDCAuth?auth_token=test')
-    expect(parseQianwenLoginInit('{"events":[]}')).toBeNull()
-    expect(parseQianwenLoginInit('http://example.test')).toBeNull()
+function jsonResponse(payload: unknown): Response {
+  return Response.json(payload)
+}
+
+afterEach(() => {
+  resetQianwenLoginState()
+  vi.restoreAllMocks()
+})
+
+describe('Qwen built-in official OAuth Device Flow', () => {
+  it('generates a PKCE verifier and its S256 challenge', () => {
+    const pkce = createQianwenPkce()
+    expect(pkce.verifier.length).toBeGreaterThan(20)
+    expect(pkce.challenge).toBe(createHash('sha256').update(pkce.verifier).digest('base64url'))
   })
 
-  it('starts --init-only once, exposes the login URL, then completes through the official CLI', async () => {
-    let finishComplete!: (value: { stdout: string }) => void
-    const completion = new Promise<{ stdout: string }>(resolve => { finishComplete = resolve })
-    const runner = vi.fn(async (args: readonly string[], options?: { timeoutMs?: number }) => {
-      if (args.includes('--init-only')) return { stdout: initOutput }
-      expect(args).toEqual(['auth', 'login', '--complete', '--format', 'json'])
-      expect(options?.timeoutMs).toBe(310_000)
-      return completion
+  it('starts the device code with PKCE, exposes the verification URL, then completes without a CLI', async () => {
+    const { backend, store } = makeStore()
+    let initUrl: URL | undefined
+    let tokenUrl: URL | undefined
+    let tokenCalls = 0
+    const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input))
+      if (url.pathname === '/cli/device/code') {
+        initUrl = url
+        expect(init?.method).toBe('POST')
+        expect(new Headers(init?.headers).get('user-agent')).toBe('qianwen-cli/1.13.0')
+        return jsonResponse({ Success: true, Data: { Token: 'device-token', VerificationUrl: 'https://account.qianwenai.com/sso/OIDCAuth?auth_token=test', ExpiresIn: 300, Interval: 5 } })
+      }
+      if (url.pathname === '/cli/device/token') {
+        tokenUrl = url
+        tokenCalls += 1
+        if (tokenCalls === 1) return jsonResponse({ Data: { Status: 'authorization_pending' } })
+        return jsonResponse({ Data: { Status: 'complete', Credentials: { AccessToken: 'access-token-value', ExpireTime: 4102444800000, User: { Email: 'user@example.com' } } } })
+      }
+      throw new Error('unexpected fetch ' + url)
     })
-    const started = await beginQianwenLogin(runner)
+    const started = await beginQianwenLogin(store, { fetchFn, pollIntervalMs: 1, now: () => 1000 })
     expect(started.status).toBe('pending')
     expect(started.authUrl).toContain('account.qianwenai.com')
-    expect(runner).toHaveBeenCalledTimes(2)
-    finishComplete({ stdout: '{}' })
     await vi.waitFor(() => expect(getQianwenLoginState().status).toBe('complete'))
-    expect(getQianwenLoginState().completedAt).toBeTypeOf('number')
+    expect(getQianwenLoginState().completedAt).toBe(1000)
+    expect(backend.value).toEqual({ accessToken: 'access-token-value', expiresAt: 4102444800000, account: 'user@example.com' })
+    expect(initUrl?.searchParams.get('code_challenge_method')).toBe('S256')
+    expect(initUrl?.searchParams.get('code_challenge')).toBe(createHash('sha256').update(String(tokenUrl?.searchParams.get('code_verifier'))).digest('base64url'))
+    expect(tokenUrl?.searchParams.get('token')).toBe('device-token')
+    expect(tokenUrl?.searchParams.get('client_id')).toBe(initUrl?.searchParams.get('client_id'))
   })
 
-  it('reports a start failure without exposing CLI output', async () => {
-    const runner = vi.fn(async () => { throw new Error('spawn qianwen ENOENT secret-stderr') })
-    const result = await beginQianwenLogin(runner)
+  it('returns already for a valid stored login without opening a new flow', async () => {
+    const { store } = makeStore({ accessToken: 'existing', expiresAt: 5000 })
+    const fetchFn = vi.fn(async () => { throw new Error('should not fetch') })
+    const result = await beginQianwenLogin(store, { fetchFn, now: () => 1000 })
+    expect(result.status).toBe('already')
+    expect(fetchFn).not.toHaveBeenCalled()
+  })
+
+  it('restarts the device flow when a stored login exists and relogin is explicit', async () => {
+    const { store } = makeStore({ accessToken: 'existing', expiresAt: 5000 })
+    const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input))
+      if (url.pathname === '/cli/device/code') return jsonResponse({ Success: true, Data: { Token: 'new-device-token', VerificationUrl: 'https://account.qianwenai.com/sso/new', ExpiresIn: 300, Interval: 5 } })
+      throw new Error('unexpected fetch ' + url)
+    })
+    const result = await beginQianwenLogin(store, { fetchFn, relogin: true, pollIntervalMs: 1_000_000, now: () => 1000 })
+    expect(result.status).toBe('pending')
+    expect(result.authUrl).toBe('https://account.qianwenai.com/sso/new')
+    expect(fetchFn).toHaveBeenCalledTimes(1)
+  })
+
+  it('reports a start failure without exposing raw network output', async () => {
+    const { store } = makeStore()
+    const fetchFn = vi.fn(async () => { throw new Error('secret-stderr') })
+    const result = await beginQianwenLogin(store, { fetchFn })
     expect(result.status).toBe('error')
     expect(result.error).toBeDefined()
     expect(result.error).not.toContain('secret-stderr')
   })
 
-  it('recognizes already_authenticated instead of calling it a start failure', async () => {
-    const already = JSON.stringify({ events: [{ event: 'already_authenticated', authenticated: true, source: 'encrypted_file' }] })
-    expect(isQianwenAlreadyAuthenticated(already)).toBe(true)
-    expect(isQianwenAlreadyAuthenticated(initOutput)).toBe(false)
-    const runner = vi.fn(async () => ({ stdout: already }))
-    const result = await beginQianwenLogin(runner)
-    expect(result).toMatchObject({ status: 'already' })
-    expect(result.error).toBeUndefined()
-    expect(runner).toHaveBeenCalledTimes(1)
-  })
-
-  it('explicitly logs out the old CLI session before starting a replacement device flow', async () => {
-    const already = JSON.stringify({ events: [{ event: 'already_authenticated', authenticated: true }] })
-    const calls: (readonly string[])[] = []
-    let initCalls = 0
-    const runner = vi.fn(async (args: readonly string[]) => {
-      calls.push(args)
-      if (args.includes('--complete')) return { stdout: '{}' }
-      if (args.includes('--init-only')) return { stdout: initCalls++ === 0 ? already : initOutput }
-      return { stdout: '{}' }
+  it('reports a completed device denial as a login failure', async () => {
+    const { store } = makeStore()
+    const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input))
+      if (url.pathname === '/cli/device/code') return jsonResponse({ Success: true, Data: { Token: 't', VerificationUrl: 'https://account.qianwenai.com/sso/x', ExpiresIn: 300, Interval: 5 } })
+      if (url.pathname === '/cli/device/token') return jsonResponse({ Data: { Status: 'access_denied' } })
+      throw new Error('unexpected')
     })
-    const result = await beginQianwenLogin(runner, { relogin: true })
-    expect(result.status).toBe('pending')
-    expect(result.authUrl).toContain('account.qianwenai.com')
-    expect(calls.slice(0, 3)).toEqual([
-      ['auth', 'login', '--init-only', '--format', 'json'],
-      ['auth', 'logout', '--format', 'json'],
-      ['auth', 'login', '--init-only', '--format', 'json'],
-    ])
+    await beginQianwenLogin(store, { fetchFn, pollIntervalMs: 1 })
+    await vi.waitFor(() => expect(getQianwenLoginState().status).toBe('error'))
+    await expect(store.read()).resolves.toBeNull()
   })
 })

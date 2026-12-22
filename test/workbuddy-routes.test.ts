@@ -501,6 +501,21 @@ describe('WorkBuddy billing parsing', () => {
   })
 })
 
+  it('uses CycleCapacityRemainPrecise for the remaining balance instead of the static package grant', () => {
+    const live = {
+      data: { Response: { Data: { Accounts: [
+        { PackageName: 'welcome', CapacitySize: 1500, CapacityRemain: 1500, CycleCapacitySize: 1500, CycleCapacityRemain: 1500, CycleCapacityUsed: 0, CycleCapacityUsedPrecise: '0', CycleCapacityRemainPrecise: '1500', CycleCapacitySizePrecise: '1500' },
+        { PackageName: 'daily', CapacitySize: 100, CapacityRemain: 100, CycleCapacitySize: 100, CycleCapacityRemain: 100, CycleCapacityUsed: 0, CycleCapacityUsedPrecise: '0', CycleCapacityRemainPrecise: '100', CycleCapacitySizePrecise: '100' },
+        { PackageName: 'trial', CapacitySize: 500, CapacityRemain: 500, CapacityUsed: 0, CycleCapacitySize: 500, CycleCapacityRemain: 334.86000004, CycleCapacityUsed: 166, CycleCapacityUsedPrecise: '165.13999996', CycleCapacityRemainPrecise: '334.86000004', CycleCapacitySizePrecise: '500' },
+      ] } } },
+    }
+    const billing = parseBilling(live)
+    expect(billing.totalCredits).toBe(2100)
+    expect(billing.remainingCredits).toBeCloseTo(1934.86000004, 8)
+    expect(billing.cycleUsedCredits).toBeCloseTo(165.13999996, 8)
+    expect(billing.cycleCredits).toBe(2100)
+    expect(billingMeters(billing).find(meter => meter.id === 'package')?.used).toBe('165.14')
+  })
 describe('WorkBuddy quota fetch', () => {
   it('reads the allowance through the credential store', async () => {
     const dir = await makeAuthDir()

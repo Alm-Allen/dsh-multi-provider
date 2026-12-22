@@ -19,7 +19,7 @@ import {
   type QianwenStatusDto,
 } from '../../shared/qianwen-token-plan-contracts.ts'
 import { catalogModelOptions, QIANWEN_MODEL_CATALOG } from './model-catalog.ts'
-import { QianwenCredentialStore, QianwenSettingsStore, type QianwenSettingsPatch } from './token-store.ts'
+import { QianwenCredentialStore, QianwenOAuthCredentialStore, QianwenSettingsStore, type QianwenSettingsPatch } from './token-store.ts'
 import { QIANWEN_MAX_PIXELS, QIANWEN_MIN_PIXELS } from './types.ts'
 import { readQianwenCacheStats, resetQianwenCacheStats } from './cache-stats.ts'
 import { readQianwenCacheHint } from './adapter.ts'
@@ -31,6 +31,7 @@ const KNOWN_MODEL_IDS = new Set(QIANWEN_MODEL_CATALOG.map(model => model.id))
 
 export interface QianwenRouteOptions extends SingleKeyRouteOptions {
   quota?: QianwenQuotaOptions
+  oauthStore?: QianwenOAuthCredentialStore
 }
 
 export async function getQianwenTokenPlanWebStatus(
@@ -38,7 +39,10 @@ export async function getQianwenTokenPlanWebStatus(
   settingsStore: QianwenSettingsStore,
   options: QianwenRouteOptions = {},
 ): Promise<QianwenStatusDto> {
-  const [credentials, settings] = await Promise.all([store.read(), settingsStore.read()])
+  const oauthStore = options.oauthStore ?? new QianwenOAuthCredentialStore()
+  const [credentials, settings, quotaOAuth] = await Promise.all([
+    store.read(), settingsStore.read(), oauthStore.read().catch(() => null),
+  ])
   const cacheStats = readQianwenCacheStats()
   const cacheHint = readQianwenCacheHint(undefined, settings)
   return {
@@ -48,6 +52,7 @@ export async function getQianwenTokenPlanWebStatus(
     hasCredentials: credentials !== null,
     quotaSource: settings.quotaSource,
     consoleCookieConfigured: typeof credentials?.consoleCookie === 'string' && credentials.consoleCookie !== '',
+    quotaOAuthConfigured: quotaOAuth !== null,
     storagePath: store.path(),
     models: catalogModelOptions(settings),
     contextWindowOverrides: settings.contextWindowOverrides,
@@ -73,6 +78,7 @@ export async function readQianwenTokenPlanQuota(
   const quotaOptions: QianwenQuotaOptions = {
     ...(options.fetchFn === undefined ? {} : { fetchFn: options.fetchFn }),
     ...options.quota,
+    ...(options.oauthStore === undefined ? {} : { oauthStore: options.oauthStore }),
   }
   const settings = await settingsStore.read()
   return readQianwenQuota(store, settings.quotaSource, quotaOptions)
@@ -137,11 +143,13 @@ export function registerQianwenTokenPlanRoutes(
   settingsStore: QianwenSettingsStore,
   options: QianwenRouteOptions = {},
 ): () => void {
+  const oauthStore = options.oauthStore ?? new QianwenOAuthCredentialStore()
+  const routeOptions: QianwenRouteOptions = options.oauthStore === undefined ? { ...options, oauthStore } : options
   return registerSingleKeyRoutes(ctx, {
     prefix: QIANWEN_TOKEN_PLAN_ROUTE_PREFIX,
     store,
     settingsStore,
-    getStatus: () => getQianwenTokenPlanWebStatus(store, settingsStore, options),
+    getStatus: () => getQianwenTokenPlanWebStatus(store, settingsStore, routeOptions),
     resetCacheStats: resetQianwenCacheStats,
     invalidApiKeyError: () => t('qwen.invalidApiKey'),
     buildCredentials: async apiKey => {
@@ -154,13 +162,20 @@ export function registerQianwenTokenPlanRoutes(
     },
     parseSettingsPatch,
     testConnection: () => testQianwenConnection(store, options.fetchFn ?? fetch),
-    readQuota: () => readQianwenTokenPlanQuota(store, settingsStore, options),
+    readQuota: () => readQianwenTokenPlanQuota(store, settingsStore, routeOptions),
     extraRoute: async (subpath, method, request, response) => {
       if (subpath === 'login') {
         if (method !== 'POST') { sendMethodNotAllowed(response); return true }
         if (!requireSameOrigin(request, response)) return true
         const body = await readRequestJson(request)
-        sendJson(response, 200, { ok: true, value: await beginQianwenLogin(undefined, { relogin: body.relogin === true }) })
+        sendJson(response, 200, {
+          ok: true,
+          value: await beginQianwenLogin(oauthStore, {
+            relogin: body.relogin === true,
+            ...(options.fetchFn === undefined ? {} : { fetchFn: options.fetchFn }),
+            ...(options.quota?.now === undefined ? {} : { now: options.quota.now }),
+          }),
+        })
         return true
       }
       if (subpath === 'login/status') {

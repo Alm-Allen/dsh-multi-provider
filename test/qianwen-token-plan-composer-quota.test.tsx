@@ -26,20 +26,22 @@ function directoryFor(provider: string | null) {
 }
 
 describe('Qwen plan balance formatting', () => {
-  it('rounds only a long decimal to one place without changing the source text', () => {
-    expect(formatQianwenCredit('31872.889352')).toBe('31872.9')
-    expect(formatQianwenCredit('1.25')).toBe('1.3')
-    expect(formatQianwenCredit('45000')).toBe('45000')
-    expect(formatQianwenCredit('1.0')).toBe('1.0')
+  it('rounds to two decimal places and always shows both digits without changing the source text', () => {
+    expect(formatQianwenCredit('31872.889352')).toBe('31872.89')
+    expect(formatQianwenCredit('1.25')).toBe('1.25')
+    expect(formatQianwenCredit('1.005')).toBe('1.01')
+    expect(formatQianwenCredit('1.999')).toBe('2.00')
+    expect(formatQianwenCredit('45000')).toBe('45000.00')
+    expect(formatQianwenCredit('1.0')).toBe('1.00')
     expect(formatQianwenCredit(null)).toBeNull()
   })
 
   it('builds a bare counter and a tooltip with plan, source, and read time', () => {
     const facts = selectQianwenComposerBalanceFacts(quota)!
-    expect(facts.text).toBe('31872.9')
+    expect(facts.text).toBe('31872.89')
     expect(facts.tooltip).toContain('千问套餐余额')
     expect(facts.tooltip).toContain('套餐：Essential')
-    expect(facts.tooltip).toContain('来源：官方 Qwen CLI')
+    expect(facts.tooltip).toContain('来源：官方 Qwen 登录')
     expect(facts.tooltip).toContain('点击刷新')
     expect(selectQianwenComposerBalanceFacts({ ...quota, ok: false, source: 'cli', code: 'cli-no-quota' })).toBeNull()
   })
@@ -70,12 +72,12 @@ describe('QianwenTokenPlanComposerQuota', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it('fetches /quota for a selected Qwen model and shows the one-decimal balance', async () => {
+  it('fetches /quota for a selected Qwen model and shows the two-decimal balance', async () => {
     const fetchMock = vi.fn(async () => Response.json({ ok: true, value: quota })) as typeof fetch
     globalThis.fetch = fetchMock
     await mount('qianwen-token-plan')
-    await vi.waitFor(() => expect(container.querySelector('.dshqw-composer-quota-value')?.textContent).toBe('31872.9'))
+    await vi.waitFor(() => expect(container.querySelector('.dshqw-composer-quota-value')?.textContent).toBe('31872.89'))
     expect(fetchMock).toHaveBeenCalledWith('/qianwen-token-plan/api/quota', expect.anything())
-    expect(container.querySelector('.dshqw-composer-quota')?.getAttribute('aria-label')).toBe('千问套餐余额 31872.9')
+    expect(container.querySelector('.dshqw-composer-quota')?.getAttribute('aria-label')).toBe('千问套餐余额 31872.89')
   })
 })

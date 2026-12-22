@@ -7,7 +7,8 @@ import { describe, expect, it } from 'vitest'
 import { isModelServed, resolveModelInfo, resolveOutputBudget } from '../src/host/opendesign/catalog.ts'
 import { openDesignKnownModelIds, openDesignVisibleModelIds } from '../src/host/opendesign/line.ts'
 import { defaultOpenDesignModelSettings } from '../src/host/opendesign/token-store.ts'
-import { DEFAULT_MODELS } from '../src/host/opendesign/types.ts'
+import { resolveModelCapabilityTier } from '../src/host/common/model-capability-tier.ts'
+import { DEFAULT_MODELS, MODEL_CATALOG } from '../src/host/opendesign/types.ts'
 
 describe('resolveModelInfo', () => {
   it('carries the shipped vendor facts: window, output cap, modalities, ladder, price', () => {
@@ -132,6 +133,29 @@ describe('resolveModelInfo', () => {
     expect(info.contextWindow).toBe(1_000_000)
     expect(info.input).toEqual(['text', 'image'])
     expect(info.efforts).toEqual(['none', 'low', 'high', 'max'])
+  })
+
+  it('ships Eco 1214 with the dated sibling facts and a verified image input', () => {
+    const id = 'deepseek-v4.1-flash-eco-1214'
+    expect(DEFAULT_MODELS).toContain(id)
+    const info = resolveModelInfo(id, { synced: [] })
+    expect(info.displayName).toBe('DeepSeek V4.1 Flash Eco 1214')
+    expect(info.pricing).toEqual({ input: 0.3, output: 1.2 })
+    expect(info.contextWindow).toBe(1_000_000)
+    expect(info.input).toEqual(['text', 'image'])
+    expect(info.efforts).toEqual(['none', 'low', 'high', 'max'])
+    expect(info.defaultEffort).toBe('high')
+    expect(MODEL_CATALOG[id]?.maxTokens).toBe(384_000)
+    expect(resolveModelCapabilityTier(id, 'opendesign')).toBe('standard')
+    expect(resolveModelCapabilityTier(id, 'other-line')).toBeUndefined()
+  })
+
+  it('keeps verified image input when the gateway labels Eco 1214 text-only', () => {
+    const info = resolveModelInfo('deepseek-v4.1-flash-eco-1214', {
+      synced: [{ id: 'deepseek-v4.1-flash-eco-1214', contextWindow: 1_048_000, maxTokens: 128_000, input: ['text'] }],
+    })
+    expect(info.contextWindow).toBe(1_048_000)
+    expect(info.input).toEqual(['text', 'image'])
   })
 
   it('the user override beats every published window', () => {

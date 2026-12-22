@@ -1,10 +1,17 @@
-import { isRecord, safeJsonParse } from '../common/json-utils.ts'
+import { randomBytes } from 'node:crypto'
 import { t } from '../common/i18n/index.ts'
-import { createQianwenCliRunner, type QianwenCliRunner } from './quota.ts'
 import type { QianwenLoginStateDto } from '../../shared/qianwen-token-plan-contracts.ts'
+import {
+  createQianwenPkce,
+  pollQianwenDeviceToken,
+  QianwenOAuthError,
+  requestQianwenDeviceAuthorization,
+} from './oauth.ts'
+import type { QianwenOAuthCredentialStore } from './token-store.ts'
 
 let currentFlow: QianwenLoginStateDto = { status: 'idle' }
 let generation = 0
+let activeAbort: AbortController | null = null
 
 export function getQianwenLoginState(): QianwenLoginStateDto {
   return { ...currentFlow }
@@ -12,84 +19,144 @@ export function getQianwenLoginState(): QianwenLoginStateDto {
 
 export function resetQianwenLoginState(): void {
   generation += 1
+  activeAbort?.abort()
+  activeAbort = null
   currentFlow = { status: 'idle' }
 }
 
-/** Read the verification URL from qianwen auth login --init-only --format json. */
-export function parseQianwenLoginInit(stdout: string): string | null {
-  const parsed = safeJsonParse(stdout)
-  if (!isRecord(parsed) || !Array.isArray(parsed.events)) return null
-  const event = parsed.events.find(item => isRecord(item) && item.event === 'device_code')
-  if (!isRecord(event) || typeof event.verification_url !== 'string' || event.verification_url === '') return null
-  try {
-    const url = new URL(event.verification_url)
-    return url.protocol === 'https:' ? url.href : null
-  } catch {
-    return null
-  }
-}
-
-/** qianwen auth login --init-only reports this instead of a device code when a session exists. */
-export function isQianwenAlreadyAuthenticated(stdout: string): boolean {
-  const parsed = safeJsonParse(stdout)
-  if (!isRecord(parsed) || !Array.isArray(parsed.events)) return false
-  return parsed.events.some(item => isRecord(item) && item.event === 'already_authenticated' && item.authenticated === true)
-}
-
 export interface QianwenLoginOptions {
-  /** Explicitly replace the existing CLI login: log out first, then start a new Device Flow. */
+  /** Explicitly replace an existing login: start a fresh device flow. */
   relogin?: boolean
+  fetchFn?: typeof fetch
+  now?: () => number
+  /** Test seam only: shorten the server-provided polling interval. */
+  pollIntervalMs?: number
+}
+
+function waitForPoll(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(signal.reason ?? new Error('aborted'))
+      return
+    }
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    const onAbort = () => {
+      clearTimeout(timer)
+      reject(signal.reason ?? new Error('aborted'))
+    }
+    signal.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
+async function waitQianwenDeviceLogin(input: {
+  clientId: string
+  deviceToken: string
+  codeVerifier: string
+  expiresIn: number
+  interval: number
+  fetchFn?: typeof fetch
+  signal: AbortSignal
+  now: () => number
+  pollIntervalMs?: number
+}): Promise<{ accessToken: string; expiresAt: number; account?: string }> {
+  const deadline = Date.now() + Math.max(1, input.expiresIn) * 1000
+  let interval = input.interval > 0 ? input.interval : 5
+  let failures = 0
+  while (Date.now() < deadline) {
+    const baseMs = input.pollIntervalMs ?? interval * 1000
+    await waitForPoll(Math.max(1, baseMs), input.signal)
+    if (input.signal.aborted) throw new Error('login cancelled')
+    let result
+    try {
+      result = await pollQianwenDeviceToken({
+        clientId: input.clientId,
+        deviceToken: input.deviceToken,
+        codeVerifier: input.codeVerifier,
+        ...(input.fetchFn === undefined ? {} : { fetchFn: input.fetchFn }),
+        signal: input.signal,
+      })
+    } catch (error) {
+      if (error instanceof QianwenOAuthError && error.kind === 'unauthorized') throw error
+      failures += 1
+      if (failures >= 3) throw error
+      continue
+    }
+    failures = 0
+    if (result.status === 'complete') return result.credentials
+    if (result.status === 'slow_down') {
+      interval += 5
+      continue
+    }
+    if (result.status === 'access_denied') throw new QianwenOAuthError('login was denied', 'unauthorized')
+    if (result.status === 'expired_token') throw new QianwenOAuthError('device code expired', 'unauthorized')
+  }
+  throw new QianwenOAuthError('device code expired', 'timeout')
 }
 
 /**
- * Start Qwen's official OAuth Device Flow (the same flow as qianwen auth login)
- * from the plugin page. The browser only sees the verification URL; the
- * credential stays in the CLI's own credential store after --complete succeeds.
+ * Start Qwen's official OAuth Device Flow in the host process and save the
+ * resulting access token in the plugin's encrypted OAuth credential store.
+ * The browser only receives the public verification URL and login state.
  */
 export async function beginQianwenLogin(
-  runner: QianwenCliRunner = createQianwenCliRunner(),
+  oauthStore: QianwenOAuthCredentialStore,
   options: QianwenLoginOptions = {},
 ): Promise<QianwenLoginStateDto> {
   if (currentFlow.status === 'pending') return getQianwenLoginState()
   const activeGeneration = ++generation
-  const startedAt = Date.now()
+  activeAbort?.abort()
+  const now = options.now ?? Date.now
+  const startedAt = now()
+  let existing = null
+  try { existing = await oauthStore.read() } catch { existing = null }
+  if (existing !== null && existing.expiresAt > now() && options.relogin !== true) {
+    currentFlow = { status: 'already', startedAt, completedAt: now() }
+    return getQianwenLoginState()
+  }
   currentFlow = { status: 'pending', startedAt }
-  let init: string
+  const controller = new AbortController()
+  activeAbort = controller
   try {
-    init = (await runner(['auth', 'login', '--init-only', '--format', 'json'])).stdout
+    const pkce = createQianwenPkce()
+    const clientId = randomBytes(32).toString('base64url')
+    const authorization = await requestQianwenDeviceAuthorization({
+      clientId,
+      codeChallenge: pkce.challenge,
+      ...(options.fetchFn === undefined ? {} : { fetchFn: options.fetchFn }),
+      signal: controller.signal,
+    })
+    if (activeGeneration !== generation) return getQianwenLoginState()
+    currentFlow = { status: 'pending', authUrl: authorization.verificationUrl, startedAt }
+    void (async () => {
+      try {
+        const credentials = await waitQianwenDeviceLogin({
+          clientId,
+          deviceToken: authorization.token,
+          codeVerifier: pkce.verifier,
+          expiresIn: authorization.expiresIn,
+          interval: authorization.interval,
+          ...(options.fetchFn === undefined ? {} : { fetchFn: options.fetchFn }),
+          signal: controller.signal,
+          now,
+          ...(options.pollIntervalMs === undefined ? {} : { pollIntervalMs: options.pollIntervalMs }),
+        })
+        if (activeGeneration !== generation) return
+        await oauthStore.write(credentials)
+        if (activeGeneration !== generation) return
+        currentFlow = { status: 'complete', startedAt, completedAt: now() }
+      } catch {
+        if (activeGeneration !== generation) return
+        currentFlow = { status: 'error', startedAt, completedAt: now(), error: t('qwen.loginFailed') }
+      }
+    })()
+    return getQianwenLoginState()
   } catch {
-    if (activeGeneration === generation) currentFlow = { status: 'error', startedAt, completedAt: Date.now(), error: t('qwen.loginStartFailed') }
+    if (activeGeneration === generation) {
+      currentFlow = { status: 'error', startedAt, completedAt: now(), error: t('qwen.loginStartFailed') }
+    }
     return getQianwenLoginState()
   }
-  if (isQianwenAlreadyAuthenticated(init)) {
-    if (options.relogin !== true) {
-      if (activeGeneration === generation) currentFlow = { status: 'already', startedAt, completedAt: Date.now() }
-      return getQianwenLoginState()
-    }
-    try {
-      await runner(['auth', 'logout', '--format', 'json'])
-      init = (await runner(['auth', 'login', '--init-only', '--format', 'json'])).stdout
-    } catch {
-      if (activeGeneration === generation) currentFlow = { status: 'error', startedAt, completedAt: Date.now(), error: t('qwen.loginStartFailed') }
-      return getQianwenLoginState()
-    }
-  }
-  const authUrl = parseQianwenLoginInit(init)
-  if (authUrl === null) {
-    if (activeGeneration === generation) currentFlow = { status: 'error', startedAt, completedAt: Date.now(), error: t('qwen.loginStartFailed') }
-    return getQianwenLoginState()
-  }
-  currentFlow = { status: 'pending', authUrl, startedAt }
-
-  void (async () => {
-    try {
-      await runner(['auth', 'login', '--complete', '--format', 'json'], { timeoutMs: 310_000 })
-      if (activeGeneration !== generation) return
-      currentFlow = { status: 'complete', startedAt, completedAt: Date.now() }
-    } catch {
-      if (activeGeneration !== generation) return
-      currentFlow = { status: 'error', startedAt, completedAt: Date.now(), error: t('qwen.loginFailed') }
-    }
-  })()
-  return getQianwenLoginState()
 }

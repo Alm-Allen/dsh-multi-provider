@@ -226,6 +226,7 @@ import { registerVercelTokenPassRoutes } from './host/vercel-token-pass/routes.t
 import { VERCEL_TOKEN_PASS_PROVIDER_ID, VERCEL_TOKEN_PASS_PROVIDER_NAME } from './shared/vercel-token-pass-contracts.ts'
 import { ComposioAdapter } from './host/composio/adapter.ts'
 import { ComposioCredentialStore, ComposioSettingsStore } from './host/composio/token-store.ts'
+import { ComposioAccountPool } from './host/composio/account-pool.ts'
 import { COMPOSIO_MODEL_CATALOG, catalogModelOptions as composioCatalogModelOptions } from './host/composio/model-catalog.ts'
 import { registerComposioRoutes } from './host/composio/routes.ts'
 import { COMPOSIO_PROVIDER_ID, COMPOSIO_PROVIDER_NAME } from './shared/composio-contracts.ts'
@@ -1218,9 +1219,11 @@ export function apply(ctx: Context, pluginConfig: Config = {}): void {
     // Composio: experimental Arena bridge with per-model image input and a local-tool text protocol.
     const composioStore = new ComposioCredentialStore()
     const composioSettings = new ComposioSettingsStore()
+    const composioAccountPool = new ComposioAccountPool({ store: composioStore })
     const composioAdapter = new ComposioAdapter(composioStore, composioSettings, {
       fetchFn: modelFetch[COMPOSIO_PROVIDER_ID],
       attachments: ctx.attachments,
+      accountPool: composioAccountPool,
     })
     const composioClaim = claimProviderRoute(ctx, {
       providerId: COMPOSIO_PROVIDER_ID, label: COMPOSIO_PROVIDER_NAME, adapter: composioAdapter,
@@ -1229,7 +1232,7 @@ export function apply(ctx: Context, pluginConfig: Config = {}): void {
       fetchFn: proxyFetchFor(COMPOSIO_PROVIDER_ID),
       serving: () => composioClaim.serving(),
       conflict: () => composioClaim.conflict(),
-    })
+    }, composioAccountPool)
 
     const copilotPool = new CopilotAccountPool()
     const copilotSettings = new CopilotSettingsStore()
@@ -1935,13 +1938,13 @@ export function apply(ctx: Context, pluginConfig: Config = {}): void {
       {
         id: 'composio', providerId: COMPOSIO_PROVIDER_ID, canToggle: true,
         read: async () => {
-          const [current, credentials] = await Promise.all([composioSettings.read(), composioStore.read()])
+          const [current, accounts] = await Promise.all([composioSettings.read(), composioAccountPool.listAccounts().catch(() => [])])
           const models = composioCatalogModelOptions(current)
           const enabled = models.filter(model => model.enabled)
           return {
             enabled: current.enabled,
-            accountCount: credentials === null ? 0 : 1,
-            authenticated: credentials !== null,
+            accountCount: accounts.length,
+            authenticated: accounts.length > 0,
             enabledModelCount: enabled.length,
             totalModelCount: COMPOSIO_MODEL_CATALOG.length,
             ...(enabled.length > 0 ? { modelIds: enabled.map(model => model.id) } : {}),

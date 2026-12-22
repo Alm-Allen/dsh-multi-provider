@@ -50,6 +50,8 @@ export function QianwenTokenPlanSection(props: QianwenSectionProps = {}): React.
   const models = status?.models ?? []
   const enabledModels = models.filter(model => model.enabled)
   const quota = view.quota
+  const quotaOAuthLoggedIn = status?.quotaOAuthConfigured === true
+    || view.loginState?.status === 'already' || view.loginState?.status === 'complete'
   return <div className="dsha-page dshqw-page" data-provider="qianwen-token-plan">
     <section className="dsha-group dshqw-account">
       <div className="dsha-grouphead"><h3>{t.title}</h3><div className="dsha-actions">
@@ -82,7 +84,7 @@ export function QianwenTokenPlanSection(props: QianwenSectionProps = {}): React.
       {status?.quotaSource === 'cli' && <div className="dshqw-quota-cli-login">
         <p className="dsha-muted">{t.quotaCliLoginDesc}</p>
         <div className="dsha-actions">
-          {view.loginState?.status === 'already'
+          {quotaOAuthLoggedIn
             ? <button className="dsha-btn" disabled={busy !== null} onClick={() => void view.startCliLogin(true)}>{busy === 'cli-login' ? t.quotaCliLoginStarting : t.quotaCliLoginSwitch}</button>
             : <button className="dsha-btn" disabled={busy !== null || view.loginState?.status === 'pending'} onClick={() => void view.startCliLogin()}>{busy === 'cli-login' ? t.quotaCliLoginStarting : t.quotaCliLogin}</button>}
           {view.loginState?.status === 'pending' && view.loginState.authUrl !== undefined && <a href={view.loginState.authUrl} target="_blank" rel="noreferrer">{t.quotaCliLoginOpen}</a>}

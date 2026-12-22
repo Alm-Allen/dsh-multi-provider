@@ -676,10 +676,18 @@ export function parseBilling(payload: unknown): ParsedBilling {
     const record = asRecord(entry)
     if (record === undefined) continue
     if (packageName === null) packageName = asString(record.PackageName) ?? null
-    const size = asNumber(record.CapacitySize)
-    const remain = asNumber(record.CapacityRemain)
-    const used = asNumber(record.CycleCapacityUsed)
-    const cycleSize = asNumber(record.CycleCapacitySize)
+    // CapacityRemain is the package grant, not what remains after use: a
+    // metered package (CapacityType 4) keeps CapacityRemain=500 while its
+    // CycleCapacityRemainPrecise drops to 334.86 and CycleCapacityUsedPrecise
+    // reaches 165.14. The live billing response therefore only reports the
+    // usable balance in the Cycle* fields; the un-suffixed CapacityRemain is
+    // kept as the fallback for older payloads and non-cycled grants.
+    const size = asNumber(record.CapacitySizePrecise) ?? asNumber(record.CapacitySize)
+    const remain = asNumber(record.CycleCapacityRemainPrecise) ?? asNumber(record.CycleCapacityRemain)
+      ?? asNumber(record.CapacityRemainPrecise) ?? asNumber(record.CapacityRemain)
+    const used = asNumber(record.CycleCapacityUsedPrecise) ?? asNumber(record.ActualCycleCapacityUsed)
+      ?? asNumber(record.CycleCapacityUsed)
+    const cycleSize = asNumber(record.CycleCapacitySizePrecise) ?? asNumber(record.CycleCapacitySize)
     if (size !== undefined) total = (total ?? 0) + size
     if (remain !== undefined) remaining = (remaining ?? 0) + remain
     if (used !== undefined) cycleUsed = (cycleUsed ?? 0) + used

@@ -1,39 +1,26 @@
 /**
  * Qianwen Token Plan quota reader.
  *
- * The caller names exactly one source: the official Qwen CLI, or the console
- * Cookie gateway. A failed read is final and never probes the other source.
+ * The caller names exactly one source: the built-in official Qwen login, or
+ * the console Cookie gateway. A failed read is final and never probes the other source.
  * The Cookie is a console session credential and never appears in a result or error.
  */
-import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { existsSync, readFileSync } from 'node:fs'
-import path from 'node:path'
 import { isRecord, safeJsonParse } from '../common/json-utils.ts'
 import type {
   QianwenQuotaDto,
   QianwenQuotaFailureCode,
   QianwenQuotaSource,
 } from '../../shared/qianwen-token-plan-contracts.ts'
-import type { QianwenCredentialStore } from './token-store.ts'
-
-export interface QianwenCliRunResult {
-  stdout: string
-  stderr?: string
-}
-
-export interface QianwenCliRunOptions {
-  timeoutMs?: number
-}
-
-export type QianwenCliRunner = (args: readonly string[], runOptions?: QianwenCliRunOptions) => Promise<QianwenCliRunResult>
+import { QianwenOAuthCredentialStore, type QianwenCredentialStore } from './token-store.ts'
+import { readQianwenOAuthQuota } from './quota-oauth.ts'
 
 export interface QianwenQuotaOptions {
   fetchFn?: typeof fetch
-  runCli?: QianwenCliRunner
   now?: () => number
-  env?: NodeJS.ProcessEnv
-  platform?: NodeJS.Platform
+  signal?: AbortSignal
+  /** Host-encrypted official OAuth grant for the built-in quota reader. */
+  oauthStore?: QianwenOAuthCredentialStore
 }
 
 export interface QianwenQuotaValue {
@@ -45,14 +32,6 @@ export interface QianwenQuotaValue {
   resetsAt: number | null
 }
 
-type ProbeResult =
-  | { ok: true; value: QianwenQuotaValue }
-  | { ok: false; code: QianwenQuotaFailureCode }
-
-const CLI_QUOTA_STATUS_ARGS: readonly string[] = ['subscription', 'tokenplan', 'status', '--format', 'json']
-const CLI_QUOTA_PLAN_LIST_ARGS: readonly string[] = ['subscription', 'tokenplan', 'list', '--format', 'json']
-const CLI_TIMEOUT_MS = 15_000
-const CLI_MAX_BUFFER = 1024 * 1024
 const CONSOLE_TIMEOUT_MS = 20_000
 
 const CONSOLE_ORIGIN = 'https://platform-home.qianwenai.com'
@@ -125,159 +104,6 @@ function derivedUsedPercent(total: string | null, remaining: string | null): num
 function computedCreditText(value: number): string | null {
   if (!Number.isFinite(value) || value < 0) return null
   return String(Number(value.toPrecision(15)))
-}
-
-export type QianwenCliParse = { kind: 'quota'; value: QianwenQuotaValue } | { kind: 'no-quota' } | { kind: 'invalid' }
-
-/** Parse the qianwen subscription tokenplan status JSON for the individual subscription. */
-export function parseQianwenTokenPlanStatus(stdout: string): QianwenCliParse {
-  const text = stdout.trim()
-  if (text === '') return { kind: 'invalid' }
-  const parsed = safeJsonParse(text)
-  if (!isRecord(parsed)) return { kind: 'invalid' }
-  const individual = record(parsed.individual)
-  if (individual === undefined) return { kind: 'invalid' }
-  const status = typeof individual.status === 'string' && individual.status.trim() !== '' ? individual.status.trim() : null
-  if (status === 'not_subscribed') return { kind: 'no-quota' }
-  const tiers = Array.isArray(individual.tiers) ? individual.tiers : []
-  const monthly = record(individual.monthlyCredits)
-  const monthlyTier = tiers.map(record).find(row => row?.windowType === 'monthly') ?? record(tiers[0])
-  const totalCredits = qianwenCreditText(monthlyTier?.totalCredits)
-  const reportedRemaining = qianwenCreditText(monthlyTier?.remainingCredits)
-  const remainingPct = qianwenPercent(monthlyTier?.remainingPct) ?? qianwenPercent(monthly?.remainingPct)
-  const usedPercent = qianwenPercent(monthlyTier?.usedPct) ?? qianwenPercent(monthly?.usedPct)
-    ?? (remainingPct === null ? null : 100 - remainingPct) ?? derivedUsedPercent(totalCredits, reportedRemaining)
-  const remainingCredits = reportedRemaining ?? (totalCredits !== null && remainingPct !== null ? computedCreditText(Number(totalCredits) * remainingPct / 100) : null)
-  if (totalCredits === null && remainingCredits === null && usedPercent === null) return { kind: 'no-quota' }
-  const rawName = typeof individual.name === 'string' && individual.name.trim() !== '' ? individual.name.trim() : null
-  const specCode = typeof individual.specCode === 'string' && individual.specCode.trim() !== '' ? individual.specCode.trim().toLowerCase() : null
-  const planName = rawName ?? (specCode === null ? null : TIER_NAMES[specCode] ?? specCode.toUpperCase())
-  return {
-    kind: 'quota',
-    value: {
-      planName,
-      status,
-      totalCredits,
-      remainingCredits,
-      usedPercent,
-      resetsAt: qianwenTime(monthlyTier?.resetAt ?? monthly?.resetTime),
-    },
-  }
-}
-
-/** Read the current individual plan's absolute total from subscription tokenplan list JSON. */
-export function parseQianwenCliPlanTotal(stdout: string, planCode: string, windowType = 'monthly'): string | null {
-  const parsed = safeJsonParse(stdout)
-  if (!isRecord(parsed) || !Array.isArray(parsed.sections)) return null
-  const section = parsed.sections.map(record).find(row => row?.edition === 'individual' && row.currentPlan === planCode)
-  if (section === undefined || !Array.isArray(section.plans)) return null
-  const plan = section.plans.map(record).find(row => row?.tier === planCode && Array.isArray(row.quotaWindows))
-  if (plan === undefined) return null
-  const window = (plan.quotaWindows as unknown[]).map(record).find(row => row?.windowType === windowType)
-  return qianwenCreditText(window?.totalCredits)
-}
-
-/** @deprecated Use parseQianwenTokenPlanStatus: usage summary is a consumption report, not a balance. */
-export const parseQianwenCliSummary = parseQianwenTokenPlanStatus
-
-function classifyCliFailure(error: unknown): QianwenQuotaFailureCode {
-  if (!isRecord(error)) return 'cli-failed'
-  const code = error.code
-  if (code === 'ENOENT' || code === 'EACCES' || code === 'ENOTFOUND') return 'cli-missing'
-  if (code === 'ETIMEDOUT' || code === 'ABORT_ERR' || error.killed === true || error.name === 'TimeoutError') return 'cli-timeout'
-  if (code === 2 || code === '2') return 'cli-unauthenticated'
-  const stderr = typeof error.stderr === 'string' ? error.stderr : ''
-  const message = typeof error.message === 'string' ? error.message : ''
-  if (/AUTH_REQUIRED|not\s+logged\s+in|not\s+authenticated|未登录|请先登录|auth\s+login/i.test(stderr + ' ' + message)) return 'cli-unauthenticated'
-  return 'cli-failed'
-}
-
-function windowsQianwenEntry(env: NodeJS.ProcessEnv): { command: string; args: string[] } | null {
-  const rawPath = env.PATH ?? env.Path ?? ''
-  for (const directory of rawPath.split(path.delimiter)) {
-    if (!path.isAbsolute(directory)) continue
-    const packageDirectory = path.join(directory, 'node_modules', '@qianwenai', 'qianwen-cli')
-    try {
-      const manifest = JSON.parse(readFileSync(path.join(packageDirectory, 'package.json'), 'utf8')) as unknown
-      if (!isRecord(manifest)) continue
-      const bin = manifest.bin
-      const relative = typeof bin === 'string' ? bin : isRecord(bin) && typeof bin.qianwen === 'string' ? bin.qianwen : null
-      if (relative === null) continue
-      const entry = path.resolve(packageDirectory, relative)
-      if (existsSync(entry)) return { command: process.execPath, args: [entry] }
-    } catch { /* try the next absolute PATH directory */ }
-  }
-  return null
-}
-
-/**
- * Default runner. Never invokes a shell: POSIX uses the qianwen shebang
- * directly; Windows resolves npm's package entry and starts it with Node,
- * because a .cmd wrapper cannot be executed without a shell.
- */
-export function createQianwenCliRunner(options: Pick<QianwenQuotaOptions, 'env' | 'platform'> = {}): QianwenCliRunner {
-  const env = options.env ?? process.env
-  const platform = options.platform ?? process.platform
-  return (args, runOptions = {}) => new Promise((resolve, reject) => {
-    const windowsEntry = platform === 'win32' ? windowsQianwenEntry(env) : null
-    if (platform === 'win32' && windowsEntry === null) {
-      reject(Object.assign(new Error('qianwen CLI not found'), { code: 'ENOENT' }))
-      return
-    }
-    const command = windowsEntry?.command ?? 'qianwen'
-    const commandArgs = [...(windowsEntry?.args ?? []), ...args]
-    execFile(command, commandArgs, {
-      encoding: 'utf8', env, maxBuffer: CLI_MAX_BUFFER, timeout: runOptions.timeoutMs ?? CLI_TIMEOUT_MS, windowsHide: true, shell: false,
-    }, (error, stdout, stderr) => {
-      if (error !== null) {
-        reject(Object.assign(new Error('qianwen CLI failed'), {
-          code: (error as NodeJS.ErrnoException).code,
-          killed: error.killed,
-          signal: error.signal,
-          stderr: typeof stderr === 'string' ? stderr : '',
-        }))
-        return
-      }
-      resolve({ stdout: typeof stdout === 'string' ? stdout : String(stdout), stderr: typeof stderr === 'string' ? stderr : '' })
-    })
-  })
-}
-
-export async function readQianwenCliQuota(options: QianwenQuotaOptions = {}): Promise<ProbeResult> {
-  let result: QianwenCliRunResult
-  try {
-    result = await (options.runCli ?? createQianwenCliRunner(options))(CLI_QUOTA_STATUS_ARGS)
-  } catch (error) {
-    return { ok: false, code: classifyCliFailure(error) }
-  }
-  const parsed = parseQianwenTokenPlanStatus(result.stdout)
-  if (parsed.kind === 'quota') {
-    if (parsed.value.totalCredits === null) {
-      try {
-        const root = safeJsonParse(result.stdout)
-        const individual = isRecord(root) && isRecord(root.individual) ? root.individual : undefined
-        const planCode = typeof individual?.specCode === 'string' ? individual.specCode : ''
-        const windowType = Array.isArray(individual?.tiers) && isRecord(individual.tiers[0]) && typeof individual.tiers[0].windowType === 'string'
-          ? individual.tiers[0].windowType : 'monthly'
-        const list = await (options.runCli ?? createQianwenCliRunner(options))(CLI_QUOTA_PLAN_LIST_ARGS)
-        const totalCredits = parseQianwenCliPlanTotal(list.stdout, planCode, windowType)
-        if (totalCredits !== null) {
-          const remainingPct = qianwenPercent(record(Array.isArray(individual?.tiers) ? individual.tiers[0] : undefined)?.remainingPct)
-            ?? qianwenPercent(record(individual?.monthlyCredits)?.remainingPct)
-          return {
-            ok: true,
-            value: {
-              ...parsed.value,
-              totalCredits,
-              remainingCredits: remainingPct === null ? parsed.value.remainingCredits : computedCreditText(Number(totalCredits) * remainingPct / 100),
-            },
-          }
-        }
-      } catch { /* an absolute total is optional; the reported percentage is still usable */ }
-    }
-    return { ok: true, value: parsed.value }
-  }
-  return { ok: false, code: parsed.kind === 'no-quota' ? 'cli-no-quota' : 'cli-failed' }
 }
 
 function consoleHeaders(cookie: string, extra: Record<string, string> = {}): Record<string, string> {
@@ -414,7 +240,8 @@ export async function readQianwenQuota(
 ): Promise<QianwenQuotaDto> {
   const checkedAt = (options.now ?? Date.now)()
   if (source === 'cli') {
-    const cli = await readQianwenCliQuota(options)
+    const oauthStore = options.oauthStore ?? new QianwenOAuthCredentialStore()
+    const cli = await readQianwenOAuthQuota(oauthStore, options)
     if (cli.ok) return { ok: true, source: 'cli', checkedAt, ...cli.value }
     return { ok: false, source: 'cli', checkedAt, code: cli.code }
   }
@@ -426,6 +253,6 @@ export async function readQianwenQuota(
     const value = await readQianwenCookieQuota(cookie, options)
     return { ok: true, source: 'cookie', checkedAt, ...value }
   } catch {
-    return { ok: false, source: 'cookie', checkedAt, code: 'cookie-failed' }
+ return { ok: false, source: 'cookie', checkedAt, code: 'cookie-failed' }
   }
 }

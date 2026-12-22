@@ -4,6 +4,13 @@ All notable changes to this package are recorded here.
 
 ## Unreleased
 
+- **Composio account pool and credential imports.** Added an encrypted multi-account pool with automatic failover on invalid credentials or rate limits, copied request-header import, and JSON batch import; switching accounts starts a fresh remote conversation with full local context. Legacy single-key sessions migrate automatically.
+- **OpenDesign DeepSeek V4.1 Flash Eco 1214.** Added the dated model with its 1,000,000-token context, 384,000 output ceiling, text/image input and reasoning ladder; a gateway listing that labels it text-only no longer removes the verified image capability.
+
+- **Qwen Token Plan built-in balance login.** The plan-balance source now runs Qwen's official OAuth Device Flow and Token Plan API calls in the host instead of spawning `@qianwenai/qianwen-cli`; the OAuth grant is encrypted in its own host-only store, the settings card shows whether it is configured, and no external command or CLI credential file is used.
+- **WorkBuddy remaining-credit parsing.** The balance now reads `CycleCapacityRemainPrecise` (and its precise cycle-used companions) from the billing response instead of treating `CapacityRemain` as available credit. A metered package whose `CapacityRemain` stays at its original grant no longer makes the composer balance freeze.
+- **Qwen Token Plan two-decimal balance display.** The settings card and composer dock now format Credits to exactly two decimal places (rounding on the third digit and padding with zeroes) while leaving the raw quota DTO unchanged.
+
 ## 1.59.0 - 2026-12-21
 
 ### Added

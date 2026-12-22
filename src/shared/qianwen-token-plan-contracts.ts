@@ -58,6 +58,8 @@ export interface QianwenStatusDto extends RichCacheStatusBase<
   quotaSource: QianwenQuotaSource
   /** Whether an encrypted console Cookie is stored. The value itself never leaves the host. */
   consoleCookieConfigured: boolean
+  /** Whether a host-encrypted official Qwen OAuth grant is stored. The token never leaves the host. */
+  quotaOAuthConfigured: boolean
 }
 
 export type QianwenQuotaFailureCode =
@@ -97,7 +99,7 @@ export type QianwenQuotaDto = QianwenQuotaSuccessDto | QianwenQuotaFailureDto
 
 export type QianwenLoginStatus = 'idle' | 'pending' | 'complete' | 'already' | 'error'
 
-/** State of the official Qwen CLI Device Flow. authUrl is public and only present while pending. */
+/** State of the built-in official Qwen Device Flow. authUrl is public and only present while pending. */
 export interface QianwenLoginStateDto {
   status: QianwenLoginStatus
   authUrl?: string

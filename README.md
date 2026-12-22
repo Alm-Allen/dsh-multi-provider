@@ -106,7 +106,7 @@
 - **密文回放**：Qwen4-Max 默认启用 CoT 摘要与 `encrypted_content` 同模型回放，跨模型不复用密文。
 - **推理与预算**：七档 `none/minimal/low/medium/high/xhigh/max` 原样透传，绝不自动降档，也不与 `thinking_budget` 同时发送；`max_completion_tokens` 限制思考与回答的总量。
 - **视觉与统计**：图片支持 `detail=low/auto/high` 与可选 `max_pixels`；设置页展示本机缓存读、未命中、5m/1h 写、思考 Token 与密文回放诊断。
-- **套餐余额**：设置页在「官方 Qwen CLI」和「控制台 Cookie」之间二选一并持久化，`GET /quota` 只查询所选来源；该来源失败时直接报出失败码，不自动尝试另一种来源。CLI 来源读取 `qianwen subscription tokenplan status --format json` 的当前个人套餐状态（套餐名、状态、已用百分比、重置时间），再用 `qianwen subscription tokenplan list --format json` 的当前套餐 `quotaWindows.totalCredits` 补总额度并按 `remainingPct` 算剩余 Credits，并可在设置页发起 Qwen 官方设备授权登录（打开返回的验证网址，插件轮询至完成），不必在终端手动运行 `qianwen auth login`。控制台 Cookie 来源继续读取只读控制台网关并显示同一组字段，Cookie 仍由用户粘贴并加密保存。并在输入框下方的状态栏显示剩余 Credits 和 Lucide Coins 图标（超过一位小数时四舍五入到一位）；失败不伪造 0% 或估算值。
+- **套餐余额**：设置页在「官方 Qwen 登录（内置）」和「控制台 Cookie」之间二选一并持久化，`GET /quota` 只查询所选来源；该来源失败时直接报出失败码，不自动尝试另一种来源。内置来源在宿主内完成 Qwen 官方设备授权（OAuth Device Flow + PKCE），凭据存入独立加密存储，再由 OAuth token 换取派生 CLI access token，读取个人 Token Plan 的 `subscription`、`quota-config`、`usage`，显示套餐名、状态、已用百分比、重置时间和剩余 Credits，不需要安装或调用 `@qianwenai/qianwen-cli`。控制台 Cookie 来源继续读取只读控制台网关并显示同一组字段，Cookie 仍由用户粘贴并加密保存。并在设置页和输入框下方的状态栏把剩余 Credits 固定显示为两位小数（第三位四舍五入，不足两位补零）并显示 Lucide Coins 图标；失败不伪造 0% 或估算值。
 
 ### 5. MOSBRIDGE：动态分组与三协议中转
 

@@ -21,6 +21,7 @@ import {
   type QianwenQuotaSource,
 } from '../../shared/qianwen-token-plan-contracts.ts'
 import { PROVIDER_ID, QIANWEN_MAX_PIXELS, QIANWEN_MIN_PIXELS } from './types.ts'
+import type { QianwenOAuthCredential } from './oauth.ts'
 
 const PROVIDER_LABEL = 'Qwen Token Plan'
 
@@ -79,6 +80,30 @@ const CREDENTIAL_CONFIG = { providerId: PROVIDER_ID, providerLabel: PROVIDER_LAB
 export class QianwenCredentialStore extends SingleKeyCredentialStore<QianwenCredentials> {
   constructor(filePath: string = credentialPath(), backend?: CredentialStore<QianwenCredentials>) {
     super(CREDENTIAL_CONFIG, filePath, backend)
+  }
+}
+
+export function oauthCredentialPath(): string {
+  return storageFilePath('qianwen-token-plan-oauth.json')
+}
+
+export function parseQianwenOAuthCredential(value: unknown): QianwenOAuthCredential {
+  if (!isRecord(value)) throw new Error('Qianwen OAuth credential is invalid')
+  const accessToken = typeof value.accessToken === 'string' ? value.accessToken.trim() : ''
+  const expiresAt = typeof value.expiresAt === 'number' && Number.isFinite(value.expiresAt) && value.expiresAt > 0 ? value.expiresAt : null
+  if (accessToken === '' || accessToken.length > 32_768 || /[\r\n\0]/.test(accessToken) || expiresAt === null) {
+    throw new Error('Qianwen OAuth credential is invalid')
+  }
+  const account = typeof value.account === 'string' && value.account.trim() !== '' ? value.account.trim() : undefined
+  return { accessToken, expiresAt, ...(account === undefined ? {} : { account }) }
+}
+
+const OAUTH_CREDENTIAL_CONFIG = { providerId: PROVIDER_ID + '-oauth', providerLabel: PROVIDER_LABEL + ' OAuth', parse: parseQianwenOAuthCredential }
+
+/** Host-only device-login grant for the built-in quota reader; never returned to the browser. */
+export class QianwenOAuthCredentialStore extends SingleKeyCredentialStore<QianwenOAuthCredential> {
+  constructor(filePath: string = oauthCredentialPath(), backend?: CredentialStore<QianwenOAuthCredential>) {
+    super(OAUTH_CREDENTIAL_CONFIG, filePath, backend)
   }
 }
 
