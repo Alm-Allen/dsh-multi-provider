@@ -371,7 +371,10 @@
 
 ### 宿主路由（`/workbuddy/api`）
 
-`GET /status` · `GET /accounts` · `POST /accounts/login` · `GET /accounts/login/status` · `POST /accounts/action` · `POST /accounts/strategy` · `POST /at-rest-key` · `POST /rescan` · `GET /quota` · `POST /connection/test` · `GET|POST /models` · `GET|POST /settings` · `POST /catalog/refresh` · `POST /checkin/now` · `GET /automation/tasks` · `POST /automation/tasks/refresh`
+
+`GET /status` · `GET /accounts` · `POST /accounts/login` · `GET /accounts/login/status` · `POST /accounts/action` · `POST /accounts/strategy` · `POST /accounts/export` · `POST /accounts/import/preview` · `POST /accounts/import` · `POST /at-rest-key` · `POST /rescan` · `GET /quota` · `POST /connection/test` · `GET|POST /models` · `GET|POST /settings` · `POST /catalog/refresh` · `POST /checkin/now` · `GET /automation/tasks` · `POST /automation/tasks/refresh`
+
+- **登录凭证迁移**：只导出插件浏览器登录的 `managed` 账号，不导出从 CodeBuddy 桌面端只读采纳的 `desktop` 账号，也不迁移设置、冷却、风控或额度状态。导出文件是以用户口令经 scrypt 派生密钥、AES-256-GCM 认证加密的版本化文本，宿主只把密文交给浏览器；导入先在宿主解密并预览新账号与已存在账号，同账号默认跳过，`replaceExisting` 显式确认才覆盖，不采信文件里的区域或后端。同一份登录态不能双机同时续期，迁移后应停用旧机的该账号。
 
 ---
 

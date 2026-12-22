@@ -16,7 +16,7 @@
  *     keeps serving the rest, so the row names the model and when it lifts;
  *   - the account-scoped restriction, which bars the account itself.
  */
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import type { PoolStorageDto } from '../../shared/contracts.ts'
 import { formatModelDisplayName } from '../../shared/model-display-name.ts'
 import { formatEffortName } from '../../shared/effort-display-name.ts'
@@ -24,6 +24,7 @@ import type {
   WorkBuddyAccountRestrictionDto,
   WorkBuddyAccountSummaryDto,
   WorkBuddyCreditExpiry,
+  WorkBuddyCredentialImportPreviewDto,
   WorkBuddyPoolStateDto,
   WorkBuddyModelCredits,
   WorkBuddyModelProtocol,
@@ -261,6 +262,7 @@ export function WorkBuddySection({ onModelChange, loadModelDirectory }: WorkBudd
     saveContextWindow, resetContextWindow, resetAllContextWindows, updateContextDraft,
     updateOutboundIdentity, updateProtocol, updateAccountProtocol, saveAtRestKey, clearAtRestKey, updateGuardrails,
     loadTasks, saveModelRule, deleteModelRule, updatePreferExpiringCredits,
+    exportCredentials, previewCredentialImport, importCredentials,
   } = actions
 
   // The pasted secret never leaves this component except through the one POST
@@ -269,6 +271,15 @@ export function WorkBuddySection({ onModelChange, loadModelDirectory }: WorkBudd
   // Guardrail fields are edited as drafts and committed on blur: a number input
   // fires on every keystroke, and each commit is a round trip.
   const [guardrailDrafts, setGuardrailDrafts] = useState<Record<string, string>>({})
+  const [exportPassphrase, setExportPassphrase] = useState('')
+  const [exportMessage, setExportMessage] = useState<string | null>(null)
+  const [credentialFileText, setCredentialFileText] = useState('')
+  const [credentialFileName, setCredentialFileName] = useState('')
+  const [importPassphrase, setImportPassphrase] = useState('')
+  const [importPreview, setImportPreview] = useState<WorkBuddyCredentialImportPreviewDto | null>(null)
+  const [replaceExisting, setReplaceExisting] = useState(false)
+  const [importMessage, setImportMessage] = useState<string | null>(null)
+  const credentialFileInputRef = useRef<HTMLInputElement>(null)
 
   const pool = status?.pool
   const pausedUntil = pool?.pausedUntil
@@ -283,6 +294,71 @@ export function WorkBuddySection({ onModelChange, loadModelDirectory }: WorkBudd
   }, [pausedUntil])
 
   const t = useLineDict(NS_WORKBUDDY, zh)
+
+  const handleCredentialExport = async () => {
+    setExportMessage(null)
+    if (exportPassphrase.trim().length < 8) {
+      setExportMessage(t.credentialPassphraseTooShort)
+      return
+    }
+    const exported = await exportCredentials(exportPassphrase)
+    if (exported === null) return
+    const url = URL.createObjectURL(new Blob([exported.content], { type: 'application/json' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = exported.fileName
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    setExportPassphrase('')
+    setExportMessage(t.credentialExportDone.replace('{count}', String(exported.accountCount)))
+  }
+
+  const handleCredentialFileChange = async (file: File | undefined) => {
+    setImportPreview(null)
+    setImportMessage(null)
+    setCredentialFileName(file?.name ?? '')
+    if (file === undefined) {
+      setCredentialFileText('')
+      return
+    }
+    try {
+      setCredentialFileText(await file.text())
+    } catch {
+      setCredentialFileText('')
+      setImportMessage(t.credentialImportFileReadFailed)
+    }
+  }
+
+  const handleCredentialPreview = async () => {
+    if (credentialFileText === '') {
+      setImportMessage(t.credentialImportNoFile)
+      return
+    }
+    setImportMessage(null)
+    setImportPreview(null)
+    const preview = await previewCredentialImport(credentialFileText, importPassphrase)
+    if (preview !== null) setImportPreview(preview)
+  }
+
+  const handleCredentialImport = async () => {
+    if (importPreview === null) {
+      setImportMessage(t.credentialImportNoPreview)
+      return
+    }
+    const result = await importCredentials(credentialFileText, importPassphrase, replaceExisting)
+    if (result === null) return
+    setImportPreview(null)
+    setImportPassphrase('')
+    setCredentialFileText('')
+    setCredentialFileName('')
+    setReplaceExisting(false)
+    setImportMessage(t.credentialImportDone
+      .replace('{count}', String(result.importedCount))
+      .replace('{replaced}', String(result.replacedCount))
+      .replace('{skipped}', String(result.skippedCount)))
+  }
   const protocolOptions: readonly { value: WorkBuddyModelProtocol; label: string }[] = [
     { value: 'chat-completions', label: t.protocolChatCompletions },
     { value: 'anthropic-messages', label: t.protocolAnthropicMessages },
@@ -439,6 +515,133 @@ export function WorkBuddySection({ onModelChange, loadModelDirectory }: WorkBudd
         </div>
       </AccountPoolSection>
 
+      <section className="dsha-group dsh-wb-transfer">
+        <div className="dsha-grouphead">
+          <h3>{t.credentialTransferSection}</h3>
+          <span className="dsha-badge">{t.credentialTransferManaged}</span>
+        </div>
+        <p className="dsha-muted dsh-wb-transfer-intro">{t.credentialTransferHint}</p>
+
+        <div className="dsh-wb-transfer-step">
+          <div className="dsh-wb-transfer-stephead">
+            <strong>{t.credentialExportTitle}</strong>
+            <span className="dsha-muted">{t.credentialExportHint}</span>
+          </div>
+          <div className="dsh-wb-transfer-control">
+            <input
+              className="dsha-select"
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder={t.credentialExportPassphrase}
+              aria-label={t.credentialExportPassphrase}
+              value={exportPassphrase}
+              disabled={busy !== null}
+              onChange={(event) => setExportPassphrase(event.currentTarget.value)}
+            />
+            <button
+              className="dsha-btn dsha-btn-primary"
+              disabled={busy !== null || exportPassphrase.trim().length < 8}
+              onClick={() => void handleCredentialExport()}
+            >
+              {busy === 'credential-export' ? t.credentialExporting : t.credentialExport}
+            </button>
+          </div>
+          {exportMessage !== null ? <p className="dsha-notice" role="status">{exportMessage}</p> : null}
+        </div>
+
+        <div className="dsh-wb-transfer-step">
+          <div className="dsh-wb-transfer-stephead">
+            <strong>{t.credentialImportTitle}</strong>
+            <span className="dsha-muted">{t.credentialImportHint}</span>
+          </div>
+          <div className="dsh-wb-transfer-file">
+            <input
+              ref={credentialFileInputRef}
+              className="dsh-wb-transfer-fileinput"
+              type="file"
+              accept=".wbcred,.json,application/json"
+              aria-label={t.credentialImportFile}
+              disabled={busy !== null}
+              onChange={(event) => void handleCredentialFileChange(event.currentTarget.files?.[0])}
+            />
+            <button
+              type="button"
+              className="dsha-btn"
+              disabled={busy !== null}
+              onClick={() => credentialFileInputRef.current?.click()}
+            >
+              {t.credentialImportChooseFile}
+            </button>
+            <span className="dsh-wb-transfer-filename" title={credentialFileName || undefined}>
+              {credentialFileName === ''
+                ? t.credentialImportUnselected
+                : t.credentialImportSelectedFile.replace('{name}', credentialFileName)}
+            </span>
+          </div>
+          <div className="dsh-wb-transfer-control">
+            <input
+              className="dsha-select"
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder={t.credentialImportPassphrase}
+              aria-label={t.credentialImportPassphrase}
+              value={importPassphrase}
+              disabled={busy !== null}
+              onChange={(event) => setImportPassphrase(event.currentTarget.value)}
+            />
+            <button
+              className="dsha-btn"
+              disabled={busy !== null || credentialFileText === '' || importPassphrase === ''}
+              onClick={() => void handleCredentialPreview()}
+            >
+              {busy === 'credential-import-preview' ? t.credentialImportPreviewing : t.credentialImportPreview}
+            </button>
+          </div>
+          {importPreview !== null ? (
+            <div className="dsh-wb-transfer-review">
+              <div className="dsh-wb-transfer-reviewhead">
+                {t.credentialImportSummary
+                  .replace('{newCount}', String(importPreview.newCount))
+                  .replace('{existingCount}', String(importPreview.existingCount))}
+              </div>
+              <div className="dsh-wb-transfer-reviewlist">
+                {importPreview.accounts.map((candidate) => (
+                  <div key={candidate.id} className="dsh-wb-transfer-reviewrow">
+                    <span>{candidate.nickname ?? candidate.id}</span>
+                    <span className={'dsha-badge ' + (candidate.exists ? 'cooldown' : 'active')}>
+                      {candidate.exists ? t.credentialImportExisting : t.credentialImportNew}
+                    </span>
+                  </div>
+                ))}
+              </div>
+              {importPreview.existingCount > 0 ? (
+                <label className="dsh-wb-transfer-confirm">
+                  <input
+                    type="checkbox"
+                    checked={replaceExisting}
+                    disabled={busy !== null}
+                    onChange={(event) => setReplaceExisting(event.currentTarget.checked)}
+                  />
+                  <span>{t.credentialImportReplace}</span>
+                </label>
+              ) : null}
+              <div className="dsha-actions">
+                <button
+                  className="dsha-btn dsha-btn-primary"
+                  disabled={busy !== null}
+                  onClick={() => void handleCredentialImport()}
+                >
+                  {busy === 'credential-import' ? t.credentialImportApplying : t.credentialImportApply}
+                </button>
+              </div>
+            </div>
+          ) : null}
+          {importMessage !== null ? <p className="dsha-notice" role="status">{importMessage}</p> : null}
+        </div>
+      </section>
+
       <LineProtocolSection
         heading={t.protocolSection}
         label={t.protocolLabel}
@@ -452,9 +655,6 @@ export function WorkBuddySection({ onModelChange, loadModelDirectory }: WorkBudd
         }}
       />
 
-      {/* No new `h3` here: the card's heading order is pinned by a test and by
-          the shared settings-page layout, so these two controls join the card as
-          sub-blocks rather than becoming panels of their own. */}
       <section className="dsha-group">
         <p className="dsha-label" style={{ fontWeight: 600 }}>{t.outboundSection}</p>
         <p className="dsha-muted">{t.outboundHint}</p>

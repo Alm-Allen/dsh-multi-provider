@@ -229,7 +229,7 @@ $env:DSH_PROVIDER_CONCURRENCY = '{"default":2,"codex-chatgpt":1,"ollama":2,"queu
 
 ## 6. 安全与隐私不变量
 
-1. **凭据只留宿主（Host-Only）**：所有线路的 `access_token`、`refresh_token`、API Key、PKCE `code_verifier`、设备密钥及业务 JWT 只存在于宿主内存与本地凭据存储中，**绝不下发给 Web 浏览器、绝不写入 `settings.yaml`、绝不打印到日志**。诊断消息提及令牌时只输出不可逆指纹（`sha256:.../len:...`）。
+1. **凭据只留宿主（Host-Only）**：所有线路的 `access_token`、`refresh_token`、API Key、PKCE `code_verifier`、设备密钥及业务 JWT 只存在于宿主内存与本地凭据存储中，**绝不下发给 Web 浏览器、绝不写入 `settings.yaml`、绝不打印到日志**。唯一例外是用户主动发起的 WorkBuddy 登录凭证导出：宿主只返回口令加密后的密文文件，口令与明文令牌都不进入状态 DTO、日志或配置；文件由用户自行保管。诊断消息提及令牌时只输出不可逆指纹（`sha256:.../len:...`）。
 2. **同源变更校验（Same-Origin POST）**：全部修改状态的宿主 HTTP 路由强制要求同源 JSON `POST` 并联合校验 `Origin` 与 `Host` 请求头，防御跨站请求伪造（CSRF）。
 3. **本机凭据只读隔离**：所有 `adopt`（导入本机 CLI / 桌面端登录态）模块在点击导入前仅做 `stat` 探测，导入后从不创建、修改或删除第三方客户端文件，也不跨进程抢刷单次轮换令牌。
 4. **多模态本地文件获取仅限回环**：工具结果与附件中的本地图片（`/describe-image/raw/...`）只通过受控的回环/宿主附件通道读取，拒绝任意外部私网探测。

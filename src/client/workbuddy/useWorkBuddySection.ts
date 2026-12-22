@@ -15,6 +15,9 @@ import type {
   WorkBuddyAccountSummaryDto,
   WorkBuddyAutomationTaskSnapshot,
   WorkBuddyCheckinSettings,
+  WorkBuddyCredentialExportDto,
+  WorkBuddyCredentialImportPreviewDto,
+  WorkBuddyCredentialImportResultDto,
   WorkBuddyGuardrailsDto,
   WorkBuddyModelOption,
   WorkBuddyModelRule,
@@ -264,6 +267,12 @@ export interface WorkBuddySectionView {
     saveAtRestKey(key: string): Promise<void>
     /** Forget that key; sealed accounts become unreadable again. */
     clearAtRestKey(): Promise<void>
+    /** Encrypt all plugin-managed accounts into a portable file; null when the request failed. */
+    exportCredentials(passphrase: string): Promise<WorkBuddyCredentialExportDto | null>
+    /** Decrypt a transfer file and report what importing it would do; null when the request failed. */
+    previewCredentialImport(content: string, passphrase: string): Promise<WorkBuddyCredentialImportPreviewDto | null>
+    /** Write the decrypted accounts; same-account rows are skipped unless explicitly replaced. */
+    importCredentials(content: string, passphrase: string, replaceExisting: boolean): Promise<WorkBuddyCredentialImportResultDto | null>
   }
 }
 
@@ -852,6 +861,64 @@ export function useWorkBuddySection({ onModelChange, loadModelDirectory }: WorkB
     }
   }
 
+  const exportCredentials = async (passphrase: string): Promise<WorkBuddyCredentialExportDto | null> => {
+    try {
+      setBusy('credential-export')
+      setError(null)
+      return await api.request<WorkBuddyCredentialExportDto>('/accounts/export', {
+        method: 'POST',
+        body: JSON.stringify({ passphrase }),
+      })
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+      return null
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const previewCredentialImport = async (content: string, passphrase: string): Promise<WorkBuddyCredentialImportPreviewDto | null> => {
+    try {
+      setBusy('credential-import-preview')
+      setError(null)
+      return await api.request<WorkBuddyCredentialImportPreviewDto>('/accounts/import/preview', {
+        method: 'POST',
+        body: JSON.stringify({ content, passphrase }),
+      })
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+      return null
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const importCredentials = async (
+    content: string,
+    passphrase: string,
+    replaceExisting: boolean,
+  ): Promise<WorkBuddyCredentialImportResultDto | null> => {
+    try {
+      setBusy('credential-import')
+      setError(null)
+      const result = await api.request<WorkBuddyCredentialImportResultDto>('/accounts/import', {
+        method: 'POST',
+        body: JSON.stringify({ content, passphrase, replaceExisting }),
+      })
+      if (result.importedCount > 0) {
+        notifyWorkBuddyAccountChanged()
+        await loadStatus(true)
+        notifyChange()
+      }
+      return result
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+      return null
+    } finally {
+      setBusy(null)
+    }
+  }
+
   // Only checked models get a context row; the batch restore still covers every
   // stored override, including one left behind by a model the user unchecked.
   const contextModels = status?.models.filter((model) => model.enabled) ?? []
@@ -916,6 +983,9 @@ export function useWorkBuddySection({ onModelChange, loadModelDirectory }: WorkB
       updatePreferExpiringCredits,
       saveAtRestKey,
       clearAtRestKey,
+      exportCredentials,
+      previewCredentialImport,
+      importCredentials,
     },
   }
 }

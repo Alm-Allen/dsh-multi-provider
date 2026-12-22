@@ -1,6 +1,6 @@
 {
   "name": "@alm-allen/dsh-multi-provider",
-  "version": "2.0.1",
+  "version": "2.1.0",
   "description": "DSH plugin hosting 29 isolated subscription-backed provider lines behind one settings hub.",
   "icon": "./icon.svg",
   "author": {
@@ -140,7 +140,7 @@
   ],
   "license": "MIT",
   "scripts": {
-    "build": "tsc -b && tsdown",
+    "build": "tsc -b && tsdown && node --check lib/index.js && node --check lib/client.js",
     "prepack": "npm run build",
     "release": "node .dsh/skills/release-plugin/scripts/release.mjs",
     "test": "vitest run",

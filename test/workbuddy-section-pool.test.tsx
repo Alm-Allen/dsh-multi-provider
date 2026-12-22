@@ -155,11 +155,12 @@ describe('WorkBuddy settings card', () => {
     // heading and must not appear in this order.
     expect(headings).not.toContain(zh.outboundSection)
     const named = headings.filter((heading) => heading !== '')
-    // Identical to the other four tabs: the account card carries identity too,
-    // so there is no standalone 账号 group between it and 连接.
+    // The account card carries identity too; WorkBuddy adds only the credential
+    // transfer group between it and the shared protocol group.
     expect(named[0]).toContain('账号管理')
-    expect(named[1]).toBe(zh.protocolSection)
-    expect(named[2]).toBe(zh.connection)
+    expect(named[1]).toBe(zh.credentialTransferSection)
+    expect(named[2]).toBe(zh.protocolSection)
+    expect(named[3]).toBe(zh.connection)
     expect(headings).not.toContain(zh.account)
     expect(headings.filter((heading) => heading.includes('账号管理'))).toHaveLength(1)
     // The provider switch lives on the overview card now; the connection group
@@ -391,6 +392,17 @@ describe('WorkBuddy settings card', () => {
 
     expect(input.value).toBe('12')
     expect(container.textContent).toContain(zh.guardrailsSection)
+  })
+
+  it('offers password-protected credential transfer controls as a sub-block', async () => {
+    await render()
+    expect(container.textContent).toContain(zh.credentialTransferSection)
+    expect(container.textContent).toContain(zh.credentialTransferHint)
+    expect(container.querySelector('input[type=file]')).not.toBeNull()
+    const exportButton = [...container.querySelectorAll<HTMLButtonElement>('button')]
+      .find((button) => button.textContent === zh.credentialExport)
+    expect(exportButton).toBeDefined()
+    expect(exportButton!.disabled).toBe(true)
   })
 })
 

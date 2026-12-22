@@ -428,6 +428,38 @@ export interface WorkBuddyWebStatus extends Partial<AccountPoolStatusDto> {
   pool?: WorkBuddyPoolStateDto
 }
 
+/** One account named by a WorkBuddy credential transfer, without any token. */
+export interface WorkBuddyCredentialTransferAccountDto {
+  id: string
+  nickname?: string
+  region: WorkBuddyRegion
+  expiresAt: number
+}
+
+/** An encrypted credential file produced for the user to move to another machine. */
+export interface WorkBuddyCredentialExportDto {
+  fileName: string
+  /** UTF-8 text to save verbatim; only ciphertext, never tokens. */
+  content: string
+  accountCount: number
+  accounts: WorkBuddyCredentialTransferAccountDto[]
+}
+
+/** What the password opens in a credential file, before anything is written. */
+export interface WorkBuddyCredentialImportPreviewDto {
+  accounts: (WorkBuddyCredentialTransferAccountDto & { exists: boolean })[]
+  newCount: number
+  existingCount: number
+}
+
+/** What one import wrote, and what it left alone because this machine already had the account. */
+export interface WorkBuddyCredentialImportResultDto {
+  importedCount: number
+  replacedCount: number
+  skippedCount: number
+  accounts: WorkBuddyCredentialTransferAccountDto[]
+}
+
 /** Patch accepted by the models/settings route. */
 export interface WorkBuddySettingsUpdateDto {
   enabled?: boolean

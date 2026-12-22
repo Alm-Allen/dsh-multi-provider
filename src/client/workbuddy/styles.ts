@@ -55,6 +55,27 @@ export function installWorkBuddyStyles(): void {
 .dsh-wb-inputrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0 14px}
 .dsh-wb-inputrow>input{background:var(--dsw-alias-bg-layer-2);border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;padding:7px 9px;flex:1 1 260px;min-width:220px;max-width:420px;box-sizing:border-box}
 .dsh-wb-inputrow>input:disabled{opacity:.5}
+/* 登录凭证迁移：沿用分组标题、细线分隔和原生输入框，动作按导出一段、导入一段排列 */
+.dsh-wb-transfer-intro{max-width:680px}
+.dsh-wb-transfer-step{border-top:0.5px solid var(--dsw-alias-border-l2);display:grid;gap:10px;padding:14px 0 16px}
+.dsh-wb-transfer-stephead{align-items:baseline;display:flex;flex-wrap:wrap;gap:2px 10px}
+.dsh-wb-transfer-stephead strong{color:var(--dsw-alias-label-primary);font-size:13px;font-weight:600;line-height:1.35}
+.dsh-wb-transfer-stephead .dsha-muted{font-size:12px}
+.dsh-wb-transfer-control{align-items:center;display:flex;flex-wrap:wrap;gap:8px}
+.dsh-wb-transfer-control>.dsha-select{box-sizing:border-box;flex:1 1 280px;height:32px;max-width:380px;min-width:220px}
+.dsh-wb-transfer-control>.dsha-btn,.dsh-wb-transfer-file>.dsha-btn{align-items:center;display:inline-flex;height:32px;justify-content:center;min-width:80px}
+.dsh-wb-transfer-file{align-items:center;display:flex;flex-wrap:wrap;gap:10px}
+.dsh-wb-transfer-fileinput{display:none}
+.dsh-wb-transfer-filename{color:var(--dsw-alias-label-secondary);font-size:12px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsh-wb-transfer-review{background:var(--dsw-alias-bg-layer-2);border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);display:grid;gap:8px;padding:10px 12px}
+.dsh-wb-transfer-reviewhead{color:var(--dsw-alias-label-secondary);font-size:12px;line-height:1.5}
+.dsh-wb-transfer-reviewlist{display:grid}
+.dsh-wb-transfer-reviewrow{align-items:center;border-top:0.5px solid var(--dsw-alias-border-l2);display:flex;font-size:12px;gap:12px;justify-content:space-between;padding:7px 0}
+.dsh-wb-transfer-reviewrow:first-child{border-top:0}
+.dsh-wb-transfer-confirm{align-items:flex-start;color:var(--dsw-alias-label-secondary);display:flex;font-size:12px;gap:8px;line-height:1.45}
+.dsh-wb-transfer-confirm input{flex:none;margin:2px 0 0}
+.dsh-wb-transfer-review .dsha-actions{padding-top:4px}
+@media(max-width:640px){.dsh-wb-transfer-control>.dsha-select{max-width:none;width:100%}.dsh-wb-transfer-control>.dsha-btn,.dsh-wb-transfer-file>.dsha-btn{width:100%}}
 /* Optional switches stay folded so the card keeps one heading and one hint line. */
 .dsh-wb-details{margin:8px 0 12px}
 .dsh-wb-details>summary{cursor:pointer;font-size:12px;font-weight:600;padding:4px 0}

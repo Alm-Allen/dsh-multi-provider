@@ -4,6 +4,16 @@ All notable changes to this package are recorded here.
 
 ## Unreleased
 
+## 2.1.0 - 2026-12-22
+
+### Added
+
+- **WorkBuddy 登录凭证加密迁移。** 设置卡新增与 DSH 原生样式一致的「登录凭证迁移」区，仅导出插件浏览器登录的 `managed` 账号；导出包以用户口令经 scrypt 派生密钥并使用 AES-256-GCM 认证加密，导入由宿主解密预览后确认写入，同账号默认跳过、显式覆盖才替换。新增 `POST /accounts/export`、`POST /accounts/import/preview`、`POST /accounts/import`，不迁移桌面端采纳账号、设置、冷却或额度状态；同一登录态不能双机同时续期。
+
+### Fixed
+
+- **本地构建入口启动失败。** 修复 `credential-transfer.ts` 的模板字符串八进制转义在构建产物中触发的 ESM `SyntaxError`，并在 `npm run build` 后加入 `node --check` 产物语法门禁。
+
 ## 2.0.1 - 2026-12-22
 
 - **插件管理页概览改版。** 已启用线路置顶为两列大卡，其余进入三列目录；条目只保留官方品牌图标与名称，移除账号/模型/未配置等注释和每行代理下拉；搜索框改为居中加宽并使用 200ms 防抖的内存模糊匹配，管理排序入口已移除。补全 11 条线路的官方品牌图标，Ollama 改用仓库已有官方 mark，所有 30 条线路不再显示单字占位。品牌图标统一进 60% 居中的图稿盒并逐线缩放校准可见边界；GLM（ZCode 账号）、Step Code、Cline Pass 三个原本白字压浅底不可见的图标改为深色字形。

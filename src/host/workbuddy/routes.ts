@@ -17,9 +17,17 @@ import {
   workBuddyAccountIdAliases,
   workBuddyAccountProtocolMode,
   type WorkBuddyAtRestKeyStore,
+  type WorkBuddyCredentials,
   type WorkBuddyModelSettings,
   type WorkBuddyPreferenceStore,
 } from './token-store.ts'
+import {
+  createWorkBuddyCredentialTransferFile,
+  readWorkBuddyCredentialTransferFile,
+  summarizeCredential,
+  WorkBuddyCredentialTransferError,
+  WORKBUDDY_CREDENTIAL_TRANSFER_MAX_CHARS,
+} from './credential-transfer.ts'
 import { hasAtRestKey } from './atrest.ts'
 import { normalizeOutboundSetting } from './outbound-identity.ts'
 import { normalizeGuardrails } from './guardrails.ts'
@@ -50,6 +58,9 @@ import type {
   WorkBuddyAccountSummaryDto,
   WorkBuddyCheckinSettings,
   WorkBuddyConnectionDto,
+  WorkBuddyCredentialExportDto,
+  WorkBuddyCredentialImportPreviewDto,
+  WorkBuddyCredentialImportResultDto,
   WorkBuddyAutomationTaskSnapshot,
   WorkBuddyModelProtocol,
   WorkBuddyModelOption,
@@ -333,6 +344,82 @@ export function registerWorkBuddyRoutes(
               }),
             },
           })
+        }
+
+        if (path === 'accounts/export') {
+          if (method !== 'POST') return sendMethodNotAllowed(response)
+          if (!isSameOriginMutation(request)) return sendJson(response, 403, { ok: false, error: 'Cross-origin request rejected.' })
+          const body = await readRequestJson(request)
+          const passphrase = typeof body.passphrase === 'string' ? body.passphrase : ''
+          const managedAccounts = (await store.list()).filter((credentials) => credentials.source === 'managed')
+          try {
+            const content = await createWorkBuddyCredentialTransferFile(managedAccounts, passphrase)
+            const fileName = `workbuddy-credentials-${new Date().toISOString().replace(/[:.]/g, '-')}.wbcred`
+            const value: WorkBuddyCredentialExportDto = {
+              fileName,
+              content,
+              accountCount: managedAccounts.length,
+              accounts: managedAccounts.map(summarizeCredential),
+            }
+            return sendJson(response, 200, { ok: true, value })
+          } catch (error) {
+            if (error instanceof WorkBuddyCredentialTransferError) return sendJson(response, 400, { ok: false, error: error.message })
+            throw error
+          }
+        }
+
+        if (path === 'accounts/import/preview' || path === 'accounts/import') {
+          if (method !== 'POST') return sendMethodNotAllowed(response)
+          if (!isSameOriginMutation(request)) return sendJson(response, 403, { ok: false, error: 'Cross-origin request rejected.' })
+          const body = await readRequestJson(request, WORKBUDDY_CREDENTIAL_TRANSFER_MAX_CHARS * 2)
+          const content = typeof body.content === 'string' ? body.content : ''
+          const passphrase = typeof body.passphrase === 'string' ? body.passphrase : ''
+          let importedCredentials: WorkBuddyCredentials[]
+          try {
+            importedCredentials = await readWorkBuddyCredentialTransferFile(content, passphrase)
+          } catch (error) {
+            if (error instanceof WorkBuddyCredentialTransferError) return sendJson(response, 400, { ok: false, error: error.message })
+            throw error
+          }
+
+          const existingIds = new Set((await store.list()).map((credentials) => accountFromCredentials(credentials).id))
+          if (path === 'accounts/import/preview') {
+            const accounts = importedCredentials.map((credentials) => ({
+              ...summarizeCredential(credentials),
+              exists: existingIds.has(accountFromCredentials(credentials).id),
+            }))
+            const value: WorkBuddyCredentialImportPreviewDto = {
+              accounts,
+              newCount: accounts.filter((account) => !account.exists).length,
+              existingCount: accounts.filter((account) => account.exists).length,
+            }
+            return sendJson(response, 200, { ok: true, value })
+          }
+
+          const replaceExisting = body.replaceExisting === true
+          let importedCount = 0
+          let replacedCount = 0
+          let skippedCount = 0
+          const accounts = []
+          for (const credentials of importedCredentials) {
+            const exists = existingIds.has(accountFromCredentials(credentials).id)
+            if (exists && !replaceExisting) {
+              skippedCount += 1
+              continue
+            }
+            await store.addManaged(credentials)
+            if (options.accountPool !== undefined) await options.accountPool.addAccount(credentials)
+            importedCount += 1
+            if (exists) replacedCount += 1
+            accounts.push(summarizeCredential(credentials))
+          }
+          if (importedCount > 0) {
+            store.invalidate()
+            clearCachedQuota()
+            clearCachedCatalog()
+          }
+          const value: WorkBuddyCredentialImportResultDto = { importedCount, replacedCount, skippedCount, accounts }
+          return sendJson(response, 200, { ok: true, value })
         }
 
         if (path === 'accounts/login') {
