@@ -93,7 +93,7 @@ interface VendorBucket {
 const ALL_TAB = '__all__'
 const ENABLED_TAB = '__enabled__'
 
-const CHECK_SVG = '<svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3.2 3.2L13 5"/></svg>'
+const CHECK_SVG = '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1"><path vector-effect="non-scaling-stroke" d="M2.25 8.5L5.49732 11.7473C5.90519 12.1552 6.57263 12.1344 6.95426 11.7018L13.75 4"/></svg>'
 
 function vendorInitial(label: string): string {
   const first = label.trim().charAt(0)
@@ -211,7 +211,7 @@ export function ModelChecklist({ items: rawItems, busy, onToggle, onToggleAll, o
   }
 
   if (!splitMode) {
-    return <div className="dsh-mcl">
+    return <div className="dsh-mcl" data-hub-detail-category="models">
       <div className="dsh-mcl-head">
         <span className="dsh-mcl-count">{count}</span>
         <span className="dsh-mcl-head-actions">
@@ -242,7 +242,7 @@ export function ModelChecklist({ items: rawItems, busy, onToggle, onToggleAll, o
     : undefined)
   const showGroupActions = groupToggle !== undefined && !searching && activeVendor !== null && activeVendor.items.length > 0
 
-  return <div className="dsh-mcl dsh-mcl-is-split">
+  return <div className="dsh-mcl dsh-mcl-is-split" data-hub-detail-category="models">
     <div className="dsh-mcl-head">
       <span className="dsh-mcl-count">{count}</span>
       <input

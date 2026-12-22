@@ -170,7 +170,7 @@ export function AccountPoolSection<TAccount extends PoolAccountSummaryDto = Pool
   }, [counting])
 
   return (
-    <section className="dsha-group">
+    <section className="dsha-group" data-hub-detail-category="accounts">
       <div className="dsha-grouphead">
         <h3>
           {t.accountPool}
@@ -281,6 +281,15 @@ export function AccountPoolSection<TAccount extends PoolAccountSummaryDto = Pool
                       </button>
                     )}
                   </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={isActive}
+                    aria-label={t.activeAccount}
+                    className="dsh-hub-switch dsha-account-switch"
+                    disabled={props.busy !== null}
+                    onClick={() => { if (!isActive) props.onSetPrimary(account.id) }}
+                  />
                 </div>
 
                 <div className="dsha-account-details">

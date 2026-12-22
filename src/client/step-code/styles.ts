@@ -85,8 +85,8 @@ export function installStepCodeStyles(): void {
 /* 开关：外观照 hub 那颗 .dsh-hub-switch 的取值（同一组 token、同样的行程）。
    它在本卡里仍是原生 <input type="checkbox">（表单语义与键盘行为不变），
    所以不能用那颗类——那颗是给 role="switch" 的非表单元素画的。 */
-.dshsc-switch{-webkit-appearance:none;appearance:none;background:var(--dsw-alias-border-l3);border:0;border-radius:999px;box-sizing:border-box;cursor:pointer;flex:none;height:20px;margin:0;padding:2px;transition:background var(--ds-transition-duration-fast,.1s) ease;vertical-align:middle;width:36px}
-.dshsc-switch::before{background:var(--dsw-alias-switch-thumb);border-radius:50%;box-shadow:0 1px 2px rgba(0,0,0,.25);content:"";display:block;height:16px;transition:transform 120ms ease,background var(--ds-transition-duration-fast,.1s) ease;width:16px}
+.dshsc-switch{-webkit-appearance:none;appearance:none;background:var(--dsw-alias-border-l3);border:0;border-radius:999px;corner-shape:round;box-sizing:border-box;cursor:pointer;flex:none;height:20px;margin:0;padding:2px;transition:background var(--ds-transition-duration-fast,.1s) ease;vertical-align:middle;width:36px}
+.dshsc-switch::before{background:var(--dsw-alias-switch-thumb);border-radius:50%;corner-shape:round;box-shadow:0 1px 2px rgba(0,0,0,.25);content:"";display:block;height:16px;transition:transform 120ms ease,background var(--ds-transition-duration-fast,.1s) ease;width:16px}
 .dshsc-switch:checked{background:var(--dsw-alias-brand-primary)}
 .dshsc-switch:checked::before{background:var(--dsw-alias-label-primary-foreground);transform:translateX(16px)}
 .dshsc-switch:disabled{cursor:default;opacity:.5}

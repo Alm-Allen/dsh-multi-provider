@@ -60,19 +60,48 @@ describe('provider hub overview styles', () => {
   it('ships the overview card, the switch and the back bar as one tagged sheet', () => {
     installHubStyles()
     const css = document.querySelector<HTMLStyleElement>(HUB_SELECTOR)?.textContent ?? ''
-    // The card is a full-width row: brand tile, copy block, switch + chevron.
+    // The enabled-first home has enlarged cards above a three-column directory.
     expect(css).toContain('.dsh-hub-card{')
     expect(css).toContain('.dsh-hub-brand-tile{')
+    expect(css).toContain('.dsh-hub-brand-art{')
+    expect(css).toContain('.dsh-hub-brand-art>svg{')
+    expect(css).toContain('.dsh-hub-active-grid{')
+    expect(css).toContain('.dsh-hub-directory{')
+    expect(css).toContain('.dsh-hub-search{')
+    expect(css).toContain('.dsh-hub-searchbar{')
+    expect(css).toContain('justify-content:center')
     // The switch is a sliding pill, not a native checkbox.
     expect(css).toContain('.dsh-hub-switch[aria-checked=true]')
     expect(css).toContain('.dsh-hub-switch::after')
-    expect(css).toContain('.dsh-hub-drag-handle{')
-    expect(css).toContain('.dsh-hub-proxy-select{')
-    expect(css).toContain('[data-drop-target=true]')
+    expect(css).toContain('.dsh-hub-detail-body .dsha-switch{')
+    expect(css).toContain('.dsh-hub-detail-body .dsha-switch{appearance:none;-webkit-appearance:none;background:var(--dsw-alias-border-l3);border:0;border-radius:999px;corner-shape:round;')
+    expect(css).toContain('.dsh-hub-detail-body .dsha-switch:checked::after')
+    expect(css).not.toContain('.dsh-hub-sort-toggle{')
+    expect(css).not.toContain('.dsh-hub-sortlist{')
+    expect(css).not.toContain('.dsh-hub-drag-handle{')
+    // Per-line proxy belongs to the detail page, not the default overview rows.
+    expect(css).not.toContain('.dsh-hub-proxy-select{')
+    expect(css).not.toContain('[data-drop-target=true]')
     // The detail page's back bar, which replaced the tab strip.
+    expect(css).toContain('.dsh-hub-detail-page{')
+    expect(css).toContain('.dsh-hub-detail-side{')
+    expect(css).toContain('.dsh-hub-detail-sidehead{')
+    expect(css).toContain('.dsh-hub-detail-sidehead .dsh-hub-backbar{')
+    expect(css).toContain('.dsh-hub-detail-navbtn{')
+    expect(css).toContain('.dsh-hub-detail-navbtn:hover')
+    expect(css).toContain('.dsh-hub-detail-navbtn[aria-current=page]')
+    expect(css).toContain('.dsh-hub-detail-main{')
     expect(css).toContain('.dsh-hub-backbar{')
     expect(css).toContain('.dsh-hub-back{')
-    // A disabled line's card reads as such.
+    expect(css).toContain('.dsh-hub-detail-body input[type=checkbox]:not([role=switch]){')
+    expect(css).toContain('border-radius:var(--dsw-radius-xs,4px)')
+    expect(css).toContain(':checked::after{')
+    expect(css).toContain('M2.25 8.5L5.49732 11.7473')
+    expect(css).toContain('.dsh-hub-detail-body :is(.dsha-pref-row,.dsh-codex-check) [data-dsh-info-hint]{')
+    expect(css).toContain('content:attr(data-dsh-info-hint)')
+    expect(css).toContain('[data-dsh-info-hint]:hover::after')
+    expect(css).toContain('M8 7V11M8 4.5V5.5')
+    // A disabled line's directory name reads as secondary.
     expect(css).toContain('[data-enabled=false]')
   })
 

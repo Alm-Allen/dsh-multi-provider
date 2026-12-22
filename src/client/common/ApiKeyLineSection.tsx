@@ -323,7 +323,7 @@ export function ApiKeyLineSection<Status extends ApiKeyLineStatusBase, Connectio
 
   return (
     <div className={`dsha-page ${prefix}-page`} data-provider={provider}>
-      <section className={`dsha-group ${prefix}-account`}>
+      <section className={`dsha-group ${prefix}-account`} data-hub-detail-category="accounts">
         <div className="dsha-grouphead">
           <h3>{t.title}</h3>
           <div className="dsha-actions">

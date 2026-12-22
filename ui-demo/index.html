@@ -1,0 +1,591 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>第三方代理 · 插件管理页 UI 提案</title>
+<style>
+:root {
+  color-scheme: light;
+  --canvas:#f1f3f6; --page:#ffffff; --ink:#0f1115; --text-2:#61666b; --text-3:#8d949c;
+  --line:rgba(0,0,0,.11); --line-soft:rgba(0,0,0,.065); --hover:rgba(38,49,72,.06);
+  --active:rgba(38,49,72,.1); --subtle:#f7f8fa; --accent:#3d70e0; --accent-ink:#fff;
+  --switch-off:#cfd3d6; --switch-thumb:#fff; --success:#2e9b62; --warn:#b86f16; --danger:#c94343;
+  --shadow:0 28px 70px rgba(15,17,21,.09);
+}
+html[data-theme='dark'] {
+  color-scheme: dark;
+  --canvas:#0c0c0e; --page:#151517; --ink:#f9fafb; --text-2:#cfd3d6; --text-3:#939ca7;
+  --line:rgba(255,255,255,.14); --line-soft:rgba(255,255,255,.08); --hover:rgba(255,255,255,.08);
+  --active:rgba(255,255,255,.13); --subtle:#1c1d20; --accent:#74a2ff; --accent-ink:#0c1526;
+  --switch-off:#3a3d45; --switch-thumb:#d4d7dd; --success:#66c996; --warn:#e0a24f; --danger:#f07878;
+  --shadow:0 28px 70px rgba(0,0,0,.5);
+}
+* { box-sizing:border-box; }
+html,body { margin:0; }
+body { background:var(--canvas); color:var(--ink); font-family:"Segoe UI","Microsoft YaHei UI","PingFang SC","Noto Sans SC",system-ui,sans-serif; font-size:14px; line-height:1.5; -webkit-font-smoothing:antialiased; }
+button,input,select { font:inherit; }
+button { color:inherit; }
+.review { max-width:1120px; margin:0 auto; padding:30px 28px 70px; }
+.review-head { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:24px; align-items:start; }
+.review.detail-mode > .review-head, .review.detail-mode > .diagnosis, .review.detail-mode > .scheme-picker { display:none; }
+.review-kicker { color:var(--text-3); font-size:11px; font-weight:700; letter-spacing:.11em; text-transform:uppercase; }
+.review h1 { font-size:34px; line-height:1.25; font-weight:600; letter-spacing:-.025em; margin:7px 0 10px; text-wrap:balance; }
+.review-lead { max-width:760px; margin:0; color:var(--text-2); font-size:14px; line-height:1.75; }
+.review-actions { display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end; }
+.review-btn { border:1px solid var(--line); background:var(--page); border-radius:8px; padding:7px 12px; font-size:12px; cursor:pointer; white-space:nowrap; }
+.review-btn:hover { background:var(--hover); }
+.review-btn:focus-visible, .scheme-card:focus-visible, .dsh-page button:focus-visible, .dsh-page input:focus-visible, .dsh-page select:focus-visible, .dsh-page summary:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.diagnosis { margin:22px 0 0; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; }
+.diag { border:1px solid var(--line); background:var(--page); border-radius:10px; padding:13px 14px; min-width:0; }
+.diag b { display:block; font-size:12px; font-weight:650; margin-bottom:3px; }
+.diag span { display:block; font-size:12px; line-height:1.6; color:var(--text-2); }
+.scheme-picker { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin:24px 0 20px; }
+.scheme-card { position:relative; text-align:left; border:1px solid var(--line); background:var(--page); border-radius:14px; padding:15px 16px 14px; cursor:pointer; transition:border-color .15s, box-shadow .15s, transform .15s; color:var(--ink); }
+.scheme-card:hover { border-color:var(--text-3); }
+.scheme-card[aria-selected='true'] { border-color:var(--ink); box-shadow:inset 0 0 0 1px var(--ink); }
+.sc-top { display:flex; align-items:center; gap:8px; margin-bottom:7px; }
+.sc-letter { display:inline-flex; width:23px; height:23px; align-items:center; justify-content:center; border-radius:7px; background:var(--ink); color:var(--page); font-size:12px; font-weight:700; }
+.sc-name { font-size:15px; font-weight:650; letter-spacing:-.01em; }
+.sc-pill { font-size:10px; font-weight:650; color:var(--accent); border:1px solid color-mix(in srgb,var(--accent) 45%,transparent); border-radius:99px; padding:1px 6px; }
+.sc-desc { display:block; color:var(--text-2); font-size:12px; line-height:1.6; }
+.stage-wrap { position:relative; }
+.dsh-page { width:100%; max-width:900px; margin:0 auto; background:var(--page); border:1px solid var(--line-soft); border-radius:18px; padding:30px 42px 36px; box-shadow:var(--shadow); color:var(--ink); }
+.dsh-breadcrumb { display:inline-flex; align-items:center; gap:4px; border:0; background:transparent; font-size:12px; color:var(--text-2); padding:3px 4px 3px 0; cursor:pointer; margin-bottom:26px; }
+.dsh-breadcrumb:hover { color:var(--ink); }
+.plugin-hero { display:flex; align-items:center; gap:16px; margin-bottom:28px; }
+.plugin-mark { width:48px; height:48px; flex:none; border-radius:12px; border:1px solid var(--line); display:flex; align-items:center; justify-content:center; background:var(--page); }
+.plugin-copy { min-width:0; }
+.plugin-titleline { display:flex; align-items:center; gap:9px; }
+.plugin-titleline h2 { margin:0; font-size:22px; line-height:1.35; font-weight:500; letter-spacing:-.015em; }
+.plugin-ver { border:1px solid var(--line-soft); border-radius:4px; color:var(--text-3); font-size:10px; line-height:18px; padding:0 6px; }
+.plugin-pkg { color:var(--text-3); font-size:12px; font-family:ui-monospace,SFMono-Regular,Consolas,monospace; margin-top:2px; }
+.plugin-lead { margin:4px 0 0; font-size:13px; line-height:1.6; color:var(--text-2); }
+.ui-search { display:flex; align-items:center; gap:7px; height:32px; border:1px solid var(--line); border-radius:8px; padding:0 9px; color:var(--text-3); background:var(--page); }
+.ui-search:focus-within { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); }
+.ui-search svg { flex:none; }
+.ui-search input { min-width:0; flex:1; width:100%; border:0; outline:0; background:transparent; color:var(--ink); font-size:12px; }
+.ui-search input::placeholder { color:var(--text-3); }
+.ui-tabs { display:flex; gap:22px; align-items:stretch; }
+.ui-tab { position:relative; border:0; background:transparent; padding:6px 0 11px; color:var(--text-2); font-size:14px; cursor:pointer; white-space:nowrap; }
+.ui-tab:hover { color:var(--ink); }
+.ui-tab[aria-selected='true'] { color:var(--ink); font-weight:550; }
+.ui-tab[aria-selected='true']::after { content:''; position:absolute; left:0; right:0; height:2px; bottom:-1px; background:var(--ink); }
+.ui-tab .num { margin-left:5px; color:var(--text-3); font-size:11px; font-variant-numeric:tabular-nums; }
+.ui-rule { height:1px; background:var(--line); }
+.text-btn { border:0; background:transparent; color:var(--text-2); font-size:12px; cursor:pointer; padding:5px 7px; border-radius:6px; display:inline-flex; gap:5px; align-items:center; white-space:nowrap; }
+.text-btn:hover { background:var(--hover); color:var(--ink); }
+.ui-btn { border:1px solid var(--line); background:var(--page); border-radius:8px; padding:6px 11px; cursor:pointer; font-size:12px; white-space:nowrap; }
+.ui-btn:hover { background:var(--hover); }
+.ui-btn.primary { background:var(--accent); border-color:var(--accent); color:var(--accent-ink); }
+.switch { width:36px; height:20px; flex:none; padding:2px; border:0; border-radius:999px; background:var(--switch-off); position:relative; cursor:pointer; transition:background .12s; }
+.switch::after { content:''; display:block; width:16px; height:16px; border-radius:50%; background:var(--switch-thumb); transition:transform .12s; }
+.switch[aria-checked='true'] { background:var(--accent); }
+.switch[aria-checked='true']::after { transform:translateX(16px); }
+.switch:disabled { opacity:.5; cursor:default; }
+.switch:focus-visible { outline-offset:3px; }
+.brand { --brand:#777; width:28px; height:28px; flex:none; display:inline-flex; align-items:center; justify-content:center; border-radius:8px; background:color-mix(in srgb,var(--brand) 11%,transparent); color:var(--brand); font-family:ui-monospace,SFMono-Regular,Consolas,monospace; font-size:11px; font-weight:750; letter-spacing:-.03em; }
+html[data-theme='dark'] .brand { color:#eef1f6; background:color-mix(in srgb,var(--brand) 32%,transparent); }
+.brand.md { width:36px; height:36px; border-radius:10px; font-size:13px; }
+.brand.lg { width:42px; height:42px; border-radius:11px; font-size:14px; }
+.nowrap { white-space:nowrap; }
+.sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
+
+/* A — 原生简表 */
+.a-toolbar { display:flex; align-items:flex-end; justify-content:space-between; gap:16px; }
+.a-tools { display:flex; gap:8px; align-items:center; padding-bottom:8px; }
+.a-tools .ui-search { width:205px; }
+.a-list { margin:0; padding:0; list-style:none; }
+.q-row { display:flex; align-items:center; gap:9px; min-height:46px; border-bottom:1px solid var(--line-soft); padding:0 1px; transition:background .1s; }
+.q-row:hover { background:var(--hover); }
+.q-drag { display:inline-flex; align-items:center; justify-content:center; border:0; background:transparent; color:var(--text-3); padding:4px 0; width:18px; cursor:grab; }
+.q-move { display:inline-flex; align-items:center; justify-content:center; border:0; background:transparent; color:var(--text-3); width:18px; cursor:pointer; font-size:13px; }
+.q-hit { min-width:0; flex:1; display:flex; align-items:center; gap:14px; border:0; background:transparent; text-align:left; padding:9px 4px; cursor:pointer; }
+.q-name { font-size:14px; font-weight:500; line-height:1.35; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.q-row[data-enabled='false'] .q-name { color:var(--text-2); }
+.q-live { display:inline-block; margin-left:7px; color:var(--success); font-size:11px; font-weight:550; }
+.q-live::before { content:''; display:inline-block; width:5px; height:5px; border-radius:50%; background:currentColor; margin-right:4px; vertical-align:1px; }
+.q-meta { margin-left:auto; color:var(--text-3); font-size:12px; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.q-row[data-enabled='false'] .q-meta { color:var(--text-3); }
+.q-more { border:0; background:transparent; color:var(--text-3); width:26px; height:26px; border-radius:6px; font-size:16px; line-height:1; opacity:0; cursor:pointer; }
+.q-row:hover .q-more, .q-row:focus-within .q-more, .q-more[aria-expanded='true'] { opacity:1; }
+.q-more:hover { background:var(--active); color:var(--ink); }
+.q-arrow { color:var(--text-3); font-size:18px; line-height:1; margin-left:-2px; }
+.a-foot { display:flex; justify-content:space-between; color:var(--text-3); font-size:11px; padding-top:12px; }
+.sort-note { background:var(--subtle); color:var(--text-2); border-radius:8px; font-size:12px; margin-top:12px; padding:8px 10px; }
+.empty { padding:42px 0 24px; text-align:center; color:var(--text-2); }
+.empty strong { display:block; font-weight:600; font-size:14px; color:var(--ink); margin-bottom:3px; }
+.empty button { margin-top:8px; }
+.menu-pop { position:fixed; z-index:20; width:214px; background:var(--page); border:1px solid var(--line); border-radius:10px; box-shadow:0 12px 30px rgba(0,0,0,.16); padding:6px; }
+.menu-pop .menu-label { color:var(--text-3); font-size:10px; padding:5px 8px 4px; letter-spacing:.04em; }
+.menu-pop button { display:block; width:100%; border:0; background:transparent; text-align:left; border-radius:6px; padding:7px 8px; font-size:12px; cursor:pointer; }
+.menu-pop button:hover { background:var(--hover); }
+.menu-pop button[aria-checked='true']::after { content:'✓'; float:right; color:var(--accent); }
+.menu-pop hr { border:0; border-top:1px solid var(--line-soft); margin:4px 2px; }
+
+/* B — 已启用优先 */
+.b-kicker { display:flex; align-items:baseline; gap:8px; margin:0 0 11px; }
+.b-kicker h3 { margin:0; font-size:14px; font-weight:600; }
+.b-kicker span { color:var(--text-3); font-size:12px; }
+.b-active { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; margin-bottom:27px; }
+.b-card { border:1px solid var(--line); border-radius:12px; background:var(--subtle); padding:14px 15px 12px; }
+.b-card:hover { border-color:var(--text-3); }
+.b-card-top { display:flex; align-items:center; gap:11px; }
+.b-card-name { font-size:15px; font-weight:600; border:0; background:transparent; text-align:left; cursor:pointer; padding:0; }
+.b-card-right { margin-left:auto; display:flex; align-items:center; gap:8px; }
+.b-card-meta { display:flex; align-items:center; gap:12px; color:var(--text-2); font-size:12px; margin-top:10px; padding-left:47px; }
+.b-card-meta b { font-weight:600; color:var(--ink); }
+.b-other-head { display:flex; align-items:center; justify-content:space-between; border-bottom:1px solid var(--line); padding-bottom:7px; }
+.b-other-head h3 { font-size:14px; margin:0; font-weight:600; }
+.b-other-head h3 span { color:var(--text-3); font-weight:400; font-size:12px; margin-left:5px; }
+.b-other-head .ui-search { width:190px; border-color:transparent; }
+.b-other-list { margin:0; padding:0; list-style:none; }
+.b-other-row { display:flex; align-items:center; gap:11px; min-height:42px; border-bottom:1px solid var(--line-soft); padding:0 2px; }
+.b-other-row:hover { background:var(--hover); }
+.b-other-hit { display:flex; align-items:center; gap:11px; min-width:0; flex:1; border:0; background:transparent; text-align:left; padding:8px 0; cursor:pointer; }
+.b-other-name { font-size:13px; font-weight:500; }
+.b-other-meta { margin-left:auto; color:var(--text-3); font-size:12px; }
+.b-disclosure { border-bottom:1px solid var(--line-soft); }
+.b-disclosure summary { list-style:none; display:flex; align-items:center; gap:7px; cursor:pointer; padding:11px 2px; color:var(--text-2); font-size:12px; }
+.b-disclosure summary::-webkit-details-marker { display:none; }
+.b-disclosure summary::before { content:'+'; display:inline-flex; align-items:center; justify-content:center; width:14px; color:var(--text-3); }
+.b-disclosure[open] summary::before { content:'−'; }
+.b-disclosure summary .count { color:var(--text-3); }
+.b-disclosure-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:24px; padding-bottom:4px; }
+.b-disc-item { display:flex; align-items:center; gap:9px; min-height:38px; border-top:1px solid var(--line-soft); }
+.b-disc-item .brand { width:23px; height:23px; border-radius:6px; font-size:9px; }
+.b-disc-name { font-size:12px; color:var(--text-2); flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.b-empty { color:var(--text-3); font-size:12px; padding:16px 0; }
+
+/* C — 三列目录 */
+.c-top { display:flex; gap:24px; align-items:center; justify-content:space-between; margin-bottom:13px; }
+.c-top .ui-search { flex:1; max-width:430px; height:40px; border-radius:10px; padding:0 13px; font-size:14px; }
+.c-top .ui-search input { font-size:14px; }
+.c-count { color:var(--text-3); font-size:12px; white-space:nowrap; }
+.c-count b { font-weight:600; color:var(--ink); }
+.c-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); column-gap:26px; border-top:1px solid var(--line); }
+.c-item { display:flex; align-items:center; gap:4px; min-height:55px; border-bottom:1px solid var(--line-soft); min-width:0; }
+.c-item:hover { background:var(--hover); }
+.c-hit { flex:1; min-width:0; display:flex; align-items:center; gap:9px; border:0; background:transparent; text-align:left; padding:8px 2px; cursor:pointer; }
+.c-hit .brand { width:24px; height:24px; border-radius:7px; font-size:9px; }
+.c-copy { min-width:0; }
+.c-name { display:block; font-size:12.5px; font-weight:550; line-height:1.3; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.c-item[data-enabled='false'] .c-name { color:var(--text-2); font-weight:450; }
+.c-meta { display:block; color:var(--text-3); font-size:10.5px; line-height:1.35; padding-top:1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.c-item .switch { transform:scale(.82); transform-origin:right center; margin-right:-2px; }
+.c-live { display:inline-block; width:5px; height:5px; border-radius:50%; background:var(--success); margin-left:4px; vertical-align:1px; }
+.c-legend { padding-top:12px; display:flex; align-items:center; gap:14px; color:var(--text-3); font-size:11px; }
+.c-legend span::before { content:''; display:inline-block; width:5px; height:5px; border-radius:50%; background:currentColor; margin-right:5px; vertical-align:1px; }
+
+.variant-note { max-width:900px; margin:16px auto 0; border:1px solid var(--line); background:var(--page); border-radius:14px; padding:18px 20px; display:grid; grid-template-columns:1.05fr .95fr; gap:25px; }
+.variant-note h3 { margin:0 0 4px; font-size:15px; font-weight:600; }
+.variant-note p { margin:0; color:var(--text-2); font-size:12px; line-height:1.7; }
+.variant-note ul { margin:0; padding-left:18px; color:var(--text-2); font-size:12px; line-height:1.85; }
+.variant-note .pick { display:inline-block; margin-top:9px; border:0; background:var(--ink); color:var(--page); border-radius:7px; font-size:12px; padding:5px 11px; cursor:pointer; }
+.detail-linkbar { max-width:900px; margin:18px auto 0; display:flex; justify-content:center; }
+.detail-linkbar button { border:1px solid var(--line); background:var(--page); padding:10px 16px; border-radius:10px; cursor:pointer; font-size:13px; }
+.detail-linkbar button:hover { background:var(--hover); }
+.chosen { margin-left:10px; color:var(--success); font-size:12px; }
+
+/* 共用的 WorkBuddy 详情页减负稿 */
+.backline { display:flex; align-items:center; gap:8px; color:var(--text-2); font-size:13px; margin-bottom:20px; }
+.backline button { border:0; background:transparent; cursor:pointer; padding:2px 3px 2px 0; color:var(--text-2); }
+.backline button:hover { color:var(--ink); }
+.d-head { display:flex; align-items:center; gap:12px; margin-bottom:4px; }
+.d-head h2 { margin:0; font-size:21px; letter-spacing:-.015em; font-weight:550; }
+.d-head .status { color:var(--success); font-size:12px; }
+.d-head .status::before { content:''; display:inline-block; width:6px; height:6px; border-radius:50%; background:currentColor; margin-right:5px; vertical-align:1px; }
+.d-meta { color:var(--text-2); font-size:13px; padding-left:1px; }
+.d-tabs { margin-top:23px; display:flex; border-bottom:1px solid var(--line); gap:24px; }
+.d-tab { border:0; background:transparent; position:relative; padding:0 0 10px; color:var(--text-2); cursor:pointer; font-size:14px; }
+.d-tab[aria-selected='true'] { color:var(--ink); font-weight:550; }
+.d-tab[aria-selected='true']::after { content:''; position:absolute; height:2px; bottom:-1px; left:0; right:0; background:var(--ink); }
+.d-tab .num { color:var(--text-3); font-size:11px; margin-left:4px; }
+.d-content { padding-top:24px; }
+.d-section-head { display:flex; align-items:center; gap:8px; margin-bottom:12px; }
+.d-section-head h3 { font-size:14px; margin:0; font-weight:600; }
+.d-section-head .cnt { color:var(--text-3); font-size:12px; }
+.d-section-head .right { margin-left:auto; display:flex; align-items:center; gap:8px; }
+.d-select { border:1px solid var(--line); border-radius:7px; height:30px; background:var(--page); padding:0 7px; color:var(--ink); font-size:12px; }
+.d-list { border-top:1px solid var(--line); }
+.acct { border-bottom:1px solid var(--line-soft); }
+.acct summary { list-style:none; display:flex; align-items:center; gap:10px; min-height:44px; cursor:pointer; padding:0 2px; }
+.acct summary::-webkit-details-marker { display:none; }
+.acct summary::after { content:'›'; color:var(--text-3); font-size:17px; margin-left:4px; }
+.acct[open] summary::after { transform:rotate(90deg); }
+.acct-name { font-size:13px; font-weight:550; }
+.acct-tag { font-size:10px; background:color-mix(in srgb,var(--success) 15%,transparent); color:var(--success); border-radius:4px; padding:1px 5px; }
+.acct-sub { color:var(--text-3); font-size:12px; }
+.acct-quota { margin-left:auto; display:flex; align-items:center; gap:7px; color:var(--text-2); font-size:11px; font-variant-numeric:tabular-nums; }
+.acct-bar { display:block; width:74px; height:5px; border-radius:3px; background:var(--line); overflow:hidden; }
+.acct-bar i { display:block; width:0%; height:100%; background:var(--accent); }
+.acct-body { background:var(--subtle); border-radius:8px; padding:12px 14px; margin:0 0 12px; font-size:12px; }
+.facts { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:7px 14px; margin:0 0 10px; }
+.facts dt { color:var(--text-3); font-size:10px; }
+.facts dd { margin:0; font-size:12px; }
+.acct-actions { display:flex; gap:6px; justify-content:flex-end; }
+.quiet-link { border:0; background:transparent; color:var(--text-2); font-size:12px; padding:9px 0; cursor:pointer; }
+.quiet-link:hover { color:var(--ink); }
+.d-note { border-top:1px solid var(--line); margin-top:20px; padding-top:14px; color:var(--text-3); font-size:11px; line-height:1.7; }
+.d-group { margin-bottom:22px; }
+.d-group h3 { font-size:13px; font-weight:600; margin:0 0 8px; }
+.d-row { display:flex; align-items:center; gap:12px; min-height:44px; border-top:1px solid var(--line-soft); }
+.d-row:last-child { border-bottom:1px solid var(--line-soft); }
+.d-row .label { font-size:13px; font-weight:500; }
+.d-row .value { margin-left:auto; color:var(--text-2); font-size:12px; }
+.d-row .act { border:0; background:transparent; color:var(--text-2); cursor:pointer; font-size:12px; padding:4px; }
+.model-row { display:flex; align-items:center; gap:10px; padding:8px 2px; border-top:1px solid var(--line-soft); min-height:43px; }
+.model-name { font-size:13px; }
+.model-desc { color:var(--text-3); font-size:11px; }
+.model-check { margin-left:auto; width:16px; height:16px; border-radius:50%; border:1px solid var(--text-3); display:inline-flex; align-items:center; justify-content:center; color:transparent; font-size:10px; }
+.model-check.on { border-color:var(--accent); background:var(--accent); color:var(--accent-ink); }
+.d-empty-line { color:var(--text-3); font-size:12px; padding:20px 0; }
+.d-summary-strip { display:flex; gap:24px; border:1px solid var(--line); border-radius:10px; padding:12px 15px; margin-bottom:16px; font-size:12px; color:var(--text-2); }
+.d-summary-strip b { display:block; font-size:18px; line-height:1.2; color:var(--ink); font-weight:550; }
+.d-summary-strip span { font-size:11px; }
+details.d-fold { border-top:1px solid var(--line-soft); }
+details.d-fold summary { list-style:none; display:flex; align-items:center; gap:10px; min-height:44px; cursor:pointer; }
+details.d-fold summary::-webkit-details-marker { display:none; }
+details.d-fold summary .label { font-size:13px; font-weight:500; }
+details.d-fold summary .value { margin-left:auto; color:var(--text-2); font-size:12px; }
+details.d-fold summary::after { content:'›'; color:var(--text-3); font-size:17px; margin-left:3px; }
+details.d-fold[open] summary::after { transform:rotate(90deg); }
+.fold-body { background:var(--subtle); border-radius:8px; padding:11px 13px; color:var(--text-2); font-size:12px; line-height:1.75; margin-bottom:10px; }
+.fold-body strong { color:var(--ink); font-weight:600; }
+
+@media (max-width: 860px) {
+  .review { padding:20px 16px 60px; }
+  .review-head { grid-template-columns:1fr; }
+  .review-actions { justify-content:flex-start; }
+  .diagnosis { grid-template-columns:repeat(2,1fr); }
+  .scheme-picker { grid-template-columns:1fr; }
+  .dsh-page { padding:24px 22px 28px; }
+  .a-toolbar { align-items:stretch; flex-direction:column; }
+  .a-tools { padding-bottom:0; }
+  .c-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .variant-note { grid-template-columns:1fr; }
+}
+@media (max-width: 560px) {
+  .c-grid { grid-template-columns:1fr; }
+  .b-active { grid-template-columns:1fr; }
+  .q-meta { display:none; }
+  .a-tools .ui-search { width:100%; }
+}
+</style>
+</head>
+<body>
+<div class="review" id="review">
+  <header class="review-head">
+    <div>
+      <div class="review-kicker">DSH · 插件管理页 · 第三方代理 · UI 提案</div>
+      <h1>让 30 条线路，回到一眼能看懂的秩序。</h1>
+      <p class="review-lead">问题不在配色，而在信息层级：先是整行操作说明，再是 30 条同样高的线路；每行又同时出现状态、引导、计数和三个控件。下面三版都先做同一件事——删掉描述性文字，让名称、状态、数量自己说话。点橙色卡片可以切换方案，搜索、筛选、开关都可以试。另：当前文案写「29 条」，但 HUB_PROVIDERS 实际 30 个条目、截图也列了 30 行，这个数字要一并对齐。</p>
+    </div>
+    <div class="review-actions">
+      <button type="button" class="review-btn" id="theme-btn">深色预览</button>
+      <button type="button" class="review-btn" id="reset-btn">重置演示</button>
+    </div>
+  </header>
+
+  <section class="diagnosis" aria-label="当前页面观察">
+    <div class="diag"><b>30 × 68px，视线没有落点</b><span>每行几乎一样重、一样高。要找到在用的线路，得穿过整张同构列表。</span></div>
+    <div class="diag"><b>状态句在替用户读页面</b><span>「已停用 · 暂无账号，点击进入添加 · 10/15 个模型可用」把状态、引导、计数塞成一句，重复 30 行。</span></div>
+    <div class="diag"><b>每行 4 个控件挤同一层</b><span>拖拽点、系统代理下拉、开关、箭头一直常驻。低频的「系统代理」比核心的开关还大。</span></div>
+    <div class="diag"><b>详情全截图 11821px 高</b><span>几乎每个设置前都有一整段机制解释。先读说明、才看到操作；上面还重复「订阅服务」这个旧名字。</span></div>
+  </section>
+
+  <nav class="scheme-picker" id="scheme-picker" role="tablist" aria-label="三套 UI 方案">
+    <button type="button" class="scheme-card" role="tab" data-scheme="a" aria-selected="true">
+      <span class="sc-top"><span class="sc-letter">A</span><span class="sc-name">原生简表</span><span class="sc-pill">推荐</span></span>
+      <span class="sc-desc">单列、46px 行高、搜索与状态筛选；低频设置进「更多」。最接近 DSH 原生设置页，也最容易落地。</span>
+    </button>
+    <button type="button" class="scheme-card" role="tab" data-scheme="b" aria-selected="false">
+      <span class="sc-top"><span class="sc-letter">B</span><span class="sc-name">已启用优先</span></span>
+      <span class="sc-desc">把正在用的 2 条放大置顶，其余 28 条收进可展开目录。每天打开先看账号与模型用量。</span>
+    </button>
+    <button type="button" class="scheme-card" role="tab" data-scheme="c" aria-selected="false">
+      <span class="sc-top"><span class="sc-letter">C</span><span class="sc-name">三列目录</span></span>
+      <span class="sc-desc">三列索引，30 条一屏看完。信息密度最高；扫读更像目录，不如单列像原生设置页。</span>
+    </button>
+  </nav>
+
+  <main class="stage-wrap" id="stage" aria-live="polite"></main>
+</div>
+<div id="toast" role="status" aria-live="polite" style="position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(20px);opacity:0;pointer-events:none;background:#1d1f24;color:#fff;padding:8px 14px;border-radius:8px;font-size:12px;transition:.2s;z-index:50"></div>
+<script>
+const DATA = [
+  { id:'chatgpt', name:'ChatGPT', accounts:0, models:10, total:15, enabled:false, tone:'#10a37f', glyph:'◎' },
+  { id:'command-code', name:'Command Code', accounts:0, models:null, total:null, enabled:false, tone:'#7c6aef', glyph:'>_' },
+  { id:'kimi-code', name:'Kimi Code', accounts:0, models:null, total:null, enabled:false, tone:'#1783ff', glyph:'K' },
+  { id:'minimax-code', name:'MiniMax Code', accounts:0, models:4, total:6, enabled:false, tone:'#e2167e', glyph:'MM' },
+  { id:'glm-coding-plan', name:'GLM（ZCode 账号）', accounts:0, models:4, total:6, enabled:false, tone:'#3855d6', glyph:'GL' },
+  { id:'claude', name:'Claude', accounts:0, models:null, total:null, enabled:false, tone:'#c9774f', glyph:'✳' },
+  { id:'claude-api', name:'Claude API', accounts:0, models:null, total:null, enabled:false, tone:'#c9774f', glyph:'✳' },
+  { id:'ollama', name:'Ollama', accounts:0, models:null, total:null, enabled:false, tone:'#5d636b', glyph:'O' },
+  { id:'step-code', name:'Step Code（Step Plan 订阅）', accounts:0, models:null, total:null, enabled:false, tone:'#1d1d1d', glyph:'S' },
+  { id:'cline-pass', name:'Cline Pass', accounts:0, models:16, total:16, enabled:false, tone:'#343b42', glyph:'C' },
+  { id:'qoder', name:'Qoder（订阅）', accounts:1, models:17, total:17, enabled:false, tone:'#17191f', glyph:'Q' },
+  { id:'opendesign', name:'OpenDesign', accounts:0, models:44, total:44, enabled:false, tone:'#17191f', glyph:'◉' },
+  { id:'workbuddy', name:'WorkBuddy', accounts:8, models:1, total:32, enabled:true, tone:'#257cf5', glyph:'WB' },
+  { id:'qianwen-token-plan', name:'Qwen Token Plan（千问）', accounts:0, models:24, total:24, enabled:false, tone:'#425cff', glyph:'QW' },
+  { id:'relayone', name:'MOSBRIDGE', accounts:1, models:1, total:5, enabled:true, tone:'#6c4be8', glyph:'M' },
+  { id:'opencode-go', name:'OpenCode Go（订阅）', accounts:1, models:1, total:31, enabled:false, tone:'#17191f', glyph:'O' },
+  { id:'longcat', name:'LongCat', accounts:0, models:2, total:2, enabled:false, tone:'#0f766e', glyph:'LC' },
+  { id:'qianfan-token-plan', name:'千帆 Token Plan（百度）', accounts:0, models:14, total:14, enabled:false, tone:'#2932e1', glyph:'QF' },
+  { id:'xiaomi-mimo', name:'Xiaomi MiMo Token Plan（小米）', accounts:0, models:2, total:2, enabled:false, tone:'#ff6900', glyph:'MI' },
+  { id:'tencent-tokenhub', name:'腾讯 TokenHub（Token Plan）', accounts:0, models:27, total:27, enabled:false, tone:'#0052d9', glyph:'TH' },
+  { id:'alibaba-token-plan', name:'阿里云百炼（Token Plan）', accounts:0, models:24, total:25, enabled:false, tone:'#ff6a00', glyph:'AL' },
+  { id:'volcengine-ark', name:'火山方舟（Ark 套餐）', accounts:0, models:15, total:15, enabled:false, tone:'#1664ff', glyph:'VK' },
+  { id:'opencode-zen', name:'OpenCode Zen', accounts:0, models:84, total:84, enabled:false, tone:'#1f2937', glyph:'OZ' },
+  { id:'copilot', name:'GitHub Copilot（订阅）', accounts:0, models:0, total:null, enabled:false, tone:'#24292f', glyph:'GH' },
+  { id:'sub2api', name:'Sub2API', accounts:0, models:0, total:null, enabled:false, tone:'#5b21b6', glyph:'S2' },
+  { id:'chatgpt-api', name:'ChatGPT API', accounts:0, models:15, total:15, enabled:false, tone:'#10a37f', glyph:'A' },
+  { id:'grok', name:'Grok', accounts:0, models:2, total:3, enabled:false, tone:'#17191f', glyph:'X' },
+  { id:'codearts', name:'华为云 CodeArts（码道）', accounts:0, models:9, total:9, enabled:false, tone:'#c7000b', glyph:'CA' },
+  { id:'vercel-token-pass', name:'Vercel Token Pass', accounts:0, models:8, total:8, enabled:false, tone:'#17191f', glyph:'V' },
+  { id:'composio', name:'Composio Sandbox（实验）', accounts:0, models:13, total:13, enabled:false, tone:'#0b6df1', glyph:'CO' }
+];
+
+const state = { scheme:'a', screen:'overview', query:'', filter:'all', sorting:false, detailTab:'accounts', menu:null, chosen:'' };
+
+const $ = (sel, root = document) => root.querySelector(sel);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const searchIcon = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><circle cx="6.8" cy="6.8" r="4.5"></circle><path d="m10.2 10.2 3 3"></path></svg>';
+const plugIcon = '<svg width="30" height="30" viewBox="0 0 30 30" fill="none" aria-hidden="true"><path d="M15 4v22M4 15h22" stroke="#54b985" stroke-width="5" stroke-linecap="round"/><circle cx="15" cy="15" r="3.5" fill="#2a9c72"/><circle cx="15" cy="4" r="3" fill="#4b8fe8"/><circle cx="26" cy="15" r="3" fill="#4b8fe8"/><circle cx="15" cy="26" r="3" fill="#4b8fe8"/><circle cx="4" cy="15" r="3" fill="#4b8fe8"/></svg>';
+
+function countEnabled() { return DATA.filter(p => p.enabled).length; }
+function countConfigured() { return DATA.filter(p => p.accounts > 0).length; }
+function modelText(p) {
+  if (p.models === null) return '';
+  if (p.total !== null) return p.models + '/' + p.total + ' 模型';
+  return p.models + ' 模型';
+}
+function metaText(p) {
+  const a = p.accounts > 0 ? p.accounts + ' 账号' : '未配置';
+  const m = modelText(p);
+  return m ? a + ' · ' + m : a;
+}
+function brand(p, size = '') { return '<span class="brand ' + size + '" style="--brand:' + p.tone + '" aria-hidden="true">' + esc(p.glyph) + '</span>'; }
+function searchBox(placeholder, value) { return '<label class="ui-search">' + searchIcon + '<input type="search" data-search aria-label="搜索线路" placeholder="' + esc(placeholder) + '" value="' + esc(value) + '"></label>'; }
+function switcher(p) { return '<button type="button" class="switch" role="switch" aria-checked="' + p.enabled + '" aria-label="' + (p.enabled ? '停用 ' : '启用 ') + esc(p.name) + '" data-toggle="' + p.id + '"></button>'; }
+function matches(p) {
+  const q = state.query.trim().toLowerCase();
+  if (q && !(p.name.toLowerCase().includes(q) || p.id.includes(q))) return false;
+  if (state.scheme === 'a') {
+    if (state.filter === 'enabled' && !p.enabled) return false;
+    if (state.filter === 'configured' && p.accounts === 0) return false;
+  }
+  return true;
+}
+function selectedList() { return DATA.filter(matches); }
+
+function pageHead() {
+  return '<div class="dsh-breadcrumb" aria-hidden="true">‹ 插件</div>' +
+    '<header class="plugin-hero"><span class="plugin-mark">' + plugIcon + '</span><div class="plugin-copy">' +
+    '<div class="plugin-titleline"><h2>第三方代理</h2><span class="plugin-ver">v2.0.0</span></div>' +
+    '<div class="plugin-pkg">@alm-allen/dsh-multi-provider</div>' +
+    '<p class="plugin-lead">集中管理 30 条第三方订阅线路。</p></div></header>';
+}
+
+function tabButton(filter, label, n) {
+  return '<button type="button" class="ui-tab" role="tab" data-filter="' + filter + '" aria-selected="' + (state.filter === filter) + '">' + label + '<span class="num">' + n + '</span></button>';
+}
+
+function renderA() {
+  const list = selectedList();
+  const rows = list.map(p => {
+    const drag = state.sorting ? '<span class="q-drag" aria-hidden="true">⠿</span><button type="button" class="q-move" aria-label="上移" data-move="-1" data-move-id="' + p.id + '">↑</button><button type="button" class="q-move" aria-label="下移" data-move="1" data-move-id="' + p.id + '">↓</button>' : '';
+    return '<li class="q-row" data-enabled="' + p.enabled + '" data-id="' + p.id + '">' + drag + brand(p) +
+      '<button type="button" class="q-hit" data-open="' + p.id + '"><span class="q-name">' + esc(p.name) + (p.enabled ? '<span class="q-live">已启用</span>' : '') + '</span><span class="q-meta">' + metaText(p) + '</span></button>' +
+      '<button type="button" class="q-more" aria-label="' + esc(p.name) + ' 的更多设置" aria-haspopup="menu" data-menu="' + p.id + '">⋯</button>' + switcher(p) + '<span class="q-arrow" aria-hidden="true">›</span></li>';
+  }).join('');
+  const blank = list.length ? '' : '<div class="empty"><strong>没有匹配的线路</strong><span>换个关键词，或清除筛选看看全部。</span><br><button type="button" class="ui-btn" data-clear>清除筛选</button></div>';
+  return '<article class="dsh-page" data-scheme="a">' + pageHead() +
+    '<div class="a-toolbar"><div class="ui-tabs" role="tablist" aria-label="线路筛选">' + tabButton('all', '全部', DATA.length) + tabButton('enabled', '已启用', countEnabled()) + tabButton('configured', '有账号', countConfigured()) + '</div>' +
+    '<div class="a-tools">' + searchBox('搜索 30 条线路', state.query) + '<button type="button" class="text-btn" data-sort>' + (state.sorting ? '完成排序' : '⇅ 管理排序') + '</button></div></div>' +
+    '<div class="ui-rule"></div>' +
+    (state.sorting ? '<div class="sort-note">排序模式：拖动左侧手柄，或用 ↑ ↓ 调整。排序结果会在本 Demo 内立即生效。</div>' : '') +
+    '<ul class="a-list" aria-label="线路列表">' + rows + '</ul>' + blank +
+    '<div class="a-foot"><span>显示 ' + list.length + ' / ' + DATA.length + ' 条</span><span>启用状态以开关为准 · 代理与更多设置在 ⋯ 里</span></div></article>';
+}
+
+function renderB() {
+  const all = selectedList();
+  const active = DATA.filter(p => p.enabled && matches(p));
+  const inactive = DATA.filter(p => !p.enabled && matches(p));
+  const configured = inactive.filter(p => p.accounts > 0);
+  const unconfigured = inactive.filter(p => p.accounts === 0);
+  const cards = active.map(p => '<div class="b-card"><div class="b-card-top">' + brand(p, 'lg') + '<button type="button" class="b-card-name" data-open="' + p.id + '">' + esc(p.name) + '</button><span class="b-card-right">' + switcher(p) + '<span class="q-arrow">›</span></span></div><div class="b-card-meta"><span><b>' + p.accounts + '</b> 个账号</span><span><b>' + p.models + '</b> / ' + p.total + ' 个模型已启用</span></div></div>').join('');
+  const otherRows = configured.map(p => '<li class="b-other-row">' + brand(p) + '<button type="button" class="b-other-hit" data-open="' + p.id + '"><span class="b-other-name">' + esc(p.name) + '</span><span class="b-other-meta">' + metaText(p) + '</span></button>' + switcher(p) + '</li>').join('');
+  const disc = unconfigured.map(p => '<div class="b-disc-item">' + brand(p) + '<span class="b-disc-name">' + esc(p.name) + '</span>' + switcher(p) + '</div>').join('');
+  return '<article class="dsh-page" data-scheme="b">' + pageHead() +
+    '<div class="b-kicker"><h3>正在使用</h3><span>' + countEnabled() + ' 条已启用</span></div><div class="b-active">' + (cards || '<div class="b-empty">没有已启用的线路</div>') + '</div>' +
+    '<div class="b-other-head"><h3>其他线路<span>' + inactive.length + '</span></h3>' + searchBox('搜索线路', state.query) + '</div>' +
+    (configured.length ? '<div class="b-kicker" style="margin-top:15px"><h3>已配置，未启用</h3><span>' + configured.length + ' 条</span></div><ul class="b-other-list">' + otherRows + '</ul>' : '') +
+    (unconfigured.length ? '<details class="b-disclosure"' + (state.query ? ' open' : '') + '><summary>未配置的线路 <span class="count">' + unconfigured.length + ' 条 · 展开</span></summary><div class="b-disclosure-grid">' + disc + '</div></details>' : '') +
+    (!all.length ? '<div class="b-empty">没有匹配的线路。 <button type="button" class="text-btn" data-clear>清除筛选</button></div>' : '') +
+    '<div class="a-foot"><span>显示 ' + all.length + ' / ' + DATA.length + ' 条</span><span>常用在上，其余不占视线</span></div></article>';
+}
+
+function renderC() {
+  const list = selectedList();
+  return '<article class="dsh-page" data-scheme="c">' + pageHead() +
+    '<div class="c-top">' + searchBox('搜索线路… 例如 qwen、codex、token', state.query) + '<div class="c-count"><b>' + countEnabled() + '</b> 条已启用 · ' + countConfigured() + ' 条有账号 · ' + DATA.length + ' 条线路</div></div>' +
+    '<div class="c-grid">' + list.map(p => '<div class="c-item" data-enabled="' + p.enabled + '"><button type="button" class="c-hit" data-open="' + p.id + '">' + brand(p) + '<span class="c-copy"><span class="c-name">' + esc(p.name) + (p.enabled ? '<i class="c-live" aria-label="已启用"></i>' : '') + '</span><span class="c-meta">' + metaText(p) + '</span></span></button>' + switcher(p) + '</div>').join('') + '</div>' +
+    (list.length ? '' : '<div class="empty"><strong>没有匹配的线路</strong><span>换个关键词，或清除筛选看看全部。</span><br><button type="button" class="ui-btn" data-clear>清除筛选</button></div>') +
+    '<div class="a-foot"><span>显示 ' + list.length + ' / ' + DATA.length + ' 条</span><span>绿点：已启用 · 其余：未启用</span></div></article>';
+}
+
+function renderVariantNote() {
+  const notes = {
+    a: ['方案 A · 原生简表（推荐）', '我推荐先做这版。它不改变 DSH 的列表骨架，只把重复层拿掉：标题和列取回 DSH 的字号、间距和线；搜索 + 状态筛选常驻；行里保留 名称、账号数、模型数、开关；代理模式进「⋯」或详情；拖动手柄只在「管理排序」模式出现。', ['行 68 → 46px，同类信息一行读完', '状态只说一次：绿点「已启用」，停用靠开关表达', '「暂无账号，点击进入添加」→「未配置」', '「系统代理」下拉从 30 行里消失，只在 ⋯ 里']],
+    b: ['方案 B · 已启用优先', '把每天最常用的 2 条放大：能看到账号数和模型用量，开关、进入详情都顺手。其余线路分成「已配置，未启用」和折叠的「未配置」，不把 28 条无关选项铺在眼前。', ['最常用的事在首屏第一眼', '未配置的 26 条默认折叠，仍可搜、可展开', '代价：启用/停用后区块位置会变化，视觉跳动比 A 大']],
+    c: ['方案 C · 三列目录', '把线路当目录：一个大搜索框加三列紧凑索引，30 条一屏看完。用色最省、信息密度最高，但每一列的标题截断更多，扫读路径从一条线变成之字形。', ['30 条线路约 600px 高，一屏总览', '只保留 logo、名称、账号/模型、开关', '代价：不像 DSH 的单列设置页，长名称更容易被截断']]
+  }[state.scheme];
+  return '<section class="variant-note"><div><div class="review-kicker">取舍</div><h3>' + notes[0] + '</h3><p>' + notes[1] + '</p><button type="button" class="pick" data-pick="' + state.scheme.toUpperCase() + '">我想选这套：' + state.scheme.toUpperCase() + '</button><span class="chosen" id="chosen-label">' + (state.chosen === state.scheme.toUpperCase() ? '已记下：' + state.chosen : '') + '</span></div><div><div class="review-kicker">这一版做了什么</div><ul>' + notes[2].map(x => '<li>' + x + '</li>').join('') + '</ul></div></section>' +
+    '<div class="detail-linkbar"><button type="button" data-detail-demo>看看配套的 WorkBuddy 详情页怎么减负 →</button></div>';
+}
+
+function renderOverview() {
+  let html = '';
+  if (state.scheme === 'a') html = renderA();
+  if (state.scheme === 'b') html = renderB();
+  if (state.scheme === 'c') html = renderC();
+  $('#stage').innerHTML = html + renderVariantNote();
+
+  document.querySelectorAll('#scheme-picker .scheme-card').forEach(el => el.setAttribute('aria-selected', el.dataset.scheme === state.scheme ? 'true' : 'false'));
+  $('#theme-btn').textContent = document.documentElement.dataset.theme === 'dark' ? '浅色预览' : '深色预览';
+}
+
+const ACCOUNTS = [
+  { name:'176****2695', current:true, region:'国区', expiry:'1 月 19 日 11:38', last:'11:50', quota:0 },
+  { name:'180****6889', current:false, region:'国区', expiry:'1 月 8 日 11:33', last:'12 月 21 日 19:09', quota:0 },
+  { name:'186****8672', current:false, region:'国区', expiry:'1 月 8 日 11:35', last:'12 月 18 日 15:46', quota:0 },
+  { name:'alm–allen', current:false, region:'国际区', expiry:'12 月 14 日 09:34', last:'12 月 21 日 10:39', quota:0 }
+];
+const MODELS = [
+  { name:'DeepSeek-V4.1-Flash', info:'1M · 图片 · Low/High/Max · 0.11x', on:true },
+  { name:'DeepSeek-V4-Pro', info:'1M · 图片 · Low/High/Max · 0.51x', on:false },
+  { name:'Qwen4-Max', info:'300K · 图片 · Low/High/Xhigh · 0.53x', on:false },
+  { name:'GLM-5.4', info:'1M · 图片 · None/Low/High/Max · 0.69x', on:false },
+  { name:'Kimi-K3.1-Pro', info:'1M · 图片 · Low/High/Max · 0.97x', on:false }
+];
+
+function accountDetails(a) {
+  return '<details class="acct"' + (a.current ? ' open' : '') + '><summary><span class="acct-name">' + esc(a.name) + '</span>' + (a.current ? '<span class="acct-tag">当前使用</span>' : '') + '<span class="acct-sub">' + esc(a.region) + ' · 到期 ' + esc(a.expiry) + '</span><span class="acct-quota"><span class="acct-bar"><i></i></span>' + a.quota + '% 本期已用</span></summary><div class="acct-body"><dl class="facts"><div><dt>UIN</dt><dd>3301****24</dd></div><div><dt>区域</dt><dd>' + esc(a.region) + '</dd></div><div><dt>令牌到期</dt><dd>' + esc(a.expiry) + '</dd></div><div><dt>上次调用</dt><dd>' + esc(a.last) + '</dd></div></dl><div class="acct-actions"><button type="button" class="ui-btn">设为主账号</button><button type="button" class="ui-btn">刷新额度</button><button type="button" class="ui-btn">删除</button></div></div></details>';
+}
+
+function detailAccounts() {
+  return '<div class="d-section-head"><h3>账号</h3><span class="cnt">8</span><div class="right"><select class="d-select" aria-label="调度策略"><option>粘性会话</option><option>轮询</option></select><button type="button" class="ui-btn primary">添加账号</button></div></div>' +
+    '<div class="d-list">' + ACCOUNTS.map(accountDetails).join('') + '</div>' +
+    '<button type="button" class="quiet-link">显示其余 4 个账号 ↓</button>';
+}
+
+function detailModels() {
+  const rows = MODELS.map(m => '<div class="model-row"><span class="model-name">' + esc(m.name) + '</span><span class="model-desc">' + esc(m.info) + '</span><span class="model-check' + (m.on ? ' on' : '') + '">' + (m.on ? '✓' : '') + '</span></div>').join('');
+  return '<div class="d-section-head"><h3>模型</h3><span class="cnt">' + countEnabled() + ' 条线路 · 1 / 32 已启用</span><div class="right"><button type="button" class="ui-btn">全选</button><button type="button" class="ui-btn">全不选</button></div></div>' +
+    '<label class="ui-search" style="width:260px;margin-bottom:8px">' + searchIcon + '<input type="search" placeholder="搜索 32 个模型" aria-label="搜索模型"></label>' +
+    rows + '<details class="d-fold"><summary><span class="label">其余 27 个模型</span><span class="value">展开</span></summary><div class="fold-body">完整目录沿用当前数据；只有在这里才会展开。默认先给已选的 1 个，不把 32 行一次铺出来。</div></details>' +
+    '<div class="a-foot"><span>勾选后才出现在对话页模型选择器</span><span>目录按账号区域过滤</span></div>';
+}
+
+function detailAdvanced() {
+  const row = (label, value, body) => '<details class="d-fold"><summary><span class="label">' + label + '</span><span class="value">' + value + '</span></summary><div class="fold-body">' + body + '</div></details>';
+  return '<div class="d-group"><h3>连接</h3>' +
+    row('网络代理', '系统代理（自动检测）', '<strong>代理方式：系统代理。</strong>仅影响本线路的对话、登录与额度读取；修改后生效。点击这里才展开把原来常驻的说明。') +
+    row('本地额度护栏', '未启用', '<strong>三项阈值均为 0，所以不拦截。</strong>剩余积分低 / 当日 token 超限时自动切换账号；原来这段说明占了两整段。') +
+    row('每日签到', '已启用', '每日首次运行自动签到，每 10 分钟补检。今天已签到。') +
+    row('桌面凭据解密', '2 个凭据待处理', '保存一次密钥后可读取桌面客户端的账号。密钥只写入系统加密存储。') +
+    '</div><div class="d-group"><h3>模型默认值</h3>' +
+    row('默认思考深度', 'Max (21/32)', '可对支持推理的模型设默认思考强度。') +
+    row('模型上下文窗口', '2 项已覆盖', '默认来自订阅网关；覆盖值只作用于本地压缩与溢出判断。') +
+    '</div><div class="d-note">把「号池存储：Windows DPAPI · 加密存储」这类自述从页首卡片改成可展开的信息行；把 5 段机制说明收进对应设置的折叠层。默认界面只留一个能读懂的当前值。</div>';
+}
+
+function renderDetail() {
+  const wb = DATA.find(p => p.id === 'workbuddy');
+  const tabs = [['accounts', '账号<span class="num">8</span>'], ['models', '模型<span class="num">1/32</span>'], ['advanced', '设置']];
+  let body = detailAccounts();
+  if (state.detailTab === 'models') body = detailModels();
+  if (state.detailTab === 'advanced') body = detailAdvanced();
+  return '<div class="review-head" style="margin-bottom:20px"><div><div class="review-kicker">详情页减法 · 三套方案共用</div><h1 style="font-size:28px">先给当前值，想深究再展开。</h1><p class="review-lead">从刚才的列表点一条线路进来后，应该是一条短路径：谁、有没有启用、账号和模型，然后才是设置。下方是「账号」标签的示例；其余标签也能点。</p></div><div class="review-actions"><button type="button" class="review-btn" data-back>← 返回三案对比</button></div></div>' +
+    '<article class="dsh-page">' +
+    '<div class="backline"><button type="button" data-back>‹ 返回</button><span>第三方代理</span><span>/</span><strong>WorkBuddy</strong></div>' +
+    '<div class="d-head">' + brand(wb, 'lg') + '<h2>WorkBuddy</h2><span class="status">已启用</span><span class="d-meta">8 账号 · 1/32 模型</span><span style="margin-left:auto">' + switcher(wb) + '</span></div>' +
+    '<div class="d-tabs" role="tablist">' + tabs.map(([id,label]) => '<button type="button" class="d-tab" role="tab" data-dtab="' + id + '" aria-selected="' + (state.detailTab === id) + '">' + label + '</button>').join('') + '</div>' +
+    '<div class="d-content">' + body + '</div></article>' +
+    '<section class="variant-note"><div><div class="review-kicker">详情页 · 共用改法</div><h3>四件事，把 11821px 压回可读</h3><p>上方示例的「账号」标签展示：账号卡片默认一行摘要，点开才看 UIN / 到期 / 操作；调度策略就放在账号标题右侧；原来的「号池状态」大卡不再抢占第一屏。整体不是另做一套皮肤，是沿用 DSH 的 14px 正文、细分隔线和折叠层级。</p></div><div><ul><li>把常驻段落变成折叠：默认只显示一行当前值，点开才读说明。</li><li>把低频项移出首屏：号池存储、护栏、签到、上下文窗口都归入「设置」标签。</li><li>把重复的「订阅服务」旧称改成「第三方代理」，和页面标题对齐。</li><li>模型列表默认只显示已选的 1 个，其余折叠并支持搜索。</li></ul></div></section>' +
+    '<div class="detail-linkbar"><button type="button" data-back>← 回到 A / B / C 三案对比</button></div>';
+}
+
+function render() {
+  $('#review').classList.toggle('detail-mode', state.screen === 'detail');
+  if (state.screen === 'detail') $('#stage').innerHTML = renderDetail();
+  else renderOverview();
+  if (state.menu) showMenu(state.menu);
+}
+
+function toast(text) {
+  const el = $('#toast'); el.textContent = text; el.style.opacity = '1'; el.style.transform = 'translateX(-50%) translateY(0)';
+  clearTimeout(window.__toastTimer); window.__toastTimer = setTimeout(() => { el.style.opacity = '0'; el.style.transform = 'translateX(-50%) translateY(20px)'; }, 2100);
+}
+
+function showMenu(id) {
+  document.querySelectorAll('.menu-pop').forEach(x => x.remove());
+  const p = DATA.find(x => x.id === id); if (!p) return;
+  const btn = document.querySelector('[data-menu="' + id + '"]'); if (!btn) return;
+  const r = btn.getBoundingClientRect();
+  const el = document.createElement('div'); el.className = 'menu-pop'; el.setAttribute('role', 'menu');
+  el.innerHTML = '<div class="menu-label">代理方式 · ' + esc(p.name) + '</div>' +
+    ['系统代理', '直连', '自定义'].map((x, i) => '<button type="button" role="menuitemradio" aria-checked="' + (i === 0) + '" data-proxy="' + x + '">' + x + '</button>').join('') +
+    '<hr><button type="button" data-open="' + id + '">打开线路设置 →</button>';
+  document.body.appendChild(el);
+  el.style.top = Math.min(r.bottom + 5, window.innerHeight - 190) + 'px';
+  el.style.left = Math.min(r.left - 155, window.innerWidth - 230) + 'px';
+  state.menu = id; btn.setAttribute('aria-expanded', 'true');
+}
+
+document.addEventListener('click', (event) => {
+  const target = event.target;
+  const scheme = target.closest('[data-scheme].scheme-card');
+  if (scheme) { state.scheme = scheme.dataset.scheme; state.query = ''; state.filter = 'all'; state.sorting = false; state.screen = 'overview'; render(); return; }
+  const filter = target.closest('[data-filter]');
+  if (filter) { state.filter = filter.dataset.filter; render(); return; }
+  const toggle = target.closest('[data-toggle]');
+  if (toggle) { const p = DATA.find(x => x.id === toggle.dataset.toggle); if (p) { p.enabled = !p.enabled; render(); toast((p.enabled ? '已启用 ' : '已停用 ') + p.name + '（仅演示，不会保存）'); } return; }
+  const menu = target.closest('[data-menu]');
+  if (menu) { event.stopPropagation(); if (state.menu === menu.dataset.menu) { state.menu = null; document.querySelectorAll('.menu-pop').forEach(x => x.remove()); } else showMenu(menu.dataset.menu); return; }
+  const proxy = target.closest('[data-proxy]');
+  if (proxy) { toast('代理方式：' + proxy.dataset.proxy + '（仅演示）'); state.menu = null; document.querySelectorAll('.menu-pop').forEach(x => x.remove()); return; }
+  const clear = target.closest('[data-clear]');
+  if (clear) { state.query = ''; state.filter = 'all'; render(); return; }
+  const sort = target.closest('[data-sort]');
+  if (sort) { state.sorting = !state.sorting; render(); return; }
+  const move = target.closest('[data-move]');
+  if (move) { const from = DATA.findIndex(x => x.id === move.dataset.moveId); const to = from + Number(move.dataset.move); if (from >= 0 && to >= 0 && to < DATA.length) { const [x] = DATA.splice(from,1); DATA.splice(to,0,x); render(); } return; }
+  const pick = target.closest('[data-pick]'); if (pick) { state.chosen = pick.dataset.pick; render(); toast('已记下偏好：方案 ' + state.chosen + '。回复我即可开始实现。'); return; }
+  const detailDemo = target.closest('[data-detail-demo]'); if (detailDemo) { state.screen = 'detail'; state.detailTab = 'accounts'; render(); window.scrollTo(0,0); return; }
+  const back = target.closest('[data-back]'); if (back) { state.screen = 'overview'; state.menu = null; render(); window.scrollTo(0,0); return; }
+  const dtab = target.closest('[data-dtab]'); if (dtab) { state.detailTab = dtab.dataset.dtab; render(); return; }
+  const open = target.closest('[data-open]'); if (open) { state.screen = 'detail'; state.detailTab = 'accounts'; state.menu = null; document.querySelectorAll('.menu-pop').forEach(x => x.remove()); render(); window.scrollTo(0,0); return; }
+  if (!target.closest('.menu-pop')) document.querySelectorAll('.menu-pop').forEach(x => x.remove());
+});
+
+document.addEventListener('input', (event) => {
+  if (event.target.matches('[data-search]')) { state.query = event.target.value; const pos = event.target.selectionStart; render(); const input = document.querySelector('[data-search]'); if (input) { input.focus(); try { input.setSelectionRange(pos,pos); } catch {} } }
+});
+
+$('#theme-btn').addEventListener('click', () => { const el = document.documentElement; el.dataset.theme = el.dataset.theme === 'dark' ? 'light' : 'dark'; $('#theme-btn').textContent = el.dataset.theme === 'dark' ? '浅色预览' : '深色预览'; document.querySelectorAll('.menu-pop').forEach(x => x.remove()); });
+$('#reset-btn').addEventListener('click', () => { location.reload(); });
+
+const params = new URLSearchParams(location.search);
+if (['a', 'b', 'c'].includes(params.get('scheme'))) state.scheme = params.get('scheme');
+if (params.get('theme') === 'dark') document.documentElement.dataset.theme = 'dark';
+if (params.get('screen') === 'detail') state.screen = 'detail';
+if (['accounts', 'models', 'advanced'].includes(params.get('tab'))) state.detailTab = params.get('tab');
+if (params.get('q')) state.query = params.get('q');
+
+render();
+</script>
+</body>
+</html>

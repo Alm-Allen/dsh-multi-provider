@@ -3,9 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { HubOverview, cardAnnotation, HUB_PROVIDER_ORDER_STORAGE_KEY } from '../src/client/hub/HubOverview.tsx'
-import { BrandTile } from '../src/client/hub/brand-icons.tsx'
-import { HUB_PROVIDERS } from '../src/client/hub/providers.tsx'
+import { HubOverview, cardAnnotation, HUB_SEARCH_DEBOUNCE_MS, fuzzyMatchProvider, HUB_PROVIDER_ORDER_STORAGE_KEY } from '../src/client/hub/HubOverview.tsx'
+import { BrandTile, BRAND_ART_RATIO } from '../src/client/hub/brand-icons.tsx'
+import { HUB_PROVIDERS, hubCardName } from '../src/client/hub/providers.tsx'
 import { zh } from '../src/client/locales.ts'
 import type { HubOverviewDto, HubProviderSummaryDto } from '../src/shared/hub-contracts.ts'
 
@@ -58,7 +58,6 @@ describe('hub overview card annotation', () => {
     expect(cardAnnotation(undefined, descriptor('chatgpt'), t)).toBe('…')
   })
 })
-
 describe('the Qoder card mark', () => {
   it('renders the official app icon instead of the old monogram', () => {
     const markup = renderToStaticMarkup(<BrandTile id="qoder" />)
@@ -102,6 +101,45 @@ describe('the Claude API card', () => {
     expect(markup).toContain('#D97757')
     expect(markup).not.toContain('dsh-hub-brand-mono')
     expect(markup).not.toContain('dsh-hub-brand-image')
+  })
+})
+
+describe('official provider marks', () => {
+  it('covers every provider line with official artwork and leaves no monogram placeholder', () => {
+    const missing = HUB_PROVIDERS.filter((provider) =>
+      renderToStaticMarkup(<BrandTile id={provider.id} />).includes('dsh-hub-brand-mono'))
+    expect(missing.map((provider) => provider.id)).toEqual([])
+  })
+})
+
+describe('brand artwork sizing', () => {
+  it('puts every official mark in one centered artwork box sized to 60% of the tile', () => {
+    expect(BRAND_ART_RATIO).toBe(0.6)
+    for (const provider of HUB_PROVIDERS) {
+      const markup = renderToStaticMarkup(<BrandTile id={provider.id} size={28} />)
+      expect(markup).toContain('class="dsh-hub-brand-art"')
+      expect(markup).toContain('style="width:17px;height:17px')
+    }
+  })
+
+  it('calibrates assets with extra whitespace and keeps the three white-on-light marks readable', () => {
+    expect(renderToStaticMarkup(<BrandTile id="qoder" size={28} />)).toContain('transform:scale(1.36)')
+    expect(renderToStaticMarkup(<BrandTile id="chatgpt" size={28} />)).not.toContain('transform:scale')
+    expect(renderToStaticMarkup(<BrandTile id="glm-coding-plan" size={28} />)).toContain('style="color:#3859FF"')
+    expect(renderToStaticMarkup(<BrandTile id="step-code" size={28} />)).toContain('style="color:#1d1d1d"')
+    expect(renderToStaticMarkup(<BrandTile id="cline-pass" size={28} />)).toContain('style="color:#343B42"')
+  })
+})
+
+describe('provider search', () => {
+  it('fuzzy-matches in memory by substring, word order, initials and small typos', () => {
+    expect(fuzzyMatchProvider('qwen', 'Qwen Token Plan（千问）', 'qianwen-token-plan')).toBe(true)
+    expect(fuzzyMatchProvider('token plan', 'Qwen Token Plan（千问）', 'qianwen-token-plan')).toBe(true)
+    expect(fuzzyMatchProvider('gpt api', 'ChatGPT API', 'chatgpt-api')).toBe(true)
+    expect(fuzzyMatchProvider('gc', 'GitHub Copilot（订阅）', 'copilot')).toBe(true)
+    expect(fuzzyMatchProvider('chatgtp', 'ChatGPT', 'chatgpt')).toBe(true)
+    expect(fuzzyMatchProvider('zzzz', 'ChatGPT', 'chatgpt')).toBe(false)
+    expect(fuzzyMatchProvider('  ', 'ChatGPT', 'chatgpt')).toBe(true)
   })
 })
 
@@ -149,10 +187,6 @@ describe('HubOverview', () => {
         if (overview === null) return Response.json({ ok: false, error: { code: 'internal', message: 'boom' } }, { status: 500 })
         return Response.json({ ok: true, value: overview })
       }
-      if (url.includes('/proxy')) {
-        return Response.json({ ok: true, value: { lineProxies: {}, noProxy: null, detectedProxy: null, activeProxies: {} } })
-      }
-      // Every line's settings endpoint answers the toggle.
       return Response.json({ ok: true, value: {} })
     }) as typeof fetch
     return calls
@@ -167,36 +201,90 @@ describe('HubOverview', () => {
     return [...container.querySelectorAll<HTMLElement>('.dsh-hub-card')]
   }
 
-  it('renders one card per provider with its annotation and brand tile', async () => {
+  function cardNamed(name: string): HTMLElement {
+    const card = cards().find((entry) => entry.querySelector('.dsh-hub-card-name, .dsh-hub-directory-name')?.textContent === name)
+    if (card === undefined) throw new Error('missing card: ' + name)
+    return card
+  }
+
+  function names(): string[] {
+    return cards().map((card) => card.querySelector('.dsh-hub-card-name, .dsh-hub-directory-name')?.textContent ?? '')
+  }
+
+  async function setSearch(value: string): Promise<void> {
+    const input = container.querySelector<HTMLInputElement>('.dsh-hub-search input')!
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value)
+    await act(async () => { input.dispatchEvent(new Event('input', { bubbles: true })) })
+  }
+
+  async function waitForDebounce(): Promise<void> {
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, HUB_SEARCH_DEBOUNCE_MS + 25)) })
+  }
+
+  it('puts enabled lines in the top tier and the rest in a three-column directory, with names only and no sort controls', async () => {
     mockFetch()
     await render()
     expect(cards()).toHaveLength(HUB_PROVIDERS.length)
-    expect(cards().map((card) => card.querySelector('.dsh-hub-card-name')?.textContent))
-      .toEqual(['ChatGPT', 'Command Code', 'Kimi Code', 'MiniMax Code', 'GLM（ZCode 账号）', 'Claude', 'Claude API', 'Ollama', 'Step Code（Step Plan 订阅）', 'Cline Pass', 'Qoder（订阅）', 'OpenDesign', 'WorkBuddy', 'Qwen Token Plan（千问）', 'MOSBRIDGE', 'OpenCode Go（订阅）', 'LongCat', '千帆 Token Plan（百度）', 'Xiaomi MiMo Token Plan（小米）', '腾讯 TokenHub（Token Plan）', '阿里云百炼（Token Plan）', '火山方舟（Ark 套餐）', 'OpenCode Zen', 'GitHub Copilot（订阅）', 'Sub2API', 'ChatGPT API', 'Grok', '华为云 CodeArts（码道）', 'Vercel Token Pass', 'Composio Sandbox（实验）'])
-    expect(cards()[0]!.textContent).toContain('2 个账号')
-    expect(cards()[0]!.textContent).toContain('2/11 个模型可用')
-    // A disabled line's card is marked and leads with the state.
-    expect(cards()[1]!.dataset.enabled).toBe('false')
-    expect(cards()[1]!.textContent).toContain('已停用')
-    // Ollama has no switch; every other card does.
-    expect(cards()[7]!.querySelector('[role="switch"]')).toBeNull()
-    expect(container.querySelectorAll('[role="switch"]')).toHaveLength(HUB_PROVIDERS.length - 1)
-    // MOSBRIDGE stays present; upstream adds drag handles and per-line proxy shortcuts.
+    expect(new Set(names())).toEqual(new Set(HUB_PROVIDERS.map((provider) => hubCardName(provider, t as (key: string) => string))))
+    expect(container.querySelectorAll('.dsh-hub-active-grid .dsh-hub-card')).toHaveLength(10)
+    expect(container.querySelectorAll('.dsh-hub-directory .dsh-hub-card')).toHaveLength(HUB_PROVIDERS.length - 10)
     expect(container.querySelectorAll('.dsh-hub-brand-tile')).toHaveLength(HUB_PROVIDERS.length)
-    expect(container.querySelectorAll('.dsh-hub-drag-handle')).toHaveLength(HUB_PROVIDERS.length)
-    // Every line owns its networking through the host, so every card gets a proxy select.
-    expect(container.querySelectorAll('.dsh-hub-proxy-select')).toHaveLength(HUB_PROVIDERS.length)
+    expect(container.querySelectorAll('.dsh-hub-brand-mono')).toHaveLength(0)
+    expect(container.querySelector('.dsh-hub-hint')).toBeNull()
+    expect(container.querySelectorAll('.dsh-hub-card-note')).toHaveLength(0)
+    expect(container.textContent).not.toContain('个账号')
+    expect(container.textContent).not.toContain('暂无账号')
+    expect(container.textContent).not.toContain('个模型可用')
+    expect(container.textContent).not.toContain('已停用')
+    expect(container.textContent).not.toContain('管理排序')
+    expect(container.querySelector('.dsh-hub-sort-toggle')).toBeNull()
+    expect(container.querySelectorAll('.dsh-hub-drag-handle')).toHaveLength(0)
+    expect(container.querySelectorAll('.dsh-hub-proxy-select')).toHaveLength(0)
+    expect(cardNamed('Ollama').querySelector('[role="switch"]')).toBeNull()
+    expect(container.querySelectorAll('[role="switch"]')).toHaveLength(HUB_PROVIDERS.length - 1)
+    // The search field is its own centered row; no control shares it.
+    expect(container.querySelector('.dsh-hub-searchbar > .dsh-hub-search')).not.toBeNull()
+    expect(container.querySelector('.dsh-hub-searchbar')?.querySelectorAll('button')).toHaveLength(0)
+  })
+
+  it('debounces by 200ms and fuzzy-filters both sections; clearing restores all lines', async () => {
+    mockFetch()
+    await render()
+    await setSearch('qwen')
+    // Typing changes only the input; the list is still the unfiltered set until the debounce fires.
+    expect(container.querySelector<HTMLInputElement>('.dsh-hub-search input')!.value).toBe('qwen')
+    expect(cards()).toHaveLength(HUB_PROVIDERS.length)
+    await waitForDebounce()
+    expect(names()).toEqual(['Qwen Token Plan（千问）'])
+    await setSearch('chatgtp')
+    await waitForDebounce()
+    expect(names()).toEqual(['ChatGPT', 'ChatGPT API'])
+    await setSearch('zzzz')
+    await waitForDebounce()
+    expect(container.querySelector('.dsh-hub-empty')?.textContent).toContain(zh.hubNoMatches)
+    const clear = container.querySelector<HTMLButtonElement>('.dsh-hub-empty button')!
+    await act(async () => clear.click())
+    expect(cards()).toHaveLength(HUB_PROVIDERS.length)
+    expect(container.querySelector<HTMLInputElement>('.dsh-hub-search input')!.value).toBe('')
+  })
+
+  it('only applies the latest debounced query when input changes quickly', async () => {
+    mockFetch()
+    await render()
+    await setSearch('qwen')
+    await setSearch('grok')
+    await waitForDebounce()
+    expect(names()).toEqual(['Grok'])
   })
 
   it('drills into the detail page from a card click', async () => {
     mockFetch()
     const onOpen = await render()
-    await act(async () => cards()[2]!.click())
+    await act(async () => cardNamed('Kimi Code').click())
     expect(onOpen).toHaveBeenCalledWith('kimi-code')
   })
 
   it('flips the switch optimistically without drilling in', async () => {
-    // Stateful mock: the overview re-fetch after the commit reflects the flip.
     let chatgptEnabled = true
     const calls: Array<{ url: string; body?: unknown }> = []
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -207,40 +295,33 @@ describe('HubOverview', () => {
         dto.providers[0]!.enabled = chatgptEnabled
         return Response.json({ ok: true, value: dto })
       }
-      if (url.includes('/preferences/update')) {
-        chatgptEnabled = (JSON.parse(String(init?.body)) as { enabled: boolean }).enabled
-      }
+      if (url.includes('/preferences/update')) chatgptEnabled = (JSON.parse(String(init?.body)) as { enabled: boolean }).enabled
       return Response.json({ ok: true, value: {} })
     }) as typeof fetch
     const onOpen = await render()
-    const toggle = cards()[0]!.querySelector<HTMLButtonElement>('[role="switch"]')!
+    const toggle = cardNamed('ChatGPT').querySelector<HTMLButtonElement>('[role="switch"]')!
     expect(toggle.getAttribute('aria-checked')).toBe('true')
     await act(async () => toggle.click())
-    // The switch committed to ChatGPT's own preferences endpoint…
-    const commit = calls.find((call) => call.url === '/api/dsh-multi-provider/preferences/update')
-    expect(commit?.body).toEqual({ enabled: false })
-    // …and the click never reached the card behind it.
+    expect(calls.find((call) => call.url === '/api/dsh-multi-provider/preferences/update')?.body).toEqual({ enabled: false })
     expect(onOpen).not.toHaveBeenCalled()
-    // The flipped state settled.
-    expect(cards()[0]!.querySelector('[role="switch"]')!.getAttribute('aria-checked')).toBe('false')
+    expect(cardNamed('ChatGPT').querySelector('[role="switch"]')!.getAttribute('aria-checked')).toBe('false')
   })
 
-  it('rolls the switch back and says so when the commit fails', async () => {
+  it('rolls the switch back and keeps the error message as a title when the commit fails', async () => {
     const overview = overviewDto()
-    globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
       if (url.includes('/hub/overview')) return Response.json({ ok: true, value: overview })
-      if (url.includes('/settings') || url.includes('/preferences')) {
-        return Response.json({ ok: false, error: { code: 'internal', message: 'disk full' } }, { status: 500 })
-      }
+      if (url.includes('/settings') || url.includes('/preferences')) return Response.json({ ok: false, error: { code: 'internal', message: 'disk full' } }, { status: 500 })
       return Response.json({ ok: true, value: {} })
     }) as typeof fetch
     await render()
-    const toggle = cards()[0]!.querySelector<HTMLButtonElement>('[role="switch"]')!
+    const toggle = cardNamed('ChatGPT').querySelector<HTMLButtonElement>('[role="switch"]')!
     await act(async () => toggle.click())
     await act(async () => Promise.resolve())
-    expect(cards()[0]!.querySelector('[role="switch"]')!.getAttribute('aria-checked')).toBe('true')
-    expect(cards()[0]!.querySelector('.dsh-hub-card-note')?.textContent).toContain('disk full')
+    expect(cardNamed('ChatGPT').querySelector('[role="switch"]')!.getAttribute('aria-checked')).toBe('true')
+    expect(cardNamed('ChatGPT').getAttribute('title')).toContain('disk full')
+    expect(cardNamed('ChatGPT').dataset.error).toBe('true')
   })
 
   it('offers a retry when the overview itself fails to load', async () => {
@@ -249,149 +330,18 @@ describe('HubOverview', () => {
     expect(container.querySelector('[role="alert"]')?.textContent).toContain('boom')
     const retry = container.querySelector<HTMLButtonElement>('[role="alert"] button')!
     expect(retry.textContent).toBe(zh.retry)
-    // Recover on retry: swap the mock to a working overview before clicking.
     mockFetch()
     await act(async () => retry.click())
     expect(cards()).toHaveLength(HUB_PROVIDERS.length)
     expect(calls.some((call) => call.url.includes('/hub/overview'))).toBe(true)
   })
 
-  it('drags a card into a new order and persists the ordered ids', async () => {
-    mockFetch()
-    const onOpen = await render()
-    const dataTransfer = { effectAllowed: '', dropEffect: '', setData: vi.fn() }
-    const dragEvent = (type: string) => {
-      const event = new Event(type, { bubbles: true, cancelable: true })
-      Object.defineProperty(event, 'dataTransfer', { value: dataTransfer })
-      return event
-    }
-    await act(async () => {
-      cards()[0]!.querySelector('.dsh-hub-drag-handle')!.dispatchEvent(dragEvent('dragstart'))
-    })
-    await act(async () => {
-      cards()[2]!.dispatchEvent(dragEvent('dragover'))
-      cards()[2]!.dispatchEvent(dragEvent('drop'))
-    })
-    expect(cards().slice(0, 4).map((card) => card.querySelector('.dsh-hub-card-name')?.textContent))
-      .toEqual(['Command Code', 'Kimi Code', 'ChatGPT', 'MiniMax Code'])
-    expect(JSON.parse(localStorage.getItem(HUB_PROVIDER_ORDER_STORAGE_KEY)!)).toEqual([
-      'command-code', 'kimi-code', 'chatgpt', 'minimax-code', 'glm-coding-plan', 'claude', 'claude-api', 'ollama',
-      'step-code', 'cline-pass', 'qoder', 'opendesign', 'workbuddy', 'qianwen-token-plan', 'relayone', 'opencode-go',
-      'longcat', 'qianfan-token-plan', 'xiaomi-mimo', 'tencent-tokenhub', 'alibaba-token-plan', 'volcengine-ark',
-      'opencode-zen', 'copilot', 'sub2api', 'chatgpt-api', 'grok', 'codearts', 'vercel-token-pass', 'composio',
-    ])
-    expect(dataTransfer.setData).toHaveBeenCalledWith('text/plain', 'chatgpt')
-    expect(onOpen).not.toHaveBeenCalled()
-  })
-
-  it('restores saved order, drops unknown ids and appends new providers', async () => {
+  it('still reads a previously saved order, but offers no way to change order on the page', async () => {
     localStorage.setItem(HUB_PROVIDER_ORDER_STORAGE_KEY, JSON.stringify(['kimi-code', 'removed-line', 'kimi-code']))
     mockFetch()
     await render()
-    const names = cards().map((card) => card.querySelector('.dsh-hub-card-name')?.textContent)
-    expect(names.slice(0, 3)).toEqual(['Kimi Code', 'ChatGPT', 'Command Code'])
-    expect(names).toHaveLength(HUB_PROVIDERS.length)
-  })
-
-  it('falls back to registry order when the saved order is corrupt', async () => {
-    localStorage.setItem(HUB_PROVIDER_ORDER_STORAGE_KEY, '{bad json')
-    mockFetch()
-    await render()
-    expect(cards()[0]!.querySelector('.dsh-hub-card-name')?.textContent).toBe('ChatGPT')
-  })
-
-  it('moves a focused drag handle with arrow keys without opening the card', async () => {
-    mockFetch()
-    const onOpen = await render()
-    const handle = cards()[0]!.querySelector('.dsh-hub-drag-handle')!
-    await act(async () => {
-      handle.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }))
-    })
-    expect(cards().slice(0, 2).map((card) => card.querySelector('.dsh-hub-card-name')?.textContent))
-      .toEqual(['Command Code', 'ChatGPT'])
-    expect(onOpen).not.toHaveBeenCalled()
-  })
-
-  it('saves a direct proxy mode without drilling into the card', async () => {
-    const calls = mockFetch()
-    const onOpen = await render()
-    const select = cards()[0]!.querySelector<HTMLSelectElement>('.dsh-hub-proxy-select')!
-    await act(async () => {
-      select.value = 'direct'
-      select.dispatchEvent(new Event('change', { bubbles: true }))
-    })
-    const commit = calls.find((call) => call.url.includes('/preferences/update') && typeof call.body === 'object' && call.body !== null && 'lineProxies' in call.body)
-    expect(commit?.body).toEqual({ lineProxies: { 'codex-chatgpt': { mode: 'direct', customProxyUrl: null } } })
-    expect(onOpen).not.toHaveBeenCalled()
-  })
-
-  it('reuses a saved custom proxy address', async () => {
-    const calls: Array<{ url: string; body?: unknown }> = []
-    globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input)
-      if (init?.body !== undefined) calls.push({ url, body: JSON.parse(String(init.body)) })
-      if (url.includes('/hub/overview')) return Response.json({ ok: true, value: overviewDto() })
-      if (url.includes('/proxy')) return Response.json({ ok: true, value: {
-        lineProxies: { 'codex-chatgpt': { mode: 'auto', customProxyUrl: 'http://127.0.0.1:7890' } },
-        noProxy: null, detectedProxy: null, activeProxies: {},
-      } })
-      return Response.json({ ok: true, value: {} })
-    }) as typeof fetch
-    await render()
-    const select = cards()[0]!.querySelector<HTMLSelectElement>('.dsh-hub-proxy-select')!
-    await act(async () => {
-      select.value = 'custom'
-      select.dispatchEvent(new Event('change', { bubbles: true }))
-    })
-    expect(calls.find((call) => call.url.includes('/preferences/update'))?.body).toEqual({
-      lineProxies: { 'codex-chatgpt': { mode: 'custom', customProxyUrl: 'http://127.0.0.1:7890' } },
-    })
-  })
-
-  it('opens the detail page instead of saving an empty custom proxy', async () => {
-    const alert = vi.spyOn(window, 'alert').mockImplementation(() => undefined)
-    const calls = mockFetch()
-    const onOpen = await render()
-    const select = cards()[0]!.querySelector<HTMLSelectElement>('.dsh-hub-proxy-select')!
-    await act(async () => {
-      select.value = 'custom'
-      select.dispatchEvent(new Event('change', { bubbles: true }))
-    })
-    expect(alert).toHaveBeenCalledWith('请先在 ChatGPT 详情页保存自定义代理地址。')
-    expect(onOpen).toHaveBeenCalledWith('chatgpt')
-    expect(calls.some((call) => typeof call.body === 'object' && call.body !== null && 'lineProxies' in call.body)).toBe(false)
-    expect(select.value).toBe('auto')
-  })
-
-  it('keeps the last saved proxy mode and shows an error when saving fails', async () => {
-    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input)
-      if (url.includes('/hub/overview')) return Response.json({ ok: true, value: overviewDto() })
-      if (url.includes('/proxy')) return Response.json({ ok: true, value: { lineProxies: {}, noProxy: null, detectedProxy: null, activeProxies: {} } })
-      return Response.json({ ok: false, error: { code: 'internal', message: 'proxy save failed' } }, { status: 500 })
-    }) as typeof fetch
-    const onOpen = await render()
-    const select = cards()[0]!.querySelector<HTMLSelectElement>('.dsh-hub-proxy-select')!
-    await act(async () => {
-      select.value = 'direct'
-      select.dispatchEvent(new Event('change', { bubbles: true }))
-    })
-    expect(select.value).toBe('auto')
-    expect(cards()[0]!.querySelector('.dsh-hub-card-note')?.textContent).toContain('proxy save failed')
-    expect(onOpen).not.toHaveBeenCalled()
-  })
-
-  it('keeps cards and switches usable when the proxy snapshot fails', async () => {
-    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input)
-      if (url.includes('/hub/overview')) return Response.json({ ok: true, value: overviewDto() })
-      if (url.includes('/proxy')) return Response.json({ ok: false, error: { code: 'internal', message: 'proxy unavailable' } }, { status: 500 })
-      return Response.json({ ok: true, value: {} })
-    }) as typeof fetch
-    await render()
-    expect(cards()).toHaveLength(HUB_PROVIDERS.length)
-    expect(cards()[0]!.querySelector<HTMLSelectElement>('.dsh-hub-proxy-select')!.disabled).toBe(true)
-    expect(cards()[0]!.querySelector('.dsh-hub-proxy-select')!.getAttribute('title')).toContain('proxy unavailable')
-    expect(cards()[0]!.querySelector<HTMLButtonElement>('[role="switch"]')!.disabled).toBe(false)
+    expect(container.querySelector('.dsh-hub-active-grid .dsh-hub-card-name')?.textContent).toBe('Kimi Code')
+    expect(names()).toHaveLength(HUB_PROVIDERS.length)
+    expect(container.querySelector('.dsh-hub-sort-toggle')).toBeNull()
   })
 })

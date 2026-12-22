@@ -105,7 +105,7 @@ export function VercelTokenPassSection(props: VercelTokenPassSectionProps = {}):
     <section className="dsha-group dshvercel-cache">
       <div className="dsha-grouphead"><h3>{t.cacheSection}</h3></div>
       <p className="dsha-muted">{t.cacheDesc}</p>
-      <div className="dsha-pref-row"><div><strong>{t.cacheMarkers}</strong><p className="dsha-muted">{t.cacheMarkersHint}</p></div><input type="checkbox" role="switch" aria-label={t.cacheMarkers} checked={status?.cacheEnabled === true} disabled={busy !== null || status === null} onChange={event => void view.setCacheEnabled(event.currentTarget.checked).catch(() => undefined)} /></div>
+      <div className="dsha-pref-row"><div><strong>{t.cacheMarkers}</strong><p className="dsha-muted">{t.cacheMarkersHint}</p></div><input type="checkbox" role="switch" className="dsha-switch" aria-label={t.cacheMarkers} checked={status?.cacheEnabled === true} disabled={busy !== null || status === null} onChange={event => void view.setCacheEnabled(event.currentTarget.checked).catch(() => undefined)} /></div>
       <div className="dsha-row"><span className="dsha-label">{t.cacheHitRatio}</span><span className="dsha-value">{hitRatio === null ? t.cacheNoData : Math.round(hitRatio * 100) + '%'}</span></div>
       <div className="dsha-row"><span className="dsha-label">{t.cacheReadTokens}</span><span className="dsha-value">{tokenValue(stats?.cacheReadTokens)}</span></div>
       <div className="dsha-row"><span className="dsha-label">{t.cacheWriteTokens}</span><span className="dsha-value">{tokenValue(stats?.cacheWriteTokens)}</span></div>

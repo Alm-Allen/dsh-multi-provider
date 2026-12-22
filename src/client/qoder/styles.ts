@@ -64,8 +64,8 @@ export function installQoderStyles(): void {
 .dshq-switch-row[data-disabled]{cursor:default}
 .dshq-switch-text{display:flex;flex:1 1 auto;flex-direction:column;gap:3px;min-width:0}
 .dshq-switch-text>.dsha-muted{display:block}
-.dshq-switch{appearance:none;-webkit-appearance:none;background:var(--dsw-specific-selector,rgba(127,127,127,.28));border:0;border-radius:10px;box-sizing:border-box;cursor:pointer;flex:none;height:20px;margin:0;padding:2px;transition:background-color .15s;width:34px}
-.dshq-switch::before{background:#fff;border-radius:50%;box-shadow:0 1px 2px rgba(0,0,0,.25);content:'';display:block;height:16px;transition:transform .15s;width:16px}
+.dshq-switch{appearance:none;-webkit-appearance:none;background:var(--dsw-specific-selector,rgba(127,127,127,.28));border:0;border-radius:10px;corner-shape:round;box-sizing:border-box;cursor:pointer;flex:none;height:20px;margin:0;padding:2px;transition:background-color .15s;width:34px}
+.dshq-switch::before{background:#fff;border-radius:50%;corner-shape:round;box-shadow:0 1px 2px rgba(0,0,0,.25);content:'';display:block;height:16px;transition:transform .15s;width:16px}
 .dshq-switch:checked{background:var(--dsw-alias-brand-primary,#397ee8)}
 .dshq-switch:checked::before{transform:translateX(14px)}
 .dshq-switch:focus-visible{outline:2px solid color-mix(in srgb,var(--dsw-alias-brand-primary,#397ee8) 55%,transparent);outline-offset:2px}

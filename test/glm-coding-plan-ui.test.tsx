@@ -590,7 +590,7 @@ describe('hub 卡片（进入入口）', () => {
     return { calls }
   }
 
-  it('图标 + 名称 + 「N 个账号 / M/N 个模型可用」+ 开关 + chevron 四件齐全', async () => {
+  it('图标 + 名称 + 开关 + chevron 四件齐全，不再显示账号与模型文案', async () => {
     mountCard()
     await act(async () => root!.render(createElement(HubOverview, {
       t: ((key: keyof typeof hubZh) => hubZh[key]) as never,
@@ -607,9 +607,10 @@ describe('hub 卡片（进入入口）', () => {
     expect(tile?.querySelector('path')?.getAttribute('d')).toMatch(/^M16\.5376 /)
     // 名称取契约里的显示名。
     expect(card.querySelector('.dsh-hub-card-name')?.textContent).toBe(GLM_CODING_PLAN_PROVIDER_NAME)
-    // 「2 个账号 · 3/4 个模型可用」由 hub 的聚合 overview 给出，卡片不自己数。
-    expect(card.querySelector('.dsh-hub-card-note')?.textContent)
-      .toBe(`${hubZh.hubAccountCount.replace('{count}', '2')} · ${hubZh.hubModelsEnabledOfTotal.replace('{count}', '3').replace('{total}', '4')}`)
+    // 混合版只留 logo + 名称：旧的「2 个账号 · 3/4 个模型可用」注记整个移除。
+    expect(card.querySelector('.dsh-hub-card-note')).toBeNull()
+    expect(card.textContent).not.toContain('2 个账号')
+    expect(card.textContent).not.toContain('3/4 个模型可用')
     // 开关 + chevron。
     expect(card.querySelector('[role="switch"]')).not.toBeNull()
     expect(card.querySelector('.dsh-hub-chevron')).not.toBeNull()

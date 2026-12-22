@@ -21,6 +21,7 @@ import { CodexSubscriptionSection, parseCapacity } from '../src/client/CodexSubs
 import { ProviderHubSection } from '../src/client/ProviderHubSection.tsx'
 import { apply, inject } from '../src/client/index.tsx'
 import { zh } from '../src/client/locales.ts'
+import { HUB_PROVIDERS, hubCardName } from '../src/client/hub/providers.tsx'
 
 declare global {
   // eslint-disable-next-line no-var
@@ -525,30 +526,62 @@ describe('client registration', () => {
       sessionStorage.removeItem('dsh-multi-provider:hub-view')
       await act(async () => root.render(createElement(ProviderHubSection, { t, view: 'page' } as never)))
 
-      // The opening screen is the overview: one card per provider, in registry
-      // order, and no provider section mounted underneath.
+      // The opening screen groups enabled lines first, then a three-column directory.
       const cards = [...container.querySelectorAll<HTMLElement>('.dsh-hub-card')]
-      expect(cards.map((card) => card.querySelector('.dsh-hub-card-name')?.textContent)).toEqual(['ChatGPT', 'Command Code', 'Kimi Code', 'MiniMax Code', 'GLM（ZCode 账号）', 'Claude', 'Claude API', 'Ollama', 'Step Code（Step Plan 订阅）', 'Cline Pass', 'Qoder（订阅）', 'OpenDesign', 'WorkBuddy', 'Qwen Token Plan（千问）', 'MOSBRIDGE', 'OpenCode Go（订阅）', 'LongCat', '千帆 Token Plan（百度）', 'Xiaomi MiMo Token Plan（小米）', '腾讯 TokenHub（Token Plan）', '阿里云百炼（Token Plan）', '火山方舟（Ark 套餐）', 'OpenCode Zen', 'GitHub Copilot（订阅）', 'Sub2API', 'ChatGPT API', 'Grok', '华为云 CodeArts（码道）', 'Vercel Token Pass', 'Composio Sandbox（实验）'])
+      const cardName = (card: HTMLElement): string | undefined => card.querySelector('.dsh-hub-card-name, .dsh-hub-directory-name')?.textContent ?? undefined
+      const allNames = ['ChatGPT', 'Command Code', 'Kimi Code', 'MiniMax Code', 'GLM（ZCode 账号）', 'Claude', 'Claude API', 'Ollama', 'Step Code（Step Plan 订阅）', 'Cline Pass', 'Qoder（订阅）', 'OpenDesign', 'WorkBuddy', 'Qwen Token Plan（千问）', 'MOSBRIDGE', 'OpenCode Go（订阅）', 'LongCat', '千帆 Token Plan（百度）', 'Xiaomi MiMo Token Plan（小米）', '腾讯 TokenHub（Token Plan）', '阿里云百炼（Token Plan）', '火山方舟（Ark 套餐）', 'OpenCode Zen', 'GitHub Copilot（订阅）', 'Sub2API', 'ChatGPT API', 'Grok', '华为云 CodeArts（码道）', 'Vercel Token Pass', 'Composio Sandbox（实验）']
+      expect(new Set(cards.map(cardName))).toEqual(new Set(allNames))
+      expect(container.querySelectorAll('.dsh-hub-active-grid .dsh-hub-card')).toHaveLength(TAB_IDS.length)
+      expect(container.querySelectorAll('.dsh-hub-directory .dsh-hub-card')).toHaveLength(HUB_PROVIDERS.length - TAB_IDS.length)
       expect(container.querySelector('.dsh-hub-detail')).toBeNull()
       expect(container.querySelector('#dsh-codex-title')).toBeNull()
       // Every toggleable line renders a switch on its card; Ollama, which has
       // no enable switch on the host, renders none. Step Code joins the toggleable
       // side (it posts enabled to its own /settings like every other line).
       expect(container.querySelectorAll('.dsh-hub-card [role="switch"]')).toHaveLength(29)
-      const ollamaCard = cards.find((card) => card.textContent?.includes('Ollama'))!
+      const ollamaCard = cards.find((card) => cardName(card) === 'Ollama')!
       expect(ollamaCard.querySelector('[role="switch"]')).toBeNull()
-      // Annotations carry the account count from the aggregated overview.
-      expect(cards[1]?.textContent).toContain('1 个账号')
+      // The card is name + logo only: no old account/model sentence is visible.
+      expect(container.querySelector('.dsh-hub-overview')?.textContent).not.toContain('个账号')
+      expect(container.querySelector('.dsh-hub-overview')?.textContent).not.toContain('个模型可用')
+
+      const cardFor = (id: string): HTMLElement => {
+        const name = hubCardName(HUB_PROVIDERS.find((provider) => provider.id === id)!, ((key: keyof typeof zh) => zh[key]) as never)
+        const found = [...container.querySelectorAll<HTMLElement>('.dsh-hub-card')].find((card) => cardName(card) === name)
+        if (found === undefined) throw new Error('missing card ' + id)
+        return found
+      }
 
       // Drilling in replaces the overview with that line's section, mounted
       // under the back bar; leaving the page means the section unmounts.
-      for (const [index, apiPrefix] of [[1, '/command-code/api/status'], [2, '/kimi-code/api/status'], [3, '/minimax-code/api/status'], [4, '/glm-coding-plan/api/status'], [5, '/claude/api/status']] as const) {
-        const id: string = TAB_IDS[index]
+      for (const [id, apiPrefix] of [['command-code', '/command-code/api/status'], ['kimi-code', '/kimi-code/api/status'], ['minimax-code', '/minimax-code/api/status'], ['glm-coding-plan', '/glm-coding-plan/api/status'], ['claude', '/claude/api/status']] as const) {
         fetchMock.mockClear()
-        await act(async () => { container.querySelectorAll<HTMLElement>('.dsh-hub-card')[index]?.click() })
+        await act(async () => { cardFor(id).click() })
         expect(container.querySelector('.dsh-hub-overview')).toBeNull()
         expect(container.querySelector('.dsh-hub-detail .dsha-page')).not.toBeNull()
         expect(container.querySelector('.dsh-hub-backbar-name')?.textContent?.length).toBeGreaterThan(0)
+        expect(container.querySelector('.dsh-hub-back')?.textContent).toContain('返回代理商页')
+        expect(container.querySelector('.dsh-hub-detail-crumb')?.textContent).toContain('第三方代理')
+        expect(container.querySelector('.dsh-hub-detail-side')).not.toBeNull()
+        const sidehead = container.querySelector('.dsh-hub-detail-side > .dsh-hub-detail-sidehead')
+        expect(sidehead?.firstElementChild?.classList.contains('dsh-hub-detail-brand')).toBe(true)
+        expect(sidehead?.lastElementChild?.querySelector('.dsh-hub-back')).not.toBeNull()
+        expect(container.querySelector('.dsh-hub-detail-side > .dsh-hub-backbar')).toBeNull()
+        expect(container.querySelector('.dsh-hub-detail-main-title')?.textContent?.length).toBeGreaterThan(0)
+        const detailNavButtons = [...container.querySelectorAll<HTMLButtonElement>('.dsh-hub-detail-navbtn')]
+        expect(detailNavButtons.map((button) => button.textContent)).toEqual(['账号', '模型', '设置'])
+        expect(detailNavButtons[0]?.getAttribute('aria-current')).toBe('page')
+        const detailGroups = [...container.querySelectorAll<HTMLElement>('.dsh-hub-detail .dsha-group')]
+        expect(detailGroups.length).toBeGreaterThan(1)
+        expect(new Set(detailGroups.filter((group) => !group.hidden).map((group) => group.dataset.hubDetailCategory))).toEqual(new Set(['accounts']))
+        await act(async () => { detailNavButtons[1]?.click() })
+        expect(detailNavButtons[1]?.getAttribute('aria-current')).toBe('page')
+        expect(new Set(detailGroups.filter((group) => !group.hidden).map((group) => group.dataset.hubDetailCategory))).toEqual(new Set(['models']))
+        const settingHints = [...container.querySelectorAll<HTMLElement>('.dsh-hub-detail-body .dsha-pref-row .dsha-muted')]
+        const visibleSettingHints = settingHints.filter((hint) => (hint.textContent?.trim() ?? '') !== '')
+        expect(visibleSettingHints.length).toBeGreaterThan(0)
+        expect(visibleSettingHints.every((hint) => hint.getAttribute('data-dsh-info-hint') === hint.textContent?.trim())).toBe(true)
+        expect(visibleSettingHints.every((hint) => hint.getAttribute('tabindex') === '0')).toBe(true)
         expect(fetchMock.mock.calls.some((call) => String(call[0]).startsWith(apiPrefix))).toBe(true)
         await act(async () => { container.querySelector<HTMLButtonElement>('.dsh-hub-back')?.click() })
         expect(container.querySelector('.dsh-hub-overview')).not.toBeNull()
@@ -558,19 +591,19 @@ describe('client registration', () => {
       // The ChatGPT card mounts the ChatGPT section, which is the one section
       // with its own page-level header.
       fetchMock.mockClear()
-      await act(async () => { container.querySelectorAll<HTMLElement>('.dsh-hub-card')[0]?.click() })
+      await act(async () => { cardFor('chatgpt').click() })
       expect(container.querySelector('.dsh-hub-detail .dsha-page')).not.toBeNull()
       expect(container.querySelector('#dsh-codex-title')).not.toBeNull()
       expect(container.querySelector('.dsh-hub-detail .dsha-grouphead')?.textContent).toContain(zh.accountPool)
       await act(async () => { container.querySelector<HTMLButtonElement>('.dsh-hub-back')?.click() })
 
       // The MiniMax detail renders its OWN dictionary, not the hub's locale seat.
-      // The hub's `t` is bound to the ChatGPT namespace, whose key set is not a
+      // The hub's local t is bound to the ChatGPT namespace, whose key set is not a
       // superset of this card's: using it resolved 35 keys to their literal names
       // and 8 others to ChatGPT wording (the sign-in button literally read
-      // "使用 ChatGPT 登录"). Resolve `t` the way the real LocaleFace does — an
+      // "使用 ChatGPT 登录"). Resolve t the way the real LocaleFace does — an
       // unknown key falls through to the key itself — and assert no key leaks.
-      await act(async () => { container.querySelectorAll<HTMLElement>('.dsh-hub-card')[3]?.click() })
+      await act(async () => { cardFor('minimax-code').click() })
       const minimaxText = container.querySelector('.dsh-hub-detail .dsha-page')?.textContent ?? ''
       expect(minimaxText).not.toContain('使用 ChatGPT 登录')
       expect(minimaxText).not.toContain(zh.signIn)
@@ -582,7 +615,7 @@ describe('client registration', () => {
       await act(async () => { container.querySelector<HTMLButtonElement>('.dsh-hub-back')?.click() })
 
       // The detail the user was last on survives a remount of the plugin page.
-      await act(async () => { container.querySelectorAll<HTMLElement>('.dsh-hub-card')[5]?.click() })
+      await act(async () => { cardFor('claude').click() })
       expect(container.querySelector('.dsh-hub-backbar-name')?.textContent).toBe('Claude')
       await act(async () => root.unmount())
       const remountRoot = createRoot(container)

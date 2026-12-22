@@ -23,6 +23,7 @@
 | [多账号号池设计稿（design-multi-account-pool.md）](design-multi-account-pool.md) | 统一号池的轮转策略、429 冷却与 401 失效标记、`keyring` 与 `credentials` 双存储后端的设计取舍 |
 | [单账号精细额度设计（per-account-quota.md）](per-account-quota.md) | 逐账号额度与额度窗口的采集、缓存与展示口径 |
 | [订阅服务设置中心重构（settings-hub-redesign.md）](settings-hub-redesign.md) | Web 设置中心（订阅服务总览页与各线路设置卡）的信息架构与交互设计 |
+| [供应商详情页双栏方案（provider-detail-ui.md）](provider-detail-ui.md) | Web 详情页双栏布局、账号/模型/设置分类与控件规范 |
 | [运行时控制与设计取舍（provider-runtime-controls.md）](provider-runtime-controls.md) | `DSH_PROVIDER_CONCURRENCY` 并发闸门、`DSH_PROVIDER_DIAGNOSTICS` 安全诊断日志、`DSH_COMMAND_CODE_ZDR` 隐私头及明确不采纳的特性边界决策 |
 | [协议测试矩阵（provider-protocol-test-matrix.md）](provider-protocol-test-matrix.md) | 跨线路协议映射、流式解析、错误分类与重试策略的离线测试覆盖矩阵 |
 | [Composio 实验线路设计与证据](composio-line-plan.md) | 云端沙箱原始调用链、模型事实与本地预算、工具/流限制、来源与未验证边界 |
