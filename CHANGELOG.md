@@ -4,6 +4,8 @@ All notable changes to this package are recorded here.
 
 ## Unreleased
 
+## 2.0.0 - 2026-12-22
+
 - **Composio account pool and credential imports.** Added an encrypted multi-account pool with automatic failover on invalid credentials or rate limits, copied request-header import, and JSON batch import; switching accounts starts a fresh remote conversation with full local context. Legacy single-key sessions migrate automatically.
 - **OpenDesign DeepSeek V4.1 Flash Eco 1214.** Added the dated model with its 1,000,000-token context, 384,000 output ceiling, text/image input and reasoning ladder; a gateway listing that labels it text-only no longer removes the verified image capability.
 
