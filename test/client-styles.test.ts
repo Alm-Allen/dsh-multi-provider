@@ -97,10 +97,11 @@ describe('provider hub overview styles', () => {
     expect(css).toContain('border-radius:var(--dsw-radius-xs,4px)')
     expect(css).toContain(':checked::after{')
     expect(css).toContain('M2.25 8.5L5.49732 11.7473')
-    expect(css).toContain('.dsh-hub-detail-body :is(.dsha-pref-row,.dsh-codex-check) [data-dsh-info-hint]{')
+    expect(css).toContain('.dsh-hub-detail-body :is(.dsha-pref-row,.dsh-codex-check) [data-dsh-info-hint],.dsh-hub-detail-body :is(.dsha-models-hint,.dsha-setting-hint)[data-dsh-info-hint]{')
     expect(css).toContain('content:attr(data-dsh-info-hint)')
     expect(css).toContain('[data-dsh-info-hint]:hover::after')
     expect(css).toContain('M8 7V11M8 4.5V5.5')
+    expect(css).toContain('.dsha-grouphead:has(> :is(.dsha-models-hint,.dsha-setting-hint)[data-dsh-info-hint]){gap:4px;justify-content:flex-start}')
     // A disabled line's directory name reads as secondary.
     expect(css).toContain('[data-enabled=false]')
   })
@@ -159,6 +160,11 @@ describe('provider hub overview styles', () => {
     expect(css).toContain('.dsh-mcl-check{')
     expect(css).toContain('.dsh-mcl-option[aria-checked=true] .dsh-mcl-check')
     expect(css).toContain('.dsh-mcl-head{')
+    expect(css).toContain('.dsh-mcl-surface{')
+    expect(css).toContain('.dsh-mcl-group-head{')
+    expect(ruleBody(css, '.dsh-mcl')).toContain('width:100%')
+    expect(css).toContain('.dsh-mcl-footer{')
+    expect(css).toContain('.dsh-mcl-searchbox{')
   })
 
   it('drops the replaced chip rules from the line sheets that still carried them', () => {
@@ -210,6 +216,19 @@ describe('provider hub overview styles', () => {
       // are laid out in, and it is what the codex page's shrink rule targets.
       expect(ruleBody(css, '.dsha-account-add-actions')).toBeDefined()
     }
+  })
+
+  it('gives the WorkBuddy passphrase inputs a visible field outline', () => {
+    installWorkBuddyStyles()
+    const css = sheetText(WORKBUDDY_SELECTOR)
+    const input = ruleBody(css, '.dsh-hub-detail-body .dsh-wb-transfer-control>.dsha-select')
+    expect(input).toContain('background:var(--dsw-alias-bg-layer-1)')
+    expect(input).toContain('border:0.5px solid var(--dsw-alias-border-l4)')
+    expect(input).toContain('border-radius:var(--dsw-radius-md)')
+    expect(ruleBody(css, '.dsh-hub-detail-body .dsh-wb-transfer-control>.dsha-select:focus')).toContain('border-color:var(--dsw-alias-state-business-primary)')
+    expect(ruleBody(css, '.dsh-hub-detail-body .dsh-wb-transfer-control>.dsha-select::placeholder')).toContain('color:var(--dsw-alias-label-secondary)')
+    expect(ruleBody(css, '.dsh-wb-transfer-modal-root')).toContain('position:fixed')
+    expect(ruleBody(css, '.dsh-wb-transfer-modal')).toContain('max-height:calc(100vh - 48px)')
   })
 })
 

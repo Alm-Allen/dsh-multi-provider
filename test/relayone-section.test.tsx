@@ -68,7 +68,7 @@ describe('RelayOne settings section', () => {
     expect(container.querySelectorAll('.dsha-group').length).toBeGreaterThanOrEqual(6)
     expect(container.querySelectorAll('.dshro-account .dsha-grouphead button')).toHaveLength(2)
     expect(container.querySelector('.dsh-mcl-name')?.textContent).toBe('GPT-6-Astra')
-    expect(container.querySelector('.dsha-context-row input')?.getAttribute('aria-label')).toMatch(/^GPT-6-Astra /)
+    expect(container.querySelector('.dsha-context-item input')?.getAttribute('aria-label')).toMatch(/^GPT-6-Astra /)
     expect(container.textContent).toContain('OpenAI · Responses · openai')
     expect(container.querySelector('.dshro-media select option[value="image-one"]')?.textContent).toBe('Image-One')
     // The line now holds several keys, so the shared account-pool card is part

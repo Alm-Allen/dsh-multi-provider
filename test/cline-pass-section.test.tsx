@@ -300,9 +300,9 @@ describe('ClinePassSection', () => {
 describe('the hub card mark', () => {
   it('uses the official Cline glyph rather than a monogram', () => {
     const markup = renderToStaticMarkup(<BrandTile id="cline-pass" />)
-    // The official white icon's viewBox and single currentColor path.
-    expect(markup).toContain('viewBox="0 0 113 113"')
-    expect(markup).toContain('fill="currentColor"')
+    expect(markup).toContain('dsh-hub-brand-image')
+    expect(markup).toContain('data:image/svg+xml;base64,')
+    expect(markup).toContain('object-fit:contain')
     expect(markup).not.toContain('dsh-hub-brand-mono')
   })
 })

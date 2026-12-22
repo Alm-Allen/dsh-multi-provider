@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import { NS } from './locales.ts'
 import type { HubProviderSummaryDto } from '../shared/hub-contracts.ts'
 import { formatPoolLabel } from './common/account-pool-labels.ts'
@@ -9,7 +9,7 @@ import { BrandTile, type HubProviderId } from './hub/brand-icons.tsx'
 import { installSettingHints } from './hub/setting-hints.ts'
 import { classifyDetailGroups, type DetailCategory } from './hub/detail-categories.ts'
 
-type Props = PropsRuntime<'plugins.bundle.config'> & PropsLocale<typeof NS> & {
+type Props = PropsLocale<typeof NS> & {
   onModelChange?: () => void
 }
 
@@ -62,19 +62,17 @@ const DETAIL_CATEGORY_LABEL_KEYS = {
 } as const
 
 /**
- * The body of this bundle's configuration page on the Plugins page. The
+ * The body of the “代理” global panel. The
  * opening screen is the overview — one card per line with its enable switch
  * and account count — and picking a card replaces it with that line's detail
  * page under a back bar. Only the active view is mounted, mirroring the
  * shell's behavior of mounting just the selected page (each provider section
  * refetches its status on mount).
  *
- * The page around this one is drawn by the shell: the crumb back to the
- * bundle, the row title, its id, the module name and the row description. So
- * this module draws no title of its own — the back bar names the provider the
- * user is inside, and nothing else needs naming.
+ * The page shell draws only the top-level title; everything below it belongs
+ * to the hub, whose detail view is named by its own back bar.
  */
-export function ProviderHubSection({ t, view, onModelChange }: Props): React.JSX.Element {
+export function ProviderHubSection({ t, onModelChange }: Props): React.JSX.Element {
   const [pane, setPane] = useState<HubView>(readStoredView)
   const [detailSummary, setDetailSummary] = useState<HubProviderSummaryDto | null>(null)
   const [detailCategories, setDetailCategories] = useState<DetailCategory[]>([])
@@ -132,11 +130,6 @@ export function ProviderHubSection({ t, view, onModelChange }: Props): React.JSX
       group.hidden = group.dataset.hubDetailCategory !== activeDetailCategory
     }
   }, [pane, activeDetailCategory, detailCategories])
-
-  // The row page asks for this only when the row carries no description; the
-  // package has one, so this branch is the contract being honored, not the
-  // text users normally read.
-  if (view === 'summary') return <>{t('hubSummary')}</>
 
   if (pane.view === 'overview') {
     return <section className="dsh-codex-page" aria-label={t('hubTitle')}>

@@ -258,7 +258,7 @@ export async function getWorkBuddyWebStatus(
     conflict: readOption(options.conflict, null),
     accounts: poolAccounts.map((account) => ({ ...account, hidden: isHidden(account) })),
     activeAccountId: poolData?.activeAccountId,
-    rotationStrategy: poolData?.rotationStrategy ?? 'sequential',
+    rotationStrategy: 'sticky',
     ...(pool === undefined ? {} : { pool }),
     checkin,
     outboundIdentity: normalizeOutboundSetting(settings.outboundIdentity),
@@ -794,11 +794,11 @@ export function registerWorkBuddyRoutes(
           const pool = options.accountPool
           if (pool === undefined) return sendJson(response, 400, { ok: false, error: 'Account pool is not installed.' })
           const body = await readRequestJson(request)
-          const strategy = body.strategy
-          if (strategy !== 'sequential' && strategy !== 'round-robin' && strategy !== 'sticky') {
+          // WorkBuddy 只有粘性会话一种调度方式；旧客户端发来的其他值也拒绝。
+          if (body.strategy !== 'sticky') {
             return sendJson(response, 400, { ok: false, error: 'Unsupported rotation strategy.' })
           }
-          await pool.setStrategy(strategy)
+          await pool.setStrategy('sticky')
           const value = await getWorkBuddyWebStatus(store, modelSettings, preferences, options)
           return sendJson(response, 200, { ok: true, value })
         }

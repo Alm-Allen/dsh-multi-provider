@@ -130,19 +130,19 @@ function contextGroup(): HTMLElement {
   const section = [...container.querySelectorAll<HTMLElement>('.dsha-group')]
     .find((group) => group.querySelector('h3')?.textContent === zh.contextWindowSection)
   expect(section).toBeDefined()
-  return section!.querySelector<HTMLElement>('.dsha-context-settings')!
+  return section!.querySelector<HTMLElement>('.dsha-context-editor')!
 }
 
 function contextRows(): HTMLElement[] {
-  return [...contextGroup().querySelectorAll<HTMLElement>('.dsha-context-row')]
+  return [...contextGroup().querySelectorAll<HTMLElement>('.dsha-context-item')]
 }
 
 function rowLabels(): string[] {
-  return contextRows().map((row) => row.querySelector('span')?.textContent ?? '')
+  return contextRows().map((row) => row.querySelector('.dsha-context-model')?.textContent ?? '')
 }
 
 function rowFor(name: string): HTMLElement {
-  const row = contextRows().find((candidate) => candidate.querySelector('span')?.textContent === name)
+  const row = contextRows().find((candidate) => candidate.querySelector('.dsha-context-model')?.textContent === name)
   expect(row).toBeDefined()
   return row!
 }
@@ -151,18 +151,14 @@ function inputFor(name: string): HTMLInputElement {
   return rowFor(name).querySelector<HTMLInputElement>('input')!
 }
 
-function resetButtonFor(name: string): HTMLButtonElement {
-  const button = [...rowFor(name).querySelectorAll<HTMLButtonElement>('button')]
-    .find((candidate) => candidate.classList.contains('dsha-context-reset'))
-  expect(button).toBeDefined()
-  return button!
+function resetButtonFor(name: string): HTMLButtonElement | null {
+  return [...rowFor(name).querySelectorAll<HTMLButtonElement>('button')]
+    .find((candidate) => candidate.classList.contains('dsha-context-reset')) ?? null
 }
 
-function restoreAllButton(): HTMLButtonElement {
-  const button = [...contextGroup().querySelectorAll<HTMLButtonElement>('button')]
-    .find((candidate) => candidate.textContent === zh.contextWindowResetAll)
-  expect(button).toBeDefined()
-  return button!
+function restoreAllButton(): HTMLButtonElement | null {
+  return [...contextGroup().querySelectorAll<HTMLButtonElement>('button')]
+    .find((candidate) => candidate.textContent === zh.contextWindowResetAll) ?? null
 }
 
 function modelCheckbox(name: string): HTMLButtonElement {
@@ -236,23 +232,14 @@ describe('Command Code context window section', () => {
     expect(inputFor('Beta Plain').value).toBe('128K')
   })
 
-  it('disables the row restore and the batch restore until an override is stored', async () => {
+  it('offers no restore action until an override is stored', async () => {
     await mount({ enabledModelIds: ['alpha-large'], overrides: {} })
 
-    const row = resetButtonFor('Alpha Large')
-    expect(row.disabled).toBe(true)
-    expect(row.classList.contains('dsha-context-save')).toBe(true)
-    expect(row.classList.contains('dsha-context-reset')).toBe(true)
-    expect(row.textContent).toBe(zh.contextWindowReset)
-
-    const batch = restoreAllButton()
-    expect(batch.disabled).toBe(true)
-    expect(batch.classList.contains('dsha-btn')).toBe(true)
-    expect(batch.parentElement?.classList.contains('dsha-actions')).toBe(true)
+    expect(resetButtonFor('Alpha Large')).toBeNull()
+    expect(restoreAllButton()).toBeNull()
 
     await act(async () => {
-      row.click()
-      batch.click()
+      contextRows()[0]!.querySelector('button')?.click()
     })
     expect(callsTo('/settings')).toHaveLength(0)
   })
@@ -262,8 +249,9 @@ describe('Command Code context window section', () => {
     expect(inputFor('Alpha Large').value).toBe('512K')
 
     const row = resetButtonFor('Alpha Large')
-    expect(row.disabled).toBe(false)
-    await act(async () => row.click())
+    expect(row).not.toBeNull()
+    expect(row!.disabled).toBe(false)
+    await act(async () => row!.click())
 
     expect(callsTo('/settings')).toEqual([
       { path: '/settings', method: 'POST', body: { contextWindowOverrides: { 'alpha-large': null } } },
@@ -271,7 +259,7 @@ describe('Command Code context window section', () => {
     // The draft falls back to the catalog length and the row is inactive again
     // because no override is stored any more.
     expect(inputFor('Alpha Large').value).toBe('200K')
-    expect(resetButtonFor('Alpha Large').disabled).toBe(true)
+    expect(resetButtonFor('Alpha Large')).toBeNull()
   })
 
   it('restores every stored override in one request after confirmation', async () => {
@@ -279,17 +267,17 @@ describe('Command Code context window section', () => {
       enabledModelIds: ['alpha-large'],
       overrides: { 'alpha-large': 512_000, 'gamma-hidden': 64_000 },
     })
-    expect(restoreAllButton().disabled).toBe(false)
+    expect(restoreAllButton()?.disabled).toBe(false)
 
     // The user can still decline; nothing is posted then.
     confirmSpy.mockReturnValue(false)
-    await act(async () => restoreAllButton().click())
+    await act(async () => restoreAllButton()?.click())
     expect(confirmSpy).toHaveBeenCalledWith(zh.contextWindowResetAllConfirm)
     expect(callsTo('/settings')).toHaveLength(0)
 
     const posts = callsTo('/settings').length
     confirmSpy.mockReturnValue(true)
-    await act(async () => restoreAllButton().click())
+    await act(async () => restoreAllButton()?.click())
     // One request carries `null` for every stored key, including the override
     // left behind by a model that is not checked any more.
     expect(callsTo('/settings').slice(posts)).toEqual([
@@ -300,6 +288,6 @@ describe('Command Code context window section', () => {
       },
     ])
     expect(inputFor('Alpha Large').value).toBe('200K')
-    expect(restoreAllButton().disabled).toBe(true)
+    expect(restoreAllButton()).toBeNull()
   })
 })

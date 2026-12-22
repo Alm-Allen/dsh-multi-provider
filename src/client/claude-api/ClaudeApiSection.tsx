@@ -100,7 +100,7 @@ export function ClaudeApiSection(props: ClaudeApiSectionProps = {}): React.JSX.E
 
     <section className="dsha-group dshca-models">
       <div className="dsha-grouphead"><h3>{t.modelsSection}</h3><div className="dsha-actions"><button className="dsha-btn" disabled={busy !== null || status?.authenticated !== true} onClick={() => void view.refreshCatalog()}>{busy === 'catalog' ? t.refreshingCatalog : t.refreshCatalog}</button></div></div>
-      <p className="dsha-muted">{t.modelsHint}</p>
+      <p className="dsha-muted dsha-models-hint">{t.modelsHint}</p>
       {status?.catalog.error && <p className="dsha-notice">{t.catalogError}: {status.catalog.error}</p>}
       {status?.catalog.state === 'stale' && <p className="dsha-muted">{t.catalogStale}</p>}
       {models.length === 0
@@ -130,9 +130,9 @@ export function ClaudeApiSection(props: ClaudeApiSectionProps = {}): React.JSX.E
       <details className="dshca-details"><summary>{t.moreNotes}</summary><p>{t.cacheTtlNote}</p><p>{t.fastModeNote}</p><p>{t.serverCompactionNote}</p></details>
     </section>
 
-    <section className="dsha-group dshca-context">
-      <div className="dsha-grouphead"><h3>{t.contextSection}</h3></div><p className="dsha-muted">{t.contextHint}</p>
-      <ContextWindowEditor rows={enabledModels.map(model => ({ id: model.id, name: model.name, draft: view.contextDrafts[model.id] ?? '', meta: model.contextWindow !== model.defaultContextWindow ? formatCapacity(model.contextWindow) : undefined, inputLabel: model.name + ' ' + t.contextSection, hasOverride: status?.contextWindowOverrides[model.id] !== undefined, saving: view.savingModel === model.id }))} labels={{ tokens: t.tokens, save: t.save, saving: t.saving, reset: t.reset, resetAll: t.resetAll, empty: t.contextEmpty }} busy={busy !== null} overrideCount={Object.keys(status?.contextWindowOverrides ?? {}).length} metaClassName="dsha-model-meta" onDraftChange={view.setContextDraft} onCommit={id => void view.saveContextWindow(id)} onReset={id => void view.resetContextWindow(id)} onResetAll={() => void view.resetAllContextWindows().catch(() => undefined)} />
+    <section className="dsha-group dshca-context dsha-context-group">
+
+      <ContextWindowEditor title={t.contextSection} hint={t.contextHint} rows={enabledModels.map(model => ({ id: model.id, name: model.name, defaultContextWindow: model.defaultContextWindow, contextWindow: status?.contextWindowOverrides[model.id] ?? model.defaultContextWindow, draft: view.contextDrafts[model.id] ?? '', meta: model.contextWindow !== model.defaultContextWindow ? formatCapacity(model.contextWindow) : undefined, inputLabel: model.name + ' ' + t.contextSection, hasOverride: status?.contextWindowOverrides[model.id] !== undefined, saving: view.savingModel === model.id }))} labels={{ tokens: t.tokens, save: t.save, saving: t.saving, reset: t.reset, resetAll: t.resetAll, empty: t.contextEmpty }} busy={busy !== null} overrideCount={Object.keys(status?.contextWindowOverrides ?? {}).length} metaClassName="dsha-model-meta" onDraftChange={view.setContextDraft} onCommit={id => view.saveContextWindow(id)} onReset={id => void view.resetContextWindow(id)} onResetAll={() => void view.resetAllContextWindows().catch(() => undefined)} />
       {view.capacityInvalid && <div className="dsha-error">{t.invalidCapacity}</div>}
     </section>
     <LineProxySection line={CLAUDE_API_PROVIDER_ID} />

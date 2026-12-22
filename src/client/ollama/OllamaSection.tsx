@@ -264,7 +264,7 @@ export function OllamaSection(props: Props): React.ReactElement {
             {busy === 'catalog' ? t.catalogSyncing : t.catalogSync}
           </button>
         </div>
-        <p className="dsha-muted" style={{ fontSize: 12 }}>{t.modelsHint}</p>
+        <p className="dsha-muted dsha-models-hint" style={{ fontSize: 12 }}>{t.modelsHint}</p>
         <p className="dsha-muted" style={{ fontSize: 12 }}>{t.wireNote}</p>
         {status !== null && models.length === 0 && (
           <div className="dsha-empty">

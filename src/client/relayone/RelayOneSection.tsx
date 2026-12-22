@@ -127,7 +127,7 @@ export function RelayOneSection(props: RelayOneSectionProps = {}): React.JSX.Ele
 
     <section className="dsha-group dshro-models">
       <div className="dsha-grouphead"><h3>{t.modelsSection}</h3><div className="dsha-actions"><button className="dsha-btn" disabled={busy !== null || !status?.authenticated} onClick={() => void view.refreshCatalog()}>{busy === 'catalog' ? t.refreshingCatalog : t.refreshCatalog}</button></div></div>
-      <p className="dsha-muted">{t.modelsHint}</p>
+      <p className="dsha-muted dsha-models-hint">{t.modelsHint}</p>
       {status?.catalog.error && <p className="dsha-notice">{t.catalogError}: {status.catalog.error}</p>}
       {status?.catalog.state === 'stale' && <p className="dsha-muted">{t.catalogStale}</p>}
       {models.length === 0
@@ -157,9 +157,9 @@ export function RelayOneSection(props: RelayOneSectionProps = {}): React.JSX.Ele
       <details className="dshro-details"><summary>{t.moreNotes}</summary><p>{t.protocolNote}</p><p>{t.mediaNote}</p><p><a href="https://z1rry.cyou/docs" target="_blank" rel="noreferrer">{t.docs}</a><a href="https://z1rry.cyou/dashboard" target="_blank" rel="noreferrer">{t.dashboard}</a></p></details>
     </section>
 
-    <section className="dsha-group dshro-context">
-      <div className="dsha-grouphead"><h3>{t.contextSection}</h3></div><p className="dsha-muted">{t.contextHint}</p>
-      <ContextWindowEditor rows={enabledModels.map(model => ({ id: model.id, name: model.name, draft: view.contextDrafts[model.id] ?? '', meta: model.contextWindow !== model.defaultContextWindow ? formatCapacity(model.contextWindow) : undefined, inputLabel: model.name + ' ' + t.contextSection, hasOverride: status?.contextWindowOverrides[model.id] !== undefined, saving: view.savingModel === model.id }))} labels={{ tokens: t.tokens, save: t.save, saving: t.saving, reset: t.reset, resetAll: t.resetAll, empty: t.contextEmpty }} busy={busy !== null} overrideCount={Object.keys(status?.contextWindowOverrides ?? {}).length} metaClassName="dshro-model-meta" onDraftChange={view.setContextDraft} onCommit={id => void view.saveContextWindow(id)} onReset={id => void view.resetContextWindow(id)} onResetAll={() => void view.resetAllContextWindows().catch(() => undefined)} />
+    <section className="dsha-group dshro-context dsha-context-group">
+
+      <ContextWindowEditor title={t.contextSection} hint={t.contextHint} rows={enabledModels.map(model => ({ id: model.id, name: model.name, defaultContextWindow: model.defaultContextWindow, contextWindow: status?.contextWindowOverrides[model.id] ?? model.defaultContextWindow, draft: view.contextDrafts[model.id] ?? '', meta: model.contextWindow !== model.defaultContextWindow ? formatCapacity(model.contextWindow) : undefined, inputLabel: model.name + ' ' + t.contextSection, hasOverride: status?.contextWindowOverrides[model.id] !== undefined, saving: view.savingModel === model.id }))} labels={{ tokens: t.tokens, save: t.save, saving: t.saving, reset: t.reset, resetAll: t.resetAll, empty: t.contextEmpty }} busy={busy !== null} overrideCount={Object.keys(status?.contextWindowOverrides ?? {}).length} metaClassName="dshro-model-meta" onDraftChange={view.setContextDraft} onCommit={id => view.saveContextWindow(id)} onReset={id => void view.resetContextWindow(id)} onResetAll={() => void view.resetAllContextWindows().catch(() => undefined)} />
     </section>
     <LineProxySection line="relayone" />
     {view.error !== null && <div className="dsha-error">{view.error}</div>}

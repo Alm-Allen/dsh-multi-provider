@@ -11,7 +11,6 @@ import { dshHomeDir } from '../common/home.ts'
 import { t } from '../common/i18n/index.ts'
 import {
   AccountPoolCore,
-  normalizeRotationStrategy,
   type AccountPoolHooks,
   type AccountPoolRefreshOptions,
   type AccountSelectionHint,
@@ -310,7 +309,9 @@ export function parseWorkBuddyPoolData(value: unknown): WorkBuddyPoolData {
 
   const result: WorkBuddyPoolData = {
     version: 1,
-    rotationStrategy: normalizeRotationStrategy(record.rotationStrategy),
+    // WorkBuddy 号池固定用粘性会话：同一账号持续服务，保护上游前缀缓存。
+    // 旧文档里可能存着别的策略，读取时也一律归为 sticky。
+    rotationStrategy: 'sticky',
     accounts: [...collapsed.values()],
   }
   // A stored pointer names a row id that must follow the heal, or the settings document would

@@ -10,6 +10,7 @@ import { LineProxySection, type LineProxySnapshot } from './common/LineProxySect
 import { AccountPoolSection, type AccountPoolLabels } from './common/AccountPoolSection.tsx'
 import { formatPoolLabel } from './common/account-pool-labels.ts'
 import { ModelChecklist } from './common/ModelChecklist.tsx'
+import { ContextWindowEditor } from './common/ContextWindowEditor.tsx'
 import { createQuotaFollowUp, type QuotaFollowUp } from './common/quota-follow-up.ts'
 import type { AccountRotationStrategy } from '../shared/account-pool-contracts.ts'
 import { NS } from './locales.ts'
@@ -892,42 +893,39 @@ export function CodexSubscriptionSection({ t }: Props): React.JSX.Element {
             <button className="dsha-context-save dsha-context-reset" type="button" aria-label={t('imageBudget') + ' ' + t('contextWindowReset')} disabled={busy !== null || preferences?.maxImageBytes == null} onClick={() => void resetImageBudget()}>{t('contextWindowReset')}</button>
           </span>
         </div>
-        <div className="dsha-context-settings">
-          <div>
-            <strong>{t('contextWindows')}</strong>
-            <p className="dsha-muted">{t('contextWindowsHint')}</p>
-          </div>
-          {contextModels.length === 0 ? <p className="dsha-muted">{t('contextWindowsNoneEnabled')}</p> : null}
-          {contextModels.map((entry) => {
+        <ContextWindowEditor
+          title={t('contextWindows')}
+          hint={t('contextWindowsHint')}
+          rows={contextModels.map((entry) => {
             const model = entry.id
             const modelName = formatModelDisplayName(entry.name)
-            const fallback = preferences?.contextWindowOverrides?.[model] ?? entry.contextWindow
-            const draft = contextDrafts[model]
-            const parsedDraft = draft === undefined ? fallback : parseCapacity(draft, contextWindowLimitForModel(model))
-            const dirty = draft !== undefined && parsedDraft !== fallback
-            const overridden = preferences?.contextWindowOverrides?.[model] !== undefined
-            const inputId = `dsh-codex-context-${model}`
-            return <div className="dsha-context-row" key={model}>
-              <label htmlFor={inputId}>{modelName}</label>
-              <span className="dsha-capacity-control">
-                <input id={inputId} type="text" inputMode="numeric" value={draft ?? formatCapacity(fallback)} disabled={busy !== null} aria-label={modelName + ' ' + t('contextWindow')} onChange={(event) => {
-                  const value = event.currentTarget.value
-                  setContextDrafts((drafts) => ({ ...drafts, [model]: value }))
-                }} onKeyDown={(event) => {
-                  if (event.key !== 'Enter' || !dirty) return
-                  event.preventDefault()
-                  void updateContextWindow(model)
-                }} />
-                <small>{t('tokens')}</small>
-                <button className="dsha-context-save" type="button" data-model={model} aria-label={modelName + ' ' + t('saveContextWindow')} disabled={busy !== null || !dirty} onClick={() => void updateContextWindow(model)}>{t('save')}</button>
-                <button className="dsha-context-save dsha-context-reset" type="button" data-reset-model={model} aria-label={modelName + ' ' + t('contextWindowReset')} disabled={busy !== null || !overridden} onClick={() => void resetContextWindow(model)}>{t('contextWindowReset')}</button>
-              </span>
-            </div>
+            const contextWindow = preferences?.contextWindowOverrides?.[model] ?? entry.contextWindow
+            return {
+              id: model,
+              name: entry.name,
+              draft: contextDrafts[model] ?? formatCapacity(contextWindow),
+              defaultContextWindow: entry.contextWindow,
+              contextWindow,
+              inputLabel: modelName + ' ' + t('contextWindow'),
+              hasOverride: preferences?.contextWindowOverrides?.[model] !== undefined,
+              saving: busy === 'preferences',
+            }
           })}
-          <div className="dsha-actions">
-            <Button disabled={busy !== null || overrideCount === 0} onClick={resetAllContextWindows}>{t('contextWindowResetAll')}</Button>
-          </div>
-        </div>
+          labels={{
+            tokens: t('tokens'),
+            save: t('save'),
+            saving: t('save'),
+            reset: t('contextWindowReset'),
+            resetAll: t('contextWindowResetAll'),
+            empty: t('contextWindowsNoneEnabled'),
+          }}
+          busy={busy !== null}
+          overrideCount={overrideCount}
+          onDraftChange={(id, draft) => setContextDrafts((drafts) => ({ ...drafts, [id]: draft }))}
+          onCommit={(id) => updateContextWindow(id as CodexModelId)}
+          onReset={(id) => resetContextWindow(id as CodexModelId)}
+          onResetAll={() => resetAllContextWindows()}
+        />
         <label className="dsh-codex-check">
           <input type="checkbox" checked={preferences?.fastMode === true} disabled={busy !== null} onChange={(event) => updatePreferences({ fastMode: event.currentTarget.checked })} />
           <span>

@@ -82,16 +82,16 @@ export function OpenCodeZenSection(props: ZenSectionProps = {}): React.JSX.Eleme
       <div className="dsha-grouphead"><h3>{t.modelsSection}</h3><div className="dsha-actions">
         <button className="dsha-btn" disabled={busy !== null} onClick={() => void view.refreshModels()}>{busy === 'models' ? t.refreshingModels : t.refreshModels}</button>
       </div></div>
-      <p className="dsha-muted">{t.modelsHint}</p>
+      <p className="dsha-muted dsha-models-hint">{t.modelsHint}</p>
       <p className="dsha-muted dshzen-free">{t.freeModelCount.replace('{count}', String(status?.freeModelCount ?? 0))}</p>
       <ModelChecklist items={models.map(model => ({ id: model.id, name: model.name, hint: modelHint(model.free, model.hint, t.freeModelTag), enabled: model.enabled }))} busy={busy !== null} onToggle={view.toggleModel} onToggleAll={view.setAllModels} onToggleGroup={view.setModelGroup} groupByVendor labels={{ selectAll: t.selectAll, clearAll: t.clearAll, list: t.modelsSection }} />
       <p className="dsha-muted">{t.selectionHint}</p>
       {more(t.moreNotes, [t.catalogNote])}
     </section>
 
-    <section className="dsha-group dshzen-context">
-      <div className="dsha-grouphead"><h3>{t.contextSection}</h3></div><p className="dsha-muted">{t.contextHint}</p>
-      <ContextWindowEditor rows={enabledModels.map(model => ({ id: model.id, name: model.name, draft: view.contextDrafts[model.id] ?? '', meta: model.contextWindow !== model.defaultContextWindow ? formatCapacity(model.contextWindow) : undefined, inputLabel: model.name + ' ' + t.contextSection, hasOverride: status?.contextWindowOverrides[model.id] !== undefined, saving: view.savingModel === model.id }))} labels={{ tokens: t.tokens, save: t.save, saving: t.saving, reset: t.reset, resetAll: t.resetAll, empty: t.contextEmpty }} busy={busy !== null} overrideCount={Object.keys(status?.contextWindowOverrides ?? {}).length} metaClassName="dshzen-model-meta" onDraftChange={view.setContextDraft} onCommit={id => void view.saveContextWindow(id)} onReset={id => void view.resetContextWindow(id)} onResetAll={() => void view.resetAllContextWindows().catch(() => undefined)} />
+    <section className="dsha-group dshzen-context dsha-context-group">
+
+      <ContextWindowEditor title={t.contextSection} hint={t.contextHint} rows={enabledModels.map(model => ({ id: model.id, name: model.name, defaultContextWindow: model.defaultContextWindow, contextWindow: status?.contextWindowOverrides[model.id] ?? model.defaultContextWindow, draft: view.contextDrafts[model.id] ?? '', meta: model.contextWindow !== model.defaultContextWindow ? formatCapacity(model.contextWindow) : undefined, inputLabel: model.name + ' ' + t.contextSection, hasOverride: status?.contextWindowOverrides[model.id] !== undefined, saving: view.savingModel === model.id }))} labels={{ tokens: t.tokens, save: t.save, saving: t.saving, reset: t.reset, resetAll: t.resetAll, empty: t.contextEmpty }} busy={busy !== null} overrideCount={Object.keys(status?.contextWindowOverrides ?? {}).length} metaClassName="dshzen-model-meta" onDraftChange={view.setContextDraft} onCommit={id => view.saveContextWindow(id)} onReset={id => void view.resetContextWindow(id)} onResetAll={() => void view.resetAllContextWindows().catch(() => undefined)} />
     </section>
 
     <section className="dsha-group dshzen-cache">

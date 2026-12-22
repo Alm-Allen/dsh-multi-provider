@@ -171,12 +171,16 @@ export function OpenCodeGoSection({ onModelChange, loadModelDirectory }: Props):
 
     <section className="dsha-group"><div className="dsha-grouphead"><h3>{t.enhanced}</h3></div>
       <div className="dsha-pref-row"><div><strong>{t.defaultReasoningEffort}</strong><p className="dsha-muted">{t.defaultReasoningEffortHint}</p></div><select className="dsha-select" aria-label={t.defaultReasoningEffort} value={status?.defaultReasoningEffort ?? ''} disabled={busy !== null} onChange={event => { const value = event.currentTarget.value; void saveSettings({ defaultReasoningEffort: value === '' ? null : value as OpenCodeGoReasoningEffort }) }}><option value="">{t.defaultEffortAuto}</option>{offeredEfforts.map(effort => <option key={effort} value={effort}>{effortLabel(effort)}</option>)}</select></div>
-      <ContextWindowEditor
-        rows={enabledModels.map(model => ({ id: model.id, name: model.name, draft: contextDrafts[model.id] ?? formatCapacity(model.defaultContextWindow), meta: model.contextWindow > model.defaultContextWindow ? formatCapacity(model.contextWindow) : undefined, inputLabel: model.name, hasOverride: status?.contextWindowOverrides[model.id] !== undefined, saving: savingModel === model.id }))}
+
+    </section>
+
+    <section className="dsha-group dsha-context-group">
+      <ContextWindowEditor title={t.contextWindowSection} hint={t.contextWindowHint}
+        rows={enabledModels.map(model => ({ id: model.id, name: model.name, defaultContextWindow: model.defaultContextWindow, contextWindow: status?.contextWindowOverrides[model.id] ?? model.defaultContextWindow, draft: contextDrafts[model.id] ?? formatCapacity(model.defaultContextWindow), meta: model.contextWindow > model.defaultContextWindow ? formatCapacity(model.contextWindow) : undefined, inputLabel: model.name, hasOverride: status?.contextWindowOverrides[model.id] !== undefined, saving: savingModel === model.id }))}
         labels={{ tokens: t.tokens, save: t.save, saving: t.saving, reset: t.contextWindowReset, resetAll: t.contextWindowResetAll, empty: t.contextWindowNoneEnabled }}
         busy={busy !== null} overrideCount={Object.keys(status?.contextWindowOverrides ?? {}).length}
         onDraftChange={(id, draft) => setContextDrafts(current => ({ ...current, [id]: draft }))}
-        onCommit={(id) => void saveContext(id)} onReset={(id) => void resetContext(id)} onResetAll={() => void resetAllContexts()}
+        onCommit={(id) => saveContext(id)} onReset={(id) => void resetContext(id)} onResetAll={() => void resetAllContexts()}
       />
     </section>
     <LineProxySection line="opencode-go" />

@@ -101,10 +101,10 @@ function lastBody(suffix: string, method = 'POST'): unknown {
 }
 
 describe('Vercel Token Pass settings card', () => {
-  it('renders the shared split model selector with search and whole-vendor toggles', async () => {
+  it('renders the shared grouped model selector with search and whole-vendor toggles', async () => {
     await render()
     expect(container.querySelector('.dshvercel-page[data-provider="vercel-token-pass"]')).not.toBeNull()
-    expect(container.querySelector('.dsh-mcl-is-split')).not.toBeNull()
+    expect(container.querySelector('.dsh-mcl-surface')).not.toBeNull()
     const vendors = [...container.querySelectorAll('[data-vendor]')].map(node => node.getAttribute('data-vendor'))
     expect(vendors.length).toBeGreaterThanOrEqual(4)
     expect(vendors).toEqual(expect.arrayContaining(['moonshot', 'zai', 'deepseek', 'amazon']))
@@ -113,8 +113,7 @@ describe('Vercel Token Pass settings card', () => {
     expect([...container.querySelectorAll('.dsh-mcl-option')].map(node => node.getAttribute('title'))).toEqual(['zai/glm-5.3', 'zai/glm-5.3-flash'])
     await act(async () => { typeInto(container.querySelector<HTMLInputElement>('.dsh-mcl-search')!, '') })
 
-    await act(async () => { container.querySelector<HTMLButtonElement>('[data-vendor="zai"]')!.click() })
-    const groupSelectAll = container.querySelector<HTMLButtonElement>('.dsh-mcl-pane-head .dsh-mcl-action')!
+    const groupSelectAll = container.querySelector<HTMLButtonElement>('[data-vendor="zai"] .dsh-mcl-group-actions .dsh-mcl-action')!
     await act(async () => { groupSelectAll.click() })
     expect(lastBody('/settings')).toEqual({ enabledModelIds: ['moonshotai/kimi-k3', 'deepseek/deepseek-v4.1-flash', 'zai/glm-5.3', 'zai/glm-5.3-flash'] })
     expect(container.querySelector('.dshvercel-context')).not.toBeNull()

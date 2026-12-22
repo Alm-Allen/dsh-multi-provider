@@ -122,38 +122,34 @@ async function render(): Promise<void> {
 /** The context-window group, so assertions never match the model pills. */
 function contextSection(): HTMLElement {
   const section = [...container.querySelectorAll<HTMLElement>('.dsha-group')].find(
-    (group) => group.querySelector('.dsha-grouphead h3')?.textContent === zh.contextWindowSection,
+    (group) => group.querySelector('.dsha-context-editor-title')?.textContent === zh.contextWindowSection,
   )
   if (section === undefined) throw new Error('context window section is not rendered')
   return section
 }
 
 function contextRows(section: HTMLElement): HTMLElement[] {
-  return [...section.querySelectorAll<HTMLElement>('.dsha-context-row')]
+  return [...section.querySelectorAll<HTMLElement>('.dsha-context-item')]
 }
 
 function rowNames(section: HTMLElement): (string | null | undefined)[] {
-  return contextRows(section).map((row) => row.querySelector('span')?.textContent)
+  return contextRows(section).map((row) => row.querySelector('.dsha-context-model')?.textContent)
 }
 
 function contextInput(section: HTMLElement, modelName: string): HTMLInputElement | null {
   return section.querySelector<HTMLInputElement>(`input[aria-label="${modelName} context window"]`)
 }
 
-function resetButton(section: HTMLElement, modelName: string): HTMLButtonElement {
-  const button = section.querySelector<HTMLButtonElement>(
+function resetButton(section: HTMLElement, modelName: string): HTMLButtonElement | null {
+  return section.querySelector<HTMLButtonElement>(
     `button[aria-label="${modelName} ${zh.contextWindowReset}"]`,
   )
-  if (button === null) throw new Error(`no restore button for ${modelName}`)
-  return button
 }
 
-function batchButton(section: HTMLElement): HTMLButtonElement {
-  const button = [...section.querySelectorAll<HTMLButtonElement>('.dsha-actions button')].find(
+function batchButton(section: HTMLElement): HTMLButtonElement | null {
+  return [...section.querySelectorAll<HTMLButtonElement>('button')].find(
     (candidate) => candidate.textContent === zh.contextWindowResetAll,
-  )
-  if (button === undefined) throw new Error('no restore-all button')
-  return button
+  ) ?? null
 }
 
 function settingsCalls(): Array<{ url: string; body: unknown }> {
@@ -223,8 +219,8 @@ describe('WorkBuddy context window section', () => {
     expect(rowNames(section)).toEqual(['GLM-5.3', 'GLM-4.6', 'Hunyuan T1'])
     // Its draft comes from the model's default, never from an undefined entry.
     expect(contextInput(section, 'Hunyuan T1')?.value).toBe('256K')
-    // A model with no stored override cannot be restored yet.
-    expect(resetButton(section, 'Hunyuan T1').disabled).toBe(true)
+    // A model with no stored override has no restore action at all.
+    expect(resetButton(section, 'Hunyuan T1')).toBeNull()
   })
 
   it('restores one row to the catalog default', async () => {
@@ -232,10 +228,10 @@ describe('WorkBuddy context window section', () => {
     const section = contextSection()
 
     // Only the model with a stored override can be restored.
-    const reset = resetButton(section, 'GLM-5.3')
-    expect(reset.className).toBe('dsha-context-save dsha-context-reset')
+    const reset = resetButton(section, 'GLM-5.3')!
+    expect(reset.className).toContain('dsha-context-reset')
     expect(reset.disabled).toBe(false)
-    expect(resetButton(section, 'GLM-4.6').disabled).toBe(true)
+    expect(resetButton(section, 'GLM-4.6')).toBeNull()
 
     await act(async () => reset.click())
 
@@ -244,7 +240,7 @@ describe('WorkBuddy context window section', () => {
     ])
     // The row falls back to the model's own default and stops being restorable.
     expect(contextInput(section, 'GLM-5.3')?.value).toBe('128K')
-    expect(resetButton(section, 'GLM-5.3').disabled).toBe(true)
+    expect(resetButton(section, 'GLM-5.3')).toBeNull()
   })
 
   it('restores every stored override at once', async () => {
@@ -255,8 +251,8 @@ describe('WorkBuddy context window section', () => {
     await render()
     const section = contextSection()
 
-    expect(batchButton(section).disabled).toBe(false)
-    await act(async () => batchButton(section).click())
+    expect(batchButton(section)?.disabled).toBe(false)
+    await act(async () => batchButton(section)?.click())
 
     expect(confirm).toHaveBeenCalledWith(zh.contextWindowResetAllConfirm)
     expect(settingsCalls()).toEqual([
@@ -266,15 +262,15 @@ describe('WorkBuddy context window section', () => {
       },
     ])
     expect(contextInput(section, 'GLM-5.3')?.value).toBe('128K')
-    // Nothing is left to restore, so the button disables itself.
-    expect(batchButton(section).disabled).toBe(true)
+    // Nothing is left to restore, so the restore-all action is gone.
+    expect(batchButton(section)).toBeNull()
   })
 
   it('writes nothing when the user cancels the batch restore', async () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
     await render()
 
-    await act(async () => batchButton(contextSection()).click())
+    await act(async () => batchButton(contextSection())?.click())
 
     expect(confirm).toHaveBeenCalledWith(zh.contextWindowResetAllConfirm)
     expect(settingsCalls()).toEqual([])
@@ -284,6 +280,14 @@ describe('WorkBuddy context window section', () => {
     overrides = {}
     await render()
 
-    expect(batchButton(contextSection()).disabled).toBe(true)
+    expect(batchButton(contextSection())).toBeNull()
+  })
+  it('puts the catalog refresh action at the model checklist footer and drops the model-rule block', async () => {
+    await render()
+    const footer = container.querySelector('.dsh-mcl-footer')
+    expect(footer?.textContent).toContain(zh.refreshCatalog)
+    expect(footer?.querySelector('button')?.className).toContain('dsha-btn')
+    expect(container.querySelector('details[data-testid="workbuddy-model-rules"]')).toBeNull()
+    expect(container.textContent).not.toContain(zh.modelRules)
   })
 })

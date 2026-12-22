@@ -1,18 +1,18 @@
 # 订阅服务设置页重塑：最终方案
 
 > 状态：已确认的决策基线。任何后续会话改设置页前，先读本文件。
-> 入口变更：本文件写作时这张页面挂在 `settings.section`（设置栏的「订阅服务」），现已迁到插件管理页的 `plugins.bundle.config`，key 为包名 `@alm-allen/dsh-multi-provider`。页面骨架、导航状态机与卡片语言都没变，只是外壳换了；下文凡称「设置页」处，都读作这一页。
+> 入口变更：本文件写作时这张页面挂在 `settings.section`（设置栏的「订阅服务」），现已迁到主导航的「代理」栏目（`sidebar.panellist` 的 id `dsh-multi-provider`，对应 `main` keyed 槽的同名 key）。页面骨架、导航状态机与卡片语言都没变，只是外壳换了；下文凡称「设置页」处，都读作这一页。
 >
-> bundle 级而非 row 级是有意的：包页面上它在组件行之前，少一次点击。
+> 旧入口曾经注册在 bundle 级而非 row 级；迁到主导航后该入口已移除。
 > 决策来源：2026-10-06 与用户的四轮确认（Logo=复用 claude-style 品牌 SVG；数据=新增 host 聚合路由；范围=Hub 重绘+全部线路的模型列表；导航=替换式+顶部返回条）。
 
 
-> **2026-12-22 当前实现（覆盖下方旧版）：** 概览层改为「已启用优先 × 三列目录」。已启用线路在顶部的两列大卡里（44px 图标 + 供应商名 + 开关 + 箭头），其余线路进入三列目录（26px 图标 + 供应商名 + 开关）；卡片不再显示账号数、模型数、「未配置」「已停用」等注释。顶部是居中的加宽搜索框（380px 上限）：200ms 防抖、基于内存 HUB_PROVIDERS 的模糊匹配（子串、词序、首字母与轻微拼写）；管理排序入口和拖拽手柄已移除。每行代理下拉已移出概览（详情页仍有网络代理设置）。全部 30 条线路使用官方品牌资产，不再有单字占位。品牌图标统一进底砖边长 60% 的居中图稿盒并逐线缩放校准可见边界；GLM（ZCode 账号）、Step Code、Cline Pass 三个原本白字压浅底不可见的图标改为深色字形。以下第 1–5 节的卡片注释与常驻代理下拉描述是旧版，仅留作追溯。
+> **2026-12-22 当前实现（覆盖下方旧版）：** 概览层改为「已启用优先 × 三列目录」。已启用线路在顶部的两列大卡里（44px 图标 + 供应商名 + 开关 + 箭头），其余线路进入三列目录（26px 图标 + 供应商名 + 开关）；卡片不再显示账号数、模型数、「未配置」「已停用」等注释。顶部是居中的加宽搜索框（380px 上限）：200ms 防抖、基于内存 HUB_PROVIDERS 的模糊匹配（子串、词序、首字母与轻微拼写）；管理排序入口和拖拽手柄已移除。每行代理下拉已移出概览（详情页仍有网络代理设置）。全部 30 条线路使用官方品牌资产，不再有单字占位。品牌图标统一进底砖边长 60% 的居中 `contain` 图稿盒，无逐线缩放、无灰色底砖、不裁切；OpenDesign、GitHub Copilot、阿里云百炼的深色原图在暗色模式加 `darkFilter`，WorkBuddy 改用完整 App Store 图标，小米改用公司官方橙底圆角 `mi` 标志。以下第 1–5 节的卡片注释与常驻代理下拉描述是旧版，仅留作追溯。
 
 ## 1. 信息架构
 
 ```
-插件管理页（设置 › 插件 › @alm-allen/dsh-multi-provider › 包页面；plugins.bundle.config）
+主导航 · 代理（sidebar.panellist → main: dsh-multi-provider）
 ├── 概览层 HubOverview          ← 开屏页，QQ邮箱式供应商卡片列表
 └── 二级层 ProviderDetail       ← 替换式钻取，顶部返回条 + 现有 Section 原样挂载
 
@@ -174,7 +174,7 @@ export function ModelChecklist(props: {
 ### 3.3 样式
 
 - 新样式全部走 `installPluginStyle('hub', …)` / `installPluginStyle('model-checklist', …)`，不新增裸 `<style>`（`plugin-style.ts` 的所有权教训）。
-- 颜色只用 DSH token（`--dsw-alias-*`）+ 本插件既有 `--dsha-*` 派生变量；暗色主题靠 token 自动适配，不写 `[data-ds-dark-theme]` 分支，除非实测有对比度问题。
+- 颜色只用 DSH token（`--dsw-alias-*`）+ 本插件既有 `--dsha-*` 派生变量；暗色主题靠 token 自动适配。仅三张深色官方 logo 在暗色模式下用 `ProviderBrand.darkFilter`（`body[data-ds-dark-theme] .dsh-hub-brand-image`）校正对比度。
 - 开关：44×24 轨道、圆点滑动、`color-mix` 的品牌中性蓝，不用第三方开关库。
 
 ## 4. 品牌图标
@@ -188,11 +188,11 @@ export function ModelChecklist(props: {
 | 无官方资产 | Command Code 用单字标 `>_`，Ollama 用单字标 `O` | 各自品牌色 |
 | 只服务模型行的 mark | grok / deepseek / qwen 不在供应商表里，但留在 `BRAND_MARKS` 中供 `modelBrandMark()` 认模型行 | 无卡片 |
 
-逐条线路的 mark 来源、抓取日期与 sha256 记录在 `brand-icons.tsx` 的条目注释里，不在此表重复。
+供应商 logo 的来源、抓取日期与 sha256 记录在 `provider-logo-assets.ts` 和 `brand-icons.tsx` 的条目注释里，不在此表重复。
 
 统一呈现在 40×40 圆角 tile 上（`--dsw-radius-md`；底色取平台的 `--dsw-alias-card-tile-fill`，令牌缺失时回落 `color-mix` 10%，两套主题都跟随）。单字标用同色系 700 字重字母。
 
-当前实现把每枚图稿放进底砖边长 60% 的居中图稿盒（`.dsh-hub-brand-art`），再用 `BRAND_ART_ZOOM` 对自带留白的图片资产逐线缩放，使 28px 目录中可见外接边界约 17px、40px 大卡约 24px；三个白字图标（GLM、Step Code、Cline Pass）改深色字形以适配浅底砖。
+当前实现把每枚官方 logo 图片放进底砖边长 60% 的居中图稿盒（`.dsh-hub-brand-art`），统一 `object-fit: contain`，不裁切、不逐线缩放、无灰色底砖；图稿边界就是标准 60% 盒。深色模式只用 CSS 滤镜处理三张本身为深色的官方 logo（OpenDesign、GitHub Copilot、阿里云百炼，见 `ProviderBrand.darkFilter`），不是重画深色字形；WorkBuddy 用完整 App Store 图标，小米用公司官方橙底圆角 `mi` 标志。
 
 ## 5. 交互细则（与实现一一对应）
 

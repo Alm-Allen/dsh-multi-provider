@@ -234,12 +234,10 @@ describe('GLM 设置卡片', () => {
     // 图标：modelBrandMark('GLM-5.3') 命中本线路的品牌标记（不是别人的）。
     const mark = row.querySelector('svg')
     expect(mark).not.toBeNull()
-    // 标记是智谱官方 logo.svg 里那个方形标记：三条 currentColor path，第一条的起点
-    // M16.5376 认出是本线路而不是别人的。它曾是一块 <text>GLM</text> 字标——那是本地
-    // 自选的占位图形；换成官方标记后 svg 的 textContent 恒为空，所以改为按图形本身
-    // 断言，判别力比原来查字符串更强（别人的标记不会恰好是这三条 path）。
-    expect(mark?.querySelectorAll('path')).toHaveLength(3)
-    expect(mark?.querySelector('path')?.getAttribute('d')).toMatch(/^M16\.5376 /)
+    // 标记取自 dsh-claude-style 的 zai combine 锁型：GLM 的 Z 形单 path，
+    // 起点 M12.105 认出是本线路而不是别人的。
+    expect(mark?.querySelectorAll('path')).toHaveLength(1)
+    expect(mark?.querySelector('path')?.getAttribute('d')).toMatch(/^M12\.105 /)
     // 名称与描述：描述逐字取契约里的 hint，客户端不改写。
     expect(row.querySelector('.dsh-mcl-name')?.textContent).toBe(payload.models[0]!.name)
     expect(row.querySelector('.dsh-mcl-hint')?.textContent).toBe(payload.models[0]!.hint)
@@ -601,10 +599,11 @@ describe('hub 卡片（进入入口）', () => {
     const card = [...container!.querySelectorAll<HTMLElement>('.dsh-hub-card')]
       .find((entry) => entry.querySelector('.dsh-hub-card-name')?.textContent === GLM_CODING_PLAN_PROVIDER_NAME)!
     expect(card).not.toBeNull()
-    // 图标：本线路的品牌标记——同样按图形断言（理由见上面模型行那条）。
-    const tile = card.querySelector('.dsh-hub-brand-tile svg')
-    expect(tile?.querySelectorAll('path')).toHaveLength(3)
-    expect(tile?.querySelector('path')?.getAttribute('d')).toMatch(/^M16\.5376 /)
+    // 图标：本线路的官方 logo 图片，统一 60% 图稿盒 contain。
+    const tile = card.querySelector('.dsh-hub-brand-tile img')
+    expect(tile?.getAttribute('src')).toMatch(/^data:image\/png;base64,/)
+    expect((tile as HTMLElement | null)?.style.objectFit).toBe('contain')
+    expect(card.querySelector('.dsh-hub-brand-tile svg')).toBeNull()
     // 名称取契约里的显示名。
     expect(card.querySelector('.dsh-hub-card-name')?.textContent).toBe(GLM_CODING_PLAN_PROVIDER_NAME)
     // 混合版只留 logo + 名称：旧的「2 个账号 · 3/4 个模型可用」注记整个移除。

@@ -134,18 +134,16 @@ async function render(): Promise<void> {
 }
 
 describe('CodeArts settings UI', () => {
-  it('renders the shared account pool and vendor-grouped model selector without a second sign-in section', async () => {
+  it('renders the shared account pool and grouped native-style model selector without a second sign-in section', async () => {
     await render()
     expect(container.querySelectorAll('.dsha-account-card')).toHaveLength(1)
-    expect(container.querySelector('.dsh-mcl-is-split')).not.toBeNull()
+    expect(container.querySelector('.dsh-mcl-surface')).not.toBeNull()
     expect(container.querySelector('.dsh-mcl-search')).not.toBeNull()
     expect(container.querySelector('[data-vendor="zai"]')).not.toBeNull()
     expect(container.querySelector('[data-vendor="deepseek"]')).not.toBeNull()
-    // 分栏视图默认打开第一个厂商，与共享选择器一致
-    expect(container.querySelectorAll('.dsh-mcl-option')).toHaveLength(1)
-    await act(async () => { container.querySelector<HTMLButtonElement>('[data-vendor="deepseek"]')!.click() })
-    expect(container.querySelectorAll('.dsh-mcl-option')).toHaveLength(1)
-    expect(container.querySelector('.dsh-mcl-option')?.getAttribute('title')).toBe('deepseek-v4.1-flash')
+    // 所有厂商组同时展开成一列，不再需要侧栏切换。
+    expect([...container.querySelectorAll('.dsh-mcl-option')].map((node) => node.getAttribute('title')))
+      .toEqual(['GLM-5.2', 'deepseek-v4.1-flash'])
     expect(container.querySelectorAll('.dsha-grouphead button')).toHaveLength(2)
     const headings = [...container.querySelectorAll('h3')].map((heading) => heading.textContent ?? '')
     expect(headings.filter((heading) => heading.includes('账号管理'))).toHaveLength(1)
@@ -178,7 +176,6 @@ describe('CodeArts settings UI', () => {
 
   it('toggles a model through the settings route and keeps the grouped selector in sync', async () => {
     await render()
-    await act(async () => { container.querySelector<HTMLButtonElement>('[data-vendor="deepseek"]')!.click() })
     const option = [...container.querySelectorAll<HTMLButtonElement>('.dsh-mcl-option')]
       .find((button) => button.getAttribute('title') === 'deepseek-v4.1-flash')!
     await act(async () => option.click())
@@ -193,10 +190,7 @@ describe('CodeArts settings UI', () => {
 
   it('batch-toggles the models of one vendor from the grouped selector', async () => {
     await render()
-    await act(async () => {
-      container.querySelector<HTMLButtonElement>('[data-vendor="deepseek"]')!.click()
-    })
-    const paneActions = () => [...container.querySelectorAll<HTMLButtonElement>('.dsh-mcl-pane-head .dsh-mcl-action')]
+    const paneActions = () => [...container.querySelectorAll<HTMLButtonElement>('[data-vendor="deepseek"] .dsh-mcl-group-actions .dsh-mcl-action')]
     await act(async () => { paneActions().find((button) => button.textContent === '全选')!.click() })
     await act(async () => { await new Promise((resolve) => window.setTimeout(resolve, 0)) })
     expect(calls.filter((entry) => entry.url.endsWith('/settings')).at(-1)?.body)

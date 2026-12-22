@@ -593,7 +593,7 @@ export function ClinePassSection(props: Props): React.ReactElement {
             {busy === 'catalog' ? t.catalogSyncing : t.catalogSync}
           </button>
         </div>
-        <p className="dsha-muted" style={{ fontSize: 12 }}>{t.modelsHint}</p>
+        <p className="dsha-muted dsha-models-hint" style={{ fontSize: 12 }}>{t.modelsHint}</p>
         <form
           className="dshcp-search-row"
           onSubmit={(event) => {
@@ -681,15 +681,12 @@ export function ClinePassSection(props: Props): React.ReactElement {
         )}
       </section>
 
-      <section className="dsha-group">
-        <div className="dsha-grouphead">
-          <h3>{t.contextSection}</h3>
-        </div>
-        <p className="dsha-muted" style={{ fontSize: 12 }}>{t.contextHint}</p>
-        <ContextWindowEditor
+      <section className="dsha-group dsha-context-group">
+
+        <ContextWindowEditor title={t.contextSection} hint={t.contextHint}
           rows={enabledModels.map((model) => ({
             id: model.id,
-            name: model.name,
+            name: model.name, defaultContextWindow: model.defaultContextWindow, contextWindow: model.contextWindowOverride ?? model.defaultContextWindow,
             draft: drafts[model.id] ?? formatCapacity(model.contextWindow),
             ...(model.contextWindowOverride === undefined ? {} : { meta: `· ${t.contextOverridden}` }),
             hasOverride: model.contextWindowOverride !== undefined,

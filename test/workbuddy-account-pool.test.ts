@@ -498,7 +498,7 @@ describe('WorkBuddy pool scheduling', () => {
     await pool.addAccount(credential(2))
 
     expect((await pool.getEffectiveCredential(new Set(), fetch, 'model-a')).account.id).toBe('cn:u2')
-    expect((await pool.getEffectiveCredential(new Set(), fetch, 'model-b')).account.id).toBe('cn:u1')
+    expect((await pool.getEffectiveCredential(new Set(), fetch, 'model-b')).account.id).toBe('cn:u2')
     expect(await pool.hasAnotherAvailableAccountFor(new Set(), 'model-a')).toBe(true)
 
     rules.splice(0, 1, { id: 'only', name: 'Only', mode: 'allow', modelIds: ['model-b'], accountIds: ['cn:u2'] })
@@ -632,7 +632,7 @@ describe('WorkBuddy pool scheduling', () => {
     expect(second.account.id).not.toBe(first.account.id)
   })
 
-  it('spreads requests over the pool under round-robin', async () => {
+  it('keeps sticky-session selection even after a legacy round-robin strategy write', async () => {
     const dir = await makeAuthDir({})
     const store = createWorkBuddyStore(dir)
     const { pool } = makePool(store)
@@ -646,7 +646,7 @@ describe('WorkBuddy pool scheduling', () => {
       seen.push(account.id)
       // getEffectiveAccount records lastUsedAt, so the next pick is the other one.
     }
-    expect(new Set(seen).size).toBe(2)
+    expect(seen).toEqual(['cn:u1', 'cn:u1'])
   })
 })
 

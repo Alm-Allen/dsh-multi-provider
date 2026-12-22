@@ -41,6 +41,7 @@ export const dictionary: OpenCodeGoDict = {
   effortXhigh: 'Очень высокий',
   effortMax: 'Максимальный',
   contextWindowHint: 'По умолчанию используется длина из каталога; для каждой модели её можно изменить.',
+  contextWindowSection: 'Контекстное окно модели',
   contextWindowReset: 'Сбросить',
   contextWindowResetAll: 'Сбросить все',
   contextWindowResetAllConfirm: 'Вернуть всем моделям контекстное окно из каталога?',

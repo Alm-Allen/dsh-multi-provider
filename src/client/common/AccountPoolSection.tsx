@@ -83,6 +83,14 @@ export interface AccountPoolSectionProps<
    * happens. Absent means yes, which is every line that adopted the pool.
    */
   showStrategy?: boolean
+  /**
+   * Hide the shared "account pool (n)" heading.  A line that moves the heading
+   * out of this shared card can still show its own controls without leaving an
+   * orphaned title.
+   */
+  hideHeading?: boolean
+  /** Optional control rendered at the start of the heading row. */
+  headerStart?: ReactNode
 }
 
 /** Format one account timestamp the way every tab renders it. */
@@ -172,14 +180,17 @@ export function AccountPoolSection<TAccount extends PoolAccountSummaryDto = Pool
   return (
     <section className="dsha-group" data-hub-detail-category="accounts">
       <div className="dsha-grouphead">
-        <h3>
-          {t.accountPool}
-          {accounts.length > 0 && (
-            <span className="dsha-muted" style={{ fontWeight: 400, marginLeft: 8 }}>
-              （{formatPoolLabel(t.accountCount, { count: accounts.length })}）
-            </span>
-          )}
-        </h3>
+        {props.headerStart}
+        {props.hideHeading !== true && (
+          <h3>
+            {t.accountPool}
+            {accounts.length > 0 && (
+              <span className="dsha-muted" style={{ fontWeight: 400, marginLeft: 8 }}>
+                （{formatPoolLabel(t.accountCount, { count: accounts.length })}）
+              </span>
+            )}
+          </h3>
+        )}
         {props.renderLoginActions !== undefined ? props.renderLoginActions() : (
           <button className="dsha-btn dsha-btn-primary" disabled={props.busy !== null} onClick={props.onLogin}>
             {props.loginBusyLabel || t.addAccount}

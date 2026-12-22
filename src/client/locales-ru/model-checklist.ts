@@ -6,6 +6,7 @@ export const dictionary: Record<ModelChecklistLocaleKey, string> = {
   enabledGroup: 'Включённые',
   otherGroup: 'Другие',
   searchPlaceholder: 'Поиск моделей или провайдеров…',
+  clearSearch: 'Очистить поиск',
   noMatches: 'Подходящих моделей не найдено',
   groupsNav: 'Провайдеры моделей',
 }

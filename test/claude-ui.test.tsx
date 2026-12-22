@@ -237,12 +237,21 @@ describe('claude model and context settings', () => {
   })
 
   it('posts a number to save a context window and null to restore the default', async () => {
-    const { node, fetchMock } = await mountSection(status({
-      contextWindowOverrides: { 'claude-opus-4-6': 500_000 },
-      models: status().models.map((model) => model.id === 'claude-opus-4-6'
-        ? { ...model, contextWindow: 500_000 }
-        : model),
-    }))
+    const withOverride = (value: number | null) => {
+      const overrides: Record<string, number> = value === null ? {} : { 'claude-opus-4-6': value }
+      return status({
+        contextWindowOverrides: overrides,
+        models: status().models.map((model) => model.id === 'claude-opus-4-6'
+          ? { ...model, contextWindow: value ?? model.defaultContextWindow }
+          : model),
+      })
+    }
+    const { node, fetchMock } = await mountSection(withOverride(500_000), (url, init) => {
+      if (!url.endsWith('/claude/api/settings') || init?.method !== 'POST') return undefined
+      const body = JSON.parse(String(init.body)) as { contextWindowOverrides?: Record<string, number | null> }
+      const value = body.contextWindowOverrides?.['claude-opus-4-6']
+      return value === undefined ? undefined : Response.json({ ok: true, value: withOverride(value) })
+    })
 
     const input = node.querySelector<HTMLInputElement>(`input[aria-label="Claude Opus 4.6 context window"]`)
     expect(input?.value).toBe('500K')
@@ -252,8 +261,9 @@ describe('claude model and context settings', () => {
       input!.dispatchEvent(new Event('input', { bubbles: true }))
     })
     await act(async () => {
-      node.querySelector<HTMLButtonElement>('.dsha-context-row .dsha-context-save')?.click()
+      node.querySelector<HTMLButtonElement>('.dsha-context-footer-button.is-primary')?.click()
     })
+    await act(async () => { await Promise.resolve() })
     let call = fetchMock.mock.calls.find((entry) => String(entry[0]).endsWith('/claude/api/settings'))
     expect(JSON.parse(String(call?.[1]?.body))).toEqual({
       contextWindowOverrides: { 'claude-opus-4-6': 1_000_000 },

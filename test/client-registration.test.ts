@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 
 /**
@@ -19,6 +20,8 @@ vi.mock('@deepseek-ai/dsh-client-ui-primitives', () => ({
 import { CODEX_MODEL_CATALOG } from '../src/shared/model-catalog.ts'
 import { CodexSubscriptionSection, parseCapacity } from '../src/client/CodexSubscriptionSection.tsx'
 import { ProviderHubSection } from '../src/client/ProviderHubSection.tsx'
+import { ProviderHubPage } from '../src/client/ProviderHubPage.tsx'
+import { ProviderPanelIcon } from '../src/client/ProviderPanelIcon.tsx'
 import { apply, inject } from '../src/client/index.tsx'
 import { zh } from '../src/client/locales.ts'
 import { HUB_PROVIDERS, hubCardName } from '../src/client/hub/providers.tsx'
@@ -137,13 +140,13 @@ describe('client registration', () => {
       // editing a count in a test about rendering.
       expect(modelChecks).toHaveLength(CODEX_MODEL_CATALOG.length)
       // One row per checked model, so checking everything shows the whole catalog.
-      expect(container.querySelectorAll('.dsha-context-row')).toHaveLength(CODEX_MODEL_CATALOG.length)
+      expect(container.querySelectorAll('.dsha-context-item')).toHaveLength(CODEX_MODEL_CATALOG.length)
       await act(async () => {
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, '5')
         input!.dispatchEvent(new Event('input', { bubbles: true }))
       })
       expect(input?.value).toBe('5')
-      const save = container.querySelector<HTMLButtonElement>(`button[data-model="${model}"]`)
+      const save = container.querySelector<HTMLButtonElement>('.dsha-context-editor .dsha-context-footer-button.is-primary')
       expect(save).not.toBeNull()
       expect(save?.disabled).toBe(false)
       await act(async () => save?.click())
@@ -207,10 +210,11 @@ describe('client registration', () => {
     const harness = await mountCodexSection({ visibleModelIds: ['gpt-5.6-sol', 'gpt-5.6-terra'] })
     try {
       const { container, fetchMock } = harness
-      expect([...container.querySelectorAll('.dsha-context-row label')].map((label) => label.textContent)).toEqual(['5.6 Sol', '5.6 Terra'])
+      expect([...container.querySelectorAll('.dsha-context-item .dsha-context-model')].map((label) => label.textContent)).toEqual(['5.6 Sol', '5.6 Terra'])
       expect(container.querySelector('input[aria-label="6 Astra 上下文窗口"]')).toBeNull()
       // Nothing is overridden yet, so there is nothing to restore.
-      expect(container.querySelector<HTMLButtonElement>('.dsha-context-settings .dsha-actions button')?.disabled).toBe(true)
+      expect(container.querySelector('.dsha-context-editor .dsha-context-reset')).toBeNull()
+      expect([...container.querySelectorAll('.dsha-context-editor button')].some(button => button.textContent === zh.contextWindowResetAll)).toBe(false)
 
       const astraCheck = container.querySelector<HTMLButtonElement>('.dsh-mcl-option[title="gpt-6-astra"]')
       expect(astraCheck?.getAttribute('aria-checked')).toBe('false')
@@ -220,7 +224,7 @@ describe('client registration', () => {
       })
       // The freshly checked model gets a row showing its catalog value, not an empty box.
       expect(container.querySelector<HTMLInputElement>('input[aria-label="6 Astra 上下文窗口"]')?.value).toBe('272K')
-      expect(container.querySelectorAll('.dsha-context-row')).toHaveLength(3)
+      expect(container.querySelectorAll('.dsha-context-item')).toHaveLength(3)
     } finally {
       await harness.teardown()
     }
@@ -234,16 +238,16 @@ describe('client registration', () => {
     try {
       const { container, fetchMock } = harness
       expect(container.querySelector<HTMLInputElement>('input[aria-label="5.6 Sol 上下文窗口"]')?.value).toBe('500K')
-      const modified = container.querySelector<HTMLButtonElement>('button[data-reset-model="gpt-5.6-sol"]')
-      const untouched = container.querySelector<HTMLButtonElement>('button[data-reset-model="gpt-5.6-terra"]')
+      const modified = container.querySelector<HTMLButtonElement>('button[aria-label="5.6 Sol 恢复默认"]')
+      const untouched = container.querySelector<HTMLButtonElement>('button[aria-label="5.6 Terra 恢复默认"]')
       expect(modified?.className).toContain('dsha-context-reset')
       expect(modified?.disabled).toBe(false)
-      expect(untouched?.disabled).toBe(true)
+      expect(untouched).toBeNull()
 
       await act(async () => modified?.click())
       expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body))).toEqual({ contextWindowOverrides: { 'gpt-5.6-sol': null } })
       expect(container.querySelector<HTMLInputElement>('input[aria-label="5.6 Sol 上下文窗口"]')?.value).toBe('272K')
-      expect(container.querySelector<HTMLButtonElement>('button[data-reset-model="gpt-5.6-sol"]')?.disabled).toBe(true)
+      expect(container.querySelector<HTMLButtonElement>('button[aria-label="5.6 Sol 恢复默认"]')).toBeNull()
     } finally {
       await harness.teardown()
     }
@@ -260,7 +264,7 @@ describe('client registration', () => {
     })
     try {
       const { container, fetchMock } = harness
-      const resetAll = container.querySelector<HTMLButtonElement>('.dsha-context-settings .dsha-actions button')
+      const resetAll = [...container.querySelectorAll<HTMLButtonElement>('.dsha-context-editor button')].find((button) => button.textContent === zh.contextWindowResetAll)
       expect(resetAll?.textContent).toBe(zh.contextWindowResetAll)
       expect(resetAll?.disabled).toBe(false)
       await act(async () => resetAll?.click())
@@ -268,16 +272,17 @@ describe('client registration', () => {
       expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body))).toEqual({
         contextWindowOverrides: { 'gpt-5.6-sol': null, 'gpt-5.4': null },
       })
-      expect(resetAll?.disabled).toBe(true)
+      expect([...container.querySelectorAll<HTMLButtonElement>('.dsha-context-editor button')].find((button) => button.textContent === zh.contextWindowResetAll)).toBeUndefined()
     } finally {
       await harness.teardown()
       window.confirm = originalConfirm
     }
   })
 
-  it('contributes the subscription hub on the Plugins page and the MOSBRIDGE composer balance slot', () => {
+  it('contributes the subscription hub as the 代理 global panel and the MOSBRIDGE composer balance slot', () => {
     const injectedSlots: string[] = []
     const registrations: Array<Record<string, unknown>> = []
+    const slotComponents: Array<{ name: unknown; component: unknown }> = []
     const localeNamespaces: string[] = []
     const disposers: Array<() => void> = []
     const directoryStore = {}
@@ -297,8 +302,9 @@ describe('client registration', () => {
           injectedSlots.push(name)
           disposers.push(callback())
         },
-        register(options: Record<string, unknown>) {
+        register(options: Record<string, unknown>, component?: unknown) {
           registrations.push(options)
+          if (component !== undefined) slotComponents.push({ name: options.name, component })
           return () => undefined
         },
       },
@@ -317,21 +323,23 @@ describe('client registration', () => {
 
     // MOSBRIDGE, WorkBuddy and Qwen balances sit in the ambient status-bar dock next
     // to activity and usage; the only remaining toolbar contribution is Vercel's quota.
-    expect(injectedSlots).toEqual(['plugins.bundle.config', 'conversation.composer.dock', 'conversation.composer.dock', 'conversation.composer.dock', 'conversation.input.right'])
-    // Settings no longer carries a section of its own: every line lives in this
-    // bundle, so their controls live on the bundle's own page on the Plugins page.
+    expect(injectedSlots).toEqual(['main', 'sidebar.panellist', 'conversation.composer.dock', 'conversation.composer.dock', 'conversation.composer.dock', 'conversation.input.right'])
+    // The hub is a global panel reached from the sidebar: its id is shared by
+    // the sidebar entry and the main keyed slot, with Plugins (order 0) before it.
     expect(registrations.filter((registration) => registration.name === 'settings.section')).toEqual([])
-    // The key is the bundle's package name: a bundle-level page sits above the
-    // component rows, so the settings are one click from the package card. The
-    // row keys the page reads back from the patch are `<package>#<row id>`, which
-    // is not what this registration answers to.
-    expect(registrations.filter((registration) => registration.name === 'plugins.bundle.config')).toEqual([
-      expect.objectContaining({
-        name: 'plugins.bundle.config',
-        key: '@alm-allen/dsh-multi-provider',
-      }),
-    ])
+    expect(registrations.filter((registration) => registration.name === 'plugins.bundle.config')).toEqual([])
     expect(registrations.filter((registration) => registration.name === 'plugins.row.config')).toEqual([])
+    expect(registrations.filter((registration) => registration.name === 'main')).toEqual([
+      expect.objectContaining({ name: 'main', key: 'dsh-multi-provider', locale: 'dsh-multi-provider' }),
+    ])
+    const providerEntry = registrations.find((registration) => registration.name === 'sidebar.panellist')
+    expect(providerEntry).toEqual(expect.objectContaining({
+      name: 'sidebar.panellist', id: 'dsh-multi-provider', order: 5, locale: 'dsh-multi-provider',
+    }))
+    expect((providerEntry?.label as () => string)()).toBe('代理')
+    expect(slotComponents.find((slot) => slot.name === 'sidebar.panellist')?.component).toBe(ProviderPanelIcon)
+    expect(slotComponents.find((slot) => slot.name === 'main')?.component).toEqual(expect.any(Function))
+    expect(document.querySelector('style[data-plugin-css="@alm-allen/dsh-multi-provider/hub"]')?.textContent).toContain('.dsh-hub-panel-scroll')
     const quota = registrations.find((registration) => registration.name === 'conversation.composer.dock' && registration.id === 'relayone-quota')
     expect(quota).toEqual(expect.objectContaining({
       name: 'conversation.composer.dock', id: 'relayone-quota', order: 2, locale: 'dsh-relayone',
@@ -361,6 +369,21 @@ describe('client registration', () => {
     expect(inject).not.toContain('configForms')
     expect(document.querySelector('style[data-plugin="@alm-allen/dsh-multi-provider"]')).not.toBeNull()
     for (const dispose of disposers.reverse()) dispose()
+  })
+
+  it('gives the 代理 global panel its own heading, scroll shell and sidebar icon', () => {
+    const t = ((key: keyof typeof zh) => zh[key]) as never
+    const pageMarkup = renderToStaticMarkup(createElement(ProviderHubPage, { t } as never))
+    expect(pageMarkup).toContain('data-testid="provider-hub-page"')
+    expect(pageMarkup).toContain('<h1>代理</h1>')
+    expect(pageMarkup).toContain('dsh-hub-panel-scroll')
+    expect(pageMarkup).toContain('dsh-hub-overview')
+
+    const iconMarkup = renderToStaticMarkup(createElement(ProviderPanelIcon, { size: 18, active: true } as never))
+    expect(iconMarkup).toContain('width="18"')
+    expect(iconMarkup).toContain('height="18"')
+    expect(iconMarkup).toContain('data-icon="dsh-multi-provider-panel"')
+    expect(iconMarkup).toContain('aria-hidden="true"')
   })
 
   it('hosts every subscription provider behind an overview hub on one plugin page', async () => {
@@ -582,6 +605,11 @@ describe('client registration', () => {
         expect(visibleSettingHints.length).toBeGreaterThan(0)
         expect(visibleSettingHints.every((hint) => hint.getAttribute('data-dsh-info-hint') === hint.textContent?.trim())).toBe(true)
         expect(visibleSettingHints.every((hint) => hint.getAttribute('tabindex') === '0')).toBe(true)
+        const visibleModelHints = [...container.querySelectorAll<HTMLElement>('.dsh-hub-detail-body .dsha-models-hint')]
+          .filter((hint) => (hint.textContent?.trim() ?? '') !== '')
+        expect(visibleModelHints.length).toBeGreaterThan(0)
+        expect(visibleModelHints.every((hint) => hint.getAttribute('data-dsh-info-hint') === hint.textContent?.trim())).toBe(true)
+        expect(visibleModelHints.every((hint) => hint.getAttribute('tabindex') === '0')).toBe(true)
         expect(fetchMock.mock.calls.some((call) => String(call[0]).startsWith(apiPrefix))).toBe(true)
         await act(async () => { container.querySelector<HTMLButtonElement>('.dsh-hub-back')?.click() })
         expect(container.querySelector('.dsh-hub-overview')).not.toBeNull()

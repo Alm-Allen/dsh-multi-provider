@@ -4,7 +4,9 @@ import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { HubOverview, cardAnnotation, HUB_SEARCH_DEBOUNCE_MS, fuzzyMatchProvider, HUB_PROVIDER_ORDER_STORAGE_KEY } from '../src/client/hub/HubOverview.tsx'
-import { BrandTile, BRAND_ART_RATIO } from '../src/client/hub/brand-icons.tsx'
+import { BrandTile, BRAND_ART_RATIO, PROVIDER_BRANDS } from '../src/client/hub/brand-icons.tsx'
+import { PROVIDER_LOGOS } from '../src/client/hub/provider-logo-assets.ts'
+import { WORKBUDDY_LOGO_SRC } from '../src/client/hub/workbuddy-logo.ts'
 import { HUB_PROVIDERS, hubCardName } from '../src/client/hub/providers.tsx'
 import { zh } from '../src/client/locales.ts'
 import type { HubOverviewDto, HubProviderSummaryDto } from '../src/shared/hub-contracts.ts'
@@ -75,13 +77,11 @@ describe('the Qoder card mark', () => {
 describe('the OpenDesign card mark', () => {
   it('renders the official logo-mark and no monogram', () => {
     const markup = renderToStaticMarkup(<BrandTile id="opendesign" />)
-    // The vendor's own logo-mark, inlined as currentColor SVG geometry with its
-    // provenance recorded beside the constant. A letter tile would read as an
-    // unfinished placeholder next to the other vendors' artwork.
-    expect(markup).toContain('<svg')
-    expect(markup).toContain('M49.8906 29.7598')
+    expect(markup).toContain('data:image/svg+xml;base64,')
+    expect(markup).toContain('dsh-hub-brand-image')
     expect(markup).not.toContain('dsh-hub-brand-mono')
-    expect(markup).toContain('#EFF8E9')
+    expect(markup).toContain('--dsh-hub-brand:#EFF8E9')
+    expect(markup).toContain('--dsh-hub-brand-dark-filter:invert(1)')
   })
 })
 
@@ -94,13 +94,14 @@ describe('the Claude API card', () => {
     expect(ids.indexOf('claude-api')).toBe(ids.indexOf('claude') + 1)
   })
 
-  it('shares the Claude mark, color and tile instead of new artwork or a monogram', () => {
+  it('shares the official Claude logo, tile and dark contrast with its API sibling', () => {
     const markup = renderToStaticMarkup(<BrandTile id="claude-api" />)
     expect(markup).toBe(renderToStaticMarkup(<BrandTile id="claude" />))
-    expect(markup).toContain('<svg')
-    expect(markup).toContain('#D97757')
+    expect(markup).toContain('dsh-hub-brand-image')
+    expect(markup).toContain('data:image/svg+xml;base64,')
+    expect(markup).toContain('--dsh-hub-brand:#D97757')
     expect(markup).not.toContain('dsh-hub-brand-mono')
-    expect(markup).not.toContain('dsh-hub-brand-image')
+    expect(PROVIDER_BRANDS['claude-api'].image?.src).toBe(PROVIDER_BRANDS.claude.image?.src)
   })
 })
 
@@ -122,12 +123,39 @@ describe('brand artwork sizing', () => {
     }
   })
 
-  it('calibrates assets with extra whitespace and keeps the three white-on-light marks readable', () => {
-    expect(renderToStaticMarkup(<BrandTile id="qoder" size={28} />)).toContain('transform:scale(1.36)')
-    expect(renderToStaticMarkup(<BrandTile id="chatgpt" size={28} />)).not.toContain('transform:scale')
-    expect(renderToStaticMarkup(<BrandTile id="glm-coding-plan" size={28} />)).toContain('style="color:#3859FF"')
-    expect(renderToStaticMarkup(<BrandTile id="step-code" size={28} />)).toContain('style="color:#1d1d1d"')
-    expect(renderToStaticMarkup(<BrandTile id="cline-pass" size={28} />)).toContain('style="color:#343B42"')
+  it('uses the same 60% contain box for every official logo with no per-brand zoom or crop', () => {
+    for (const provider of HUB_PROVIDERS) {
+      const markup = renderToStaticMarkup(<BrandTile id={provider.id} size={28} />)
+      expect(markup).toContain('dsh-hub-brand-image')
+      expect(markup).toContain('object-fit:contain')
+      expect(markup).not.toContain('object-fit:cover')
+      expect(markup).not.toContain('transform:scale')
+      expect(PROVIDER_BRANDS[provider.id].mark).toBeUndefined()
+    }
+    expect(renderToStaticMarkup(<BrandTile id="qianwen-token-plan" size={28} />)).not.toContain('transform:scale')
+  })
+
+  it('applies dark-theme filters only to the official logos that need one', () => {
+    expect(renderToStaticMarkup(<BrandTile id="opendesign" size={28} />)).toContain('--dsh-hub-brand-dark-filter:invert(1)')
+    expect(renderToStaticMarkup(<BrandTile id="copilot" size={28} />)).toContain('--dsh-hub-brand-dark-filter:invert(1)')
+    expect(renderToStaticMarkup(<BrandTile id="alibaba-token-plan" size={28} />)).toContain('--dsh-hub-brand-dark-filter:brightness(7)')
+    expect(renderToStaticMarkup(<BrandTile id="chatgpt" size={28} />)).toContain('--dsh-hub-brand-dark-filter:none')
+  })
+
+  it('uses the WorkBuddy product logo rather than a model-brand mark', () => {
+    expect(PROVIDER_BRANDS.workbuddy.image?.src).toBe(WORKBUDDY_LOGO_SRC)
+    expect(PROVIDER_BRANDS.workbuddy.mark).toBeUndefined()
+    expect(renderToStaticMarkup(<BrandTile id="workbuddy" size={28} />)).toContain('object-fit:contain')
+  })
+
+  it('uses Xiaomi corporate rounded-square mi logo for the Xiaomi line', () => {
+    expect(PROVIDER_BRANDS['xiaomi-mimo'].image?.src).toBe(PROVIDER_LOGOS.xiaomi)
+    expect(PROVIDER_BRANDS['xiaomi-mimo'].mark).toBeUndefined()
+    expect(PROVIDER_LOGOS.xiaomi).toMatch(/^data:image\/png;base64,/)
+    const bytes = Buffer.from(PROVIDER_LOGOS.xiaomi.split(',')[1], 'base64')
+    expect(bytes.length).toBe(4594)
+    expect(bytes.readUInt32BE(16)).toBe(196)
+    expect(bytes.readUInt32BE(20)).toBe(196)
   })
 })
 

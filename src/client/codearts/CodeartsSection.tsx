@@ -114,7 +114,7 @@ export function CodeartsSection({ onModelChange }: CodeartsSectionProps = {}): R
           {busy === 'catalog' ? t.refreshingCatalog : t.refreshCatalog}
         </button>
       </div>
-      <p className="dsha-muted">{t.modelsHint}</p>
+      <p className="dsha-muted dsha-models-hint">{t.modelsHint}</p>
       {view.models.length === 0
         ? <div className="dsha-empty">{t.modelsUnavailable}</div>
         : <ModelChecklist
@@ -133,13 +133,12 @@ export function CodeartsSection({ onModelChange }: CodeartsSectionProps = {}): R
           />}
     </section>
 
-    <section className="dsha-group">
-      <div className="dsha-grouphead"><h3>{t.contextWindowSection}</h3></div>
-      <p className="dsha-muted">{t.contextWindowHint}</p>
-      <ContextWindowEditor
+    <section className="dsha-group dsha-context-group">
+
+      <ContextWindowEditor title={t.contextWindowSection} hint={t.contextWindowHint}
         rows={view.contextModels.map((model) => ({
           id: model.id,
-          name: model.name,
+          name: model.name, defaultContextWindow: model.defaultContextWindow, contextWindow: status?.contextWindowOverrides[model.id] ?? model.defaultContextWindow,
           draft: contextDrafts[model.id] ?? '',
           meta: model.defaultContextWindow < model.contextWindow ? formatCapacity(model.contextWindow) : undefined,
           inputLabel: model.name + ' ' + t.contextWindowSection,
@@ -154,7 +153,7 @@ export function CodeartsSection({ onModelChange }: CodeartsSectionProps = {}): R
         overrideCount={view.overrideCount}
         metaClassName="dshcodearts-model-meta"
         onDraftChange={view.setContextDraft}
-        onCommit={(id) => void view.saveContextWindow(id)}
+        onCommit={(id) => view.saveContextWindow(id)}
         onReset={(id) => void view.resetContextWindow(id)}
         onResetAll={() => void view.resetAllContextWindows()}
       />

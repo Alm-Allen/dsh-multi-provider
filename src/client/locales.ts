@@ -7,7 +7,7 @@ export const zh = {
   // labels live in one place and are translated through this tab's dictionary.
   ...accountPoolZh,
   title: 'ChatGPT',
-  hubTitle: '订阅服务',
+  hubTitle: '代理',
   hubSummary: '十五条订阅线路的登录、号池、模型与额度都在这里调。',
   intro: '使用 ChatGPT 账号登录，在 DSH 中使用订阅可用的模型。',
   account: '账号',
@@ -275,7 +275,7 @@ export const zh = {
 export const en: Record<keyof typeof zh, string> = {
   ...accountPoolEn,
   title: 'ChatGPT',
-  hubTitle: 'Subscriptions',
+  hubTitle: 'Providers',
   hubSummary: 'Sign-in, account pools, models and quota for all fifteen subscription lines are adjusted here.',
   intro: 'Sign in with ChatGPT to use models available to your subscription in DSH.',
   account: 'Account',

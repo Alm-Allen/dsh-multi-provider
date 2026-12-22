@@ -351,15 +351,12 @@ export function ClaudeSection({ onModelChange, loadModelDirectory }: ClaudeSecti
         ))}
       </section>
 
-      <section className="dsha-group">
-        <div className="dsha-grouphead">
-          <h3>{t.contextWindowSection}</h3>
-        </div>
-        <p className="dsha-muted">{t.contextWindowHint}</p>
-        <ContextWindowEditor
+      <section className="dsha-group dsha-context-group">
+
+        <ContextWindowEditor title={t.contextWindowSection} hint={t.contextWindowHint}
           rows={contextModels.map((model: ClaudeModelOption) => ({
             id: model.id,
-            name: model.name,
+            name: model.name, defaultContextWindow: model.defaultContextWindow, contextWindow: status?.contextWindowOverrides[model.id] ?? model.defaultContextWindow,
             draft: contextDrafts[model.id] ?? '',
             meta: model.defaultContextWindow < model.contextWindow
               ? formatCapacity(model.contextWindow)
@@ -380,7 +377,7 @@ export function ClaudeSection({ onModelChange, loadModelDirectory }: ClaudeSecti
           overrideCount={overrideCount}
           metaClassName="dshcl-model-meta"
           onDraftChange={(id, draft) => updateContextDraft(id, draft)}
-          onCommit={(id) => void saveContextWindow(id)}
+          onCommit={(id) => saveContextWindow(id)}
           onReset={(id) => void resetContextWindow(id)}
           onResetAll={() => void resetAllContextWindows()}
         />

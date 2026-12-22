@@ -1,21 +1,14 @@
 /**
  * The shared "model context windows" block every provider settings card renders.
  *
- * Six cards had grown near-identical copies of this markup: one row per enabled
- * model, a free-text capacity input, a save button, a restore button, and a
- * batch restore. Only these things ever differed between them —
+ * This is the C design from ui-demo/context-window-dsh.html: one DSH editing
+ * surface per section — 20px radius, --dsw-alias-bg-module-platform fill, field
+ * labels above 32px inputs, and one editor footer for the whole group.
  *
- *   - the words (each card's dictionary, plus a hardcoded `tokens` unit and the
- *     hardcoded English `context window` input label four of them carry);
- *   - whether a row shows the model's effective window beside the name when it
- *     exceeds the model's default, and which stylesheet class that figure wears;
- *   - whether the capacity input carries an `aria-label` at all;
- *   - how a save or a restore is carried out, which stays in each card because
- *     lines normalize their status payloads and confirmations differently.
- *
- * Everything the rows and callbacks need is therefore the whole interface: the
- * editor parses, seeds and stores nothing.
+ * Everything the rows and callbacks need is the whole interface: the editor
+ * parses, seeds and stores nothing. The per-line hooks own drafts and network.
  */
+import { useState } from 'react'
 import { formatModelDisplayName } from '../../shared/model-display-name.ts'
 import { formatCapacity } from './format.ts'
 
@@ -23,19 +16,17 @@ export interface ContextWindowRow {
   /** Model id: the row key, the name's tooltip, and what the callbacks receive. */
   id: string
   name: string
-  /**
-   * The free-text draft the card owns. The editor never parses it and never
-   * falls back to a default, because a half-typed value has to survive a render.
-   */
+  /** The free-text draft the card owns. The editor never parses it or falls back. */
   draft: string
-  /** Window figure shown beside the name; the cards that show one format it themselves. */
+  /** Effective saved window (catalog default or stored override); the baseline for dirty detection. */
+  contextWindow: number
+  /** Catalog window, shown as the per-row 目录默认 caption. */
+  defaultContextWindow: number
+  /** Optional legacy figure shown beside the name; kept for cards that classify it. */
   meta?: string
   /** `aria-label` of this row's input; the one card that labels it with nothing omits it. */
   inputLabel?: string
-  /**
-   * Whether the host stores an override for this model. A model with none has
-   * nothing to drop, so its restore button stays disabled.
-   */
+  /** Whether the host stores an override for this model. */
   hasOverride: boolean
   /** True while this row's save or restore request is in flight. */
   saving: boolean
@@ -74,26 +65,57 @@ export function contextDraftsFor(status: ContextWindowStatus): Record<string, st
   return drafts
 }
 
+interface ContextWindowCopy {
+  fieldLabel: string
+  helpLabel: string
+  overridden: string
+  pending: string
+  catalogDefault(value: string): string
+  overrideCount(count: number): string
+  unchanged: string
+  unsaved(count: number): string
+  undo: string
+  saveChanges: string
+}
+
+// The editor has a handful of chrome strings no line dictionary carries. They follow the
+// same three shipped languages as the rest of the client, selected from the
+// already-localized save label so every card stays in its own language.
+const CONTEXT_WINDOW_COPY: Record<'zh' | 'en' | 'ru', ContextWindowCopy> = {
+  zh: { fieldLabel: '上下文窗口', helpLabel: '关于上下文窗口', overridden: '已覆盖', pending: '待保存', catalogDefault: (value) => `目录默认 ${value}`, overrideCount: (count) => `${count} 项已覆盖`, unchanged: '未修改', unsaved: (count) => `有 ${count} 项未保存的修改`, undo: '撤销', saveChanges: '保存更改' },
+  en: { fieldLabel: 'Context window', helpLabel: 'About context windows', overridden: 'Overridden', pending: 'Unsaved', catalogDefault: (value) => `Catalog default ${value}`, overrideCount: (count) => `${count} overridden`, unchanged: 'No changes', unsaved: (count) => `${count} unsaved change${count === 1 ? '' : 's'}`, undo: 'Undo', saveChanges: 'Save changes' },
+  ru: { fieldLabel: 'Контекстное окно', helpLabel: 'О контекстном окне', overridden: 'Переопределено', pending: 'Не сохранено', catalogDefault: (value) => `По умолчанию ${value}`, overrideCount: (count) => `Переопределено: ${count}`, unchanged: 'Нет изменений', unsaved: (count) => `Несохранённых изменений: ${count}`, undo: 'Отменить', saveChanges: 'Сохранить изменения' },
+}
+
+function copyFor(labels: ContextWindowLabels): ContextWindowCopy {
+  if (/[\u4e00-\u9fff]/.test(labels.save)) return CONTEXT_WINDOW_COPY.zh
+  if (/[\u0400-\u04ff]/.test(labels.save)) return CONTEXT_WINDOW_COPY.ru
+  return CONTEXT_WINDOW_COPY.en
+}
+
 interface Props {
+  /** Section heading rendered inside the editor card. */
+  title: string
+  /** Sentence kept behind the small ? button instead of occupying a paragraph. */
+  hint: string
   rows: ContextWindowRow[]
   labels: ContextWindowLabels
-  /** Disables the batch restore while any other request is in flight. */
+  /** Disables every editor action while any other request is in flight. */
   busy: boolean
-  /**
-   * Counts every stored override, including keys left by models the picker no
-   * longer lists — which is why the batch button can be live while no visible
-   * row offers a restore.
-   */
+  /** Counts every stored override, including keys left by models the picker no longer lists. */
   overrideCount: number
-  /** Class the meta figure wears; each line draws it from its own stylesheet. */
+  /** Legacy class for a figure beside the name; each line still draws it. */
   metaClassName?: string
   onDraftChange(id: string, draft: string): void
-  onCommit(id: string): void
+  /** May be async: the footer awaits each dirty model in catalog order. */
+  onCommit(id: string): void | Promise<void>
   onReset(id: string): void
   onResetAll(): void
 }
 
 export function ContextWindowEditor({
+  title,
+  hint,
   rows,
   labels,
   busy,
@@ -104,51 +126,62 @@ export function ContextWindowEditor({
   onReset,
   onResetAll,
 }: Props): React.JSX.Element {
-  return <div className="dsha-context-settings">
-    {rows.length === 0 ? <p className="dsha-muted">{labels.empty}</p> : null}
-    {rows.map((row) => {
-      const name = formatModelDisplayName(row.name)
-      const inputLabel = row.inputLabel?.startsWith(row.name) ? name + row.inputLabel.slice(row.name.length) : row.inputLabel
-      return <div key={row.id} className="dsha-context-row">
-        <span title={row.id}>
-          {name}
-          {row.meta !== undefined ? <span className={metaClassName}>{row.meta}</span> : null}
-        </span>
-        <div className="dsha-capacity-control">
-          <input
-            type="text"
-            aria-label={inputLabel}
-            value={row.draft}
-            onChange={(event) => onDraftChange(row.id, event.currentTarget.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') onCommit(row.id)
-            }}
-          />
-          <small>{labels.tokens}</small>
-          <button
-            type="button"
-            className="dsha-context-save"
-            disabled={row.saving}
-            onClick={() => onCommit(row.id)}
-          >
-            {row.saving ? labels.saving : labels.save}
-          </button>
-          <button
-            type="button"
-            className="dsha-context-save dsha-context-reset"
-            aria-label={`${name} ${labels.reset}`}
-            disabled={row.saving || !row.hasOverride}
-            onClick={() => onReset(row.id)}
-          >
-            {labels.reset}
-          </button>
-        </div>
-      </div>
-    })}
-    <div className="dsha-actions">
-      <button type="button" className="dsha-btn" disabled={busy || overrideCount === 0} onClick={onResetAll}>
-        {labels.resetAll}
-      </button>
+  const copy = copyFor(labels)
+  const [savingAll, setSavingAll] = useState(false)
+  const dirtyRows = rows.filter((row) => row.draft.trim() !== formatCapacity(row.contextWindow))
+  const dirtyCount = dirtyRows.length
+  const blocked = busy || savingAll || rows.some((row) => row.saving)
+  const saveAllChanges = async (): Promise<void> => {
+    if (blocked || dirtyCount === 0) return
+    setSavingAll(true)
+    try {
+      for (const row of dirtyRows) await onCommit(row.id)
+    } finally {
+      setSavingAll(false)
+    }
+  }
+  const undoAllChanges = (): void => {
+    for (const row of dirtyRows) onDraftChange(row.id, formatCapacity(row.contextWindow))
+  }
+  return <div className="dsha-context-editor">
+    <div className="dsha-context-editor-head">
+      <h3 className="dsha-context-editor-title">{title}</h3>
+      <span className="dsha-context-help" tabIndex={0} role="img" aria-label={copy.helpLabel}>?<span className="dsha-context-help-bubble" role="tooltip">{hint}</span></span>
+      {overrideCount > 0 ? <><span className="dsha-context-editor-spacer" /><span className="dsha-context-editor-count">{copy.overrideCount(overrideCount)}</span><button type="button" className="dsha-context-text-action" disabled={blocked} onClick={() => onResetAll()}>{labels.resetAll}</button></> : null}
     </div>
+    {rows.length === 0 ? <p className="dsha-context-editor-empty">{labels.empty}</p> : null}
+    {rows.length > 0 ? <div className="dsha-context-scroll" tabIndex={0} role="region" aria-label={title}>
+      <div className="dsha-context-table">
+        {rows.map((row) => {
+          const name = formatModelDisplayName(row.name)
+          const inputLabel = row.inputLabel?.startsWith(row.name) ? name + row.inputLabel.slice(row.name.length) : row.inputLabel
+          const dirty = row.draft.trim() !== formatCapacity(row.contextWindow)
+          const stateText = dirty ? copy.pending : row.hasOverride ? copy.overridden : copy.catalogDefault(formatCapacity(row.defaultContextWindow))
+          return <div key={row.id} className={`dsha-context-item${dirty ? ' is-dirty' : ''}`} data-model={row.id}>
+            <span className="dsha-context-identity">
+              <span className="dsha-context-model" title={row.id}>{name}{row.meta !== undefined ? <span className={metaClassName}>{row.meta}</span> : null}</span>
+              <span className={`dsha-context-state${dirty || row.hasOverride ? ' is-accent' : ''}`}>{stateText}</span>
+            </span>
+            <label className="dsha-context-field">
+              <span className="dsha-context-field-label">{copy.fieldLabel}</span>
+              <span className="dsha-context-input-wrap">
+                <input className="dsha-context-input" type="text" aria-label={inputLabel} value={row.draft} onChange={(event) => onDraftChange(row.id, event.currentTarget.value)} onKeyDown={(event) => {
+                  if (event.key === 'Enter' && dirty) { event.preventDefault(); void onCommit(row.id) }
+                }} />
+                <span className="dsha-context-unit">{labels.tokens}</span>
+              </span>
+            </label>
+            <span className="dsha-context-item-actions">
+              {row.hasOverride && !dirty ? <button type="button" className="dsha-context-text-action dsha-context-reset" aria-label={`${name} ${labels.reset}`} disabled={blocked} onClick={() => onReset(row.id)}>{labels.reset}</button> : null}
+            </span>
+          </div>
+        })}
+      </div>
+    </div> : null}
+    {rows.length > 0 ? <div className="dsha-context-editor-footer">
+      <span className={`dsha-context-editor-note${dirtyCount > 0 ? ' is-accent' : ''}`} aria-live="polite">{dirtyCount > 0 ? copy.unsaved(dirtyCount) : copy.unchanged}</span>
+      <button type="button" className="dsha-context-footer-button" disabled={blocked || dirtyCount === 0} onClick={undoAllChanges}>{copy.undo}</button>
+      <button type="button" className="dsha-context-footer-button is-primary" disabled={blocked || dirtyCount === 0} onClick={() => void saveAllChanges()}>{copy.saveChanges}</button>
+    </div> : null}
   </div>
 }

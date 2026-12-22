@@ -9,7 +9,7 @@ export const STYLE_ID = 'dsh-workbuddy-settings-style'
  * account card, the composer badge, …) come from the stylesheet the sibling
  * routes install, in the same order the client installs them, so this file
  * declares only what stays unique to this card: the mono credential domain, the
- * login-progress action row, the guardrail/at-rest controls and the whole-pool
+ * login-progress action row, the compact credential-transfer row and the whole-pool
  * state banner.
  *
  * Two rules hold for everything here, and both are cheap to break by accident:
@@ -30,7 +30,6 @@ export function installWorkBuddyStyles(): void {
 .dsh-wb-pool{background:var(--dsw-alias-bg-layer-2);border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);display:flex;flex-direction:column;gap:4px;margin:0 0 14px;padding:10px 12px}
 .dsh-wb-pool-title{align-items:center;display:flex;font-size:12px;font-weight:600;gap:8px}
 .dsh-wb-pool-body{color:var(--dsw-alias-label-secondary);font-size:12px;line-height:1.5}
-.dsh-wb-pool-meta{color:var(--dsw-alias-label-tertiary);font-size:11px}
 .dsh-wb-pool--paused{border-color:color-mix(in srgb,var(--dsw-alias-label-danger,#d94b4b) 45%,var(--dsw-alias-border-l2))}
 .dsh-wb-pool--paused .dsh-wb-pool-title{color:var(--dsw-alias-label-danger,#d94b4b)}
 /* One marker per account row, drawn inside the shared detail block: the row
@@ -41,41 +40,53 @@ export function installWorkBuddyStyles(): void {
 .dsh-wb-parks{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .dsh-wb-park{border:0.5px solid color-mix(in srgb,var(--dsw-alias-label-warning,#d9913b) 45%,transparent);border-radius:999px;color:var(--dsw-alias-label-warning,#d9913b);font-size:11px;padding:1px 7px}
 .dsh-wb-credit-expiry{display:block;margin-top:-6px}
-/* Guardrails: one field per line, label left and control right — the same
-   rhythm the context-window rows use, without a divider per row. Deliberately
-   NOT .dsha-pref-row (a 58px full-width row with a border under it). */
-.dsh-wb-fields{display:grid;gap:10px;margin:10px 0 14px}
-.dsh-wb-field{align-items:center;display:flex;font-size:12px;gap:12px;justify-content:space-between}
-.dsh-wb-control{align-items:center;display:flex;gap:8px}
-.dsh-wb-control input{background:var(--dsw-alias-bg-layer-2);border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);color:var(--dsw-alias-label-primary);font:inherit;font-family:var(--ds-font-family-code);font-size:12px;padding:7px 9px;width:120px;text-align:right;box-sizing:border-box}
-.dsh-wb-control input:disabled{opacity:.5}
-.dsh-wb-control small{color:var(--dsw-alias-label-tertiary);font-size:11px;width:52px;text-align:left}
-/* One control row: a flexible input with its actions beside it, never wrapped
-   into two ragged lines. */
-.dsh-wb-inputrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0 14px}
-.dsh-wb-inputrow>input{background:var(--dsw-alias-bg-layer-2);border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;padding:7px 9px;flex:1 1 260px;min-width:220px;max-width:420px;box-sizing:border-box}
-.dsh-wb-inputrow>input:disabled{opacity:.5}
-/* 登录凭证迁移：沿用分组标题、细线分隔和原生输入框，动作按导出一段、导入一段排列 */
-.dsh-wb-transfer-intro{max-width:680px}
-.dsh-wb-transfer-step{border-top:0.5px solid var(--dsw-alias-border-l2);display:grid;gap:10px;padding:14px 0 16px}
-.dsh-wb-transfer-stephead{align-items:baseline;display:flex;flex-wrap:wrap;gap:2px 10px}
-.dsh-wb-transfer-stephead strong{color:var(--dsw-alias-label-primary);font-size:13px;font-weight:600;line-height:1.35}
-.dsh-wb-transfer-stephead .dsha-muted{font-size:12px}
-.dsh-wb-transfer-control{align-items:center;display:flex;flex-wrap:wrap;gap:8px}
-.dsh-wb-transfer-control>.dsha-select{box-sizing:border-box;flex:1 1 280px;height:32px;max-width:380px;min-width:220px}
-.dsh-wb-transfer-control>.dsha-btn,.dsh-wb-transfer-file>.dsha-btn{align-items:center;display:inline-flex;height:32px;justify-content:center;min-width:80px}
-.dsh-wb-transfer-file{align-items:center;display:flex;flex-wrap:wrap;gap:10px}
+/* Account heading row: the rescan icon keeps its top-left seat while the two
+   region-specific login actions stay right-aligned. */
+.dsh-wb-icon-btn{align-items:center;display:inline-flex;height:32px;justify-content:center;padding:0;width:32px}
+.dsh-wb-icon-btn>svg{display:block}
+.dsh-wb-icon-btn[aria-busy='true']>svg{animation:dsh-wb-spin 900ms linear infinite}
+@keyframes dsh-wb-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.dsh-wb-icon-btn[aria-busy='true']>svg{animation:none}}
+.dsh-wb-grouphead-hint{gap:4px;justify-content:flex-start}
+.dsh-wb-grouphead-hint>.dsha-badge{margin-left:auto}
+/* 出站身份下拉完全采用 DSH 设置表单的原生 select 样式：32px 高、border-l4、
+   radius-md、bg-layer-1 与右侧内缩 12px 的箭头。 */
+.dsh-hub-detail-body .dsha-select.dsh-wb-native-select{appearance:none;background:var(--dsw-alias-bg-layer-1);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M3 4.5L6 7.5L9 4.5' stroke='%2381858C' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 12px center;background-size:12px 12px;border:0.5px solid var(--dsw-alias-border-l4);border-radius:var(--dsw-radius-md);box-sizing:border-box;color:var(--dsw-alias-label-primary);cursor:pointer;font:inherit;font-size:14px;height:32px;line-height:22px;max-width:240px;padding:0 32px 0 10px;width:100%}
+.dsh-hub-detail-body .dsha-select.dsh-wb-native-select:focus{outline:none;border-color:var(--dsw-alias-state-business-primary)}
+.dsh-hub-detail-body .dsha-select.dsh-wb-native-select:disabled{opacity:.6;cursor:default}
+.dsh-wb-outbound-row{margin:8px 0 4px}
+/* 登录凭证迁移：导出与导入各一张卡片；说明收进标题旁 info 图标，导入用单按钮直接选文件。 */
+.dsh-wb-transfer-cards{display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.dsh-wb-transfer-card{background:var(--dsw-alias-bg-module-platform);border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-xl);display:flex;flex-direction:column;gap:10px;min-width:0;padding:14px 16px}
+.dsh-wb-transfer-cardhead{align-items:center;display:flex;gap:6px;min-height:22px}
+.dsh-wb-transfer-cardhead h4{font-size:14px;font-weight:600;line-height:22px;margin:0;color:var(--dsw-alias-label-primary)}
+.dsh-wb-transfer-control{align-items:center;display:flex;gap:8px;min-width:0}
+.dsh-hub-detail-body .dsh-wb-transfer-control>.dsha-select{background:var(--dsw-alias-bg-layer-1);border:0.5px solid var(--dsw-alias-border-l4);border-radius:var(--dsw-radius-md);box-sizing:border-box;color:var(--dsw-alias-label-primary);flex:1 1 140px;font-size:14px;height:32px;line-height:22px;max-width:none;min-width:0;padding:0 10px}
+.dsh-hub-detail-body .dsh-wb-transfer-control>.dsha-select:focus{outline:none;border-color:var(--dsw-alias-state-business-primary)}
+.dsh-hub-detail-body .dsh-wb-transfer-control>.dsha-select::placeholder{color:var(--dsw-alias-label-secondary);opacity:1}
+.dsh-hub-detail-body .dsh-wb-transfer-control>.dsha-select:disabled{opacity:.6;cursor:default}
+.dsh-hub-detail-body .dsh-wb-transfer-control>.dsha-btn{align-items:center;display:inline-flex;flex:none;height:32px;justify-content:center;min-width:0}
 .dsh-wb-transfer-fileinput{display:none}
-.dsh-wb-transfer-filename{color:var(--dsw-alias-label-secondary);font-size:12px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.dsh-wb-transfer-review{background:var(--dsw-alias-bg-layer-2);border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);display:grid;gap:8px;padding:10px 12px}
 .dsh-wb-transfer-reviewhead{color:var(--dsw-alias-label-secondary);font-size:12px;line-height:1.5}
 .dsh-wb-transfer-reviewlist{display:grid}
 .dsh-wb-transfer-reviewrow{align-items:center;border-top:0.5px solid var(--dsw-alias-border-l2);display:flex;font-size:12px;gap:12px;justify-content:space-between;padding:7px 0}
 .dsh-wb-transfer-reviewrow:first-child{border-top:0}
+.dsh-wb-transfer-modal-root{align-items:center;display:flex;inset:0;justify-content:center;padding:24px;position:fixed;z-index:1000}
+.dsh-wb-transfer-modal-mask{background:var(--dsw-alias-bg-mask-1,rgba(0,0,0,.32));inset:0;position:absolute}
+.dsh-wb-transfer-modal{background:var(--dsw-alias-bg-layer-2);border-radius:var(--dsw-radius-panel);box-shadow:var(--dsw-elevation-prominent);display:flex;flex-direction:column;max-height:calc(100vh - 48px);max-width:480px;min-width:0;overflow:hidden;position:relative;width:100%;z-index:1}
+.dsh-wb-transfer-modal:focus{outline:none}
+.dsh-wb-transfer-modal-head{align-items:center;display:flex;gap:12px;justify-content:space-between;padding:18px 20px 10px}
+.dsh-wb-transfer-modal-head h2{color:var(--dsw-alias-label-primary);font-size:16px;font-weight:500;line-height:24px;margin:0}
+.dsh-wb-transfer-modal-close{background:none;border:0;border-radius:var(--dsw-radius-sm);color:var(--dsw-alias-label-tertiary);cursor:pointer;font-size:20px;line-height:1;padding:2px 8px}
+.dsh-wb-transfer-modal-close:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
+.dsh-wb-transfer-modal-close:focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:2px}
+.dsh-wb-transfer-modal-body{display:flex;flex-direction:column;gap:10px;min-height:0;overflow:auto;padding:0 20px 20px}
+.dsh-wb-transfer-modal-actions{border-top:0.5px solid var(--dsw-alias-border-l2);display:flex;gap:8px;justify-content:flex-end;padding-top:12px}
+.dsh-wb-transfer-modal .dsh-wb-transfer-reviewrow>span:first-child{min-width:0;overflow-wrap:anywhere}
 .dsh-wb-transfer-confirm{align-items:flex-start;color:var(--dsw-alias-label-secondary);display:flex;font-size:12px;gap:8px;line-height:1.45}
 .dsh-wb-transfer-confirm input{flex:none;margin:2px 0 0}
-.dsh-wb-transfer-review .dsha-actions{padding-top:4px}
-@media(max-width:640px){.dsh-wb-transfer-control>.dsha-select{max-width:none;width:100%}.dsh-wb-transfer-control>.dsha-btn,.dsh-wb-transfer-file>.dsha-btn{width:100%}}
+@media(max-width:720px){.dsh-wb-transfer-cards{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:360px){.dsh-wb-transfer-control{flex-wrap:wrap}.dsh-wb-transfer-control>.dsha-btn{width:100%}}
 /* Optional switches stay folded so the card keeps one heading and one hint line. */
 .dsh-wb-details{margin:8px 0 12px}
 .dsh-wb-details>summary{cursor:pointer;font-size:12px;font-weight:600;padding:4px 0}

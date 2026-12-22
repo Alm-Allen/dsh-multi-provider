@@ -279,7 +279,7 @@ export function ApiKeyLineSection<Status extends ApiKeyLineStatusBase, Connectio
         <h3>{t.modelsSection}</h3>
         {modelsSlot?.headerAction !== undefined && <div className="dsha-actions">{modelsSlot.headerAction}</div>}
       </div>
-      <p className="dsha-muted">{t.modelsHint}</p>
+      <p className="dsha-muted dsha-models-hint">{t.modelsHint}</p>
       {modelsSlot?.beforeChecklist}
       <ModelChecklist
         items={models.map(model => ({ id: model.id, name: model.name, hint: model.hint, enabled: model.enabled }))}
@@ -297,12 +297,11 @@ export function ApiKeyLineSection<Status extends ApiKeyLineStatusBase, Connectio
 
   const contextSection = (
     <section className={`dsha-group ${prefix}-context`}>
-      <div className="dsha-grouphead"><h3>{t.contextSection}</h3></div>
-      <p className="dsha-muted">{t.contextHint}</p>
-      <ContextWindowEditor
+
+      <ContextWindowEditor title={t.contextSection} hint={t.contextHint}
         rows={enabledModels.map(model => ({
           id: model.id,
-          name: model.name,
+          name: model.name, defaultContextWindow: model.defaultContextWindow, contextWindow: status?.contextWindowOverrides[model.id] ?? model.defaultContextWindow,
           draft: view.contextDrafts[model.id] ?? '',
           meta: model.contextWindow !== model.defaultContextWindow ? formatCapacity(model.contextWindow) : undefined,
           inputLabel: model.name + ' ' + t.contextSection,
@@ -314,7 +313,7 @@ export function ApiKeyLineSection<Status extends ApiKeyLineStatusBase, Connectio
         overrideCount={Object.keys(status?.contextWindowOverrides ?? {}).length}
         metaClassName={`${prefix}-model-meta`}
         onDraftChange={view.setContextDraft}
-        onCommit={id => void view.saveContextWindow(id)}
+        onCommit={id => view.saveContextWindow(id)}
         onReset={id => void view.resetContextWindow(id)}
         onResetAll={() => void view.resetAllContextWindows().catch(() => undefined)}
       />

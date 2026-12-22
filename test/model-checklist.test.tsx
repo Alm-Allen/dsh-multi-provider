@@ -80,6 +80,52 @@ describe('ModelChecklist', () => {
     expect(rows()[3]!.querySelector('svg')).toBeNull()
   })
 
+  it('renders the DSH-style grouped surface with all vendor sections visible at once', async () => {
+    await render()
+    expect(container.querySelector('.dsh-mcl-surface')).not.toBeNull()
+    expect(container.querySelector('.dsh-mcl-vendors')).toBeNull()
+    expect([...container.querySelectorAll('.dsh-mcl-group-label')].map((node) => node.textContent))
+      .toEqual(['OpenAI', 'Anthropic', 'Moonshot', '其他'])
+    // The unknown row falls under the catch-all bucket, shown last.
+    expect([...container.querySelectorAll('.dsh-mcl-group')].at(-1)?.getAttribute('aria-label')).toBe('其他')
+    expect(rows()).toHaveLength(4)
+    expect(rows()[0]!.querySelector('.dsh-mcl-check')?.innerHTML).not.toBe('')
+    expect(rows()[1]!.querySelector('.dsh-mcl-check')?.innerHTML).toBe('')
+  })
+
+  it('filters every vendor group through the one search field and clears back', async () => {
+    await render()
+    const input = container.querySelector<HTMLInputElement>('.dsh-mcl-search')!
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+    await act(async () => {
+      setter?.call(input, 'kimi')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    expect(rows().map((row) => row.title)).toEqual(['kimi-for-coding'])
+    expect(container.querySelectorAll('.dsh-mcl-group')).toHaveLength(1)
+    await act(async () => {
+      setter?.call(input, 'no-such-model')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    expect(rows()).toHaveLength(0)
+    expect(container.querySelector('.dsh-mcl-empty')?.textContent).toBe('没有匹配的模型')
+  })
+
+  it('uses the reference project brand marks for models the old hand-written table missed', async () => {
+    const { modelBrandMark } = await import('../src/client/hub/brand-icons.tsx')
+    expect(modelBrandMark('Hy4')).toBe('tencent')
+    expect(modelBrandMark('Step-5')).toBe('stepfun')
+    expect(modelBrandMark('Xiaomi MiMo-V2.6-Pro')).toBe('xiaomimimo')
+    expect(modelBrandMark('catalog-alias', 'Claude Opus 4.6')).toBe('claude')
+    expect(modelBrandMark('some-unknown-model')).toBeNull()
+    const { BRAND_MARKS } = await import('../src/client/hub/brand-svg.ts')
+    expect(BRAND_MARKS.xiaomimimo.viewBox).toBe('0 0 24 24')
+    expect(BRAND_MARKS.xiaomimimo.body).toContain('fill="#000"')
+    expect(BRAND_MARKS.xiaomimimo.body).toContain('d="M12 0C8.016')
+    expect(BRAND_MARKS.xiaomimimo.body).not.toContain('M.958 15.936')
+    expect(BRAND_MARKS.xiaomimimo.body.match(/<path /g)).toHaveLength(2)
+  })
+
   it('commits a toggle from a row click', async () => {
     const { onToggle } = await render()
     await act(async () => rows()[1]!.click())

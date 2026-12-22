@@ -224,8 +224,14 @@ describe('Claude API settings section', () => {
     // line renders, and its heading comes from the lines' own dictionary.
     const described = groups.map(group => group.className.replace('dsha-group', '').trim()
       || (group.getAttribute('data-line-proxy') !== null ? 'line-proxy' : 'account-pool'))
-    expect(described).toEqual(['dshca-line', 'account-pool', 'dshca-models', 'dshca-reasoning', 'dshca-options', 'dshca-context', 'line-proxy'])
-    for (const group of groups) expect(group.querySelector(':scope > .dsha-grouphead > h3')).not.toBeNull()
+    expect(described).toEqual(['dshca-line', 'account-pool', 'dshca-models', 'dshca-reasoning', 'dshca-options', 'dshca-context dsha-context-group', 'line-proxy'])
+    for (const group of groups) {
+      if (group.classList.contains('dshca-context')) {
+        expect(group.querySelector(':scope > .dsha-context-editor > .dsha-context-editor-head > .dsha-context-editor-title')).not.toBeNull()
+        continue
+      }
+      expect(group.querySelector(':scope > .dsha-grouphead > h3')).not.toBeNull()
+    }
     // Adding a key is the pool card's own header action, so the line group keeps one.
     expect([...page().querySelectorAll('.dshca-line .dsha-grouphead button')].map(button => button.textContent)).toEqual([zh.testConnection])
     expect(poolCard().querySelector('.dsha-grouphead h3')?.textContent).toContain(zh.accounts)
@@ -465,7 +471,7 @@ describe('Claude API settings section', () => {
       })
       await render()
       await click(buttonNamed(container.querySelector('.dshca-models')!, zh.refreshCatalog))
-      const contextInputs = () => [...container.querySelectorAll<HTMLInputElement>('.dshca-context .dsha-context-row input')]
+      const contextInputs = () => [...container.querySelectorAll<HTMLInputElement>('.dshca-context .dsha-context-item input')]
       await type(contextInputs()[0]!, '640K')
       await openAddForm()
       await type(formTextInputs()[1]!, 'https://draft.example')
@@ -507,28 +513,28 @@ describe('Claude API settings section', () => {
       expect(firstModel().getAttribute('aria-checked')).toBe('false')
     } finally { vi.useRealTimers() }
   })
-  it('drops the answer of an older change when it arrives after a newer one', async () => {
+  it('saves the dirty context windows through the footer one at a time, in order', async () => {
     const gate = deferred()
     let settingsPosts = 0
     const calls = mockFetch(status(), { hold: url => url.endsWith('/claude-api/api/settings') && settingsPosts++ === 0 ? gate.promise : undefined })
     await render()
-    const rows = () => [...container.querySelectorAll('.dshca-context .dsha-context-row')]
-    const resetDisabled = () => rows().map(row => row.querySelector<HTMLButtonElement>('.dsha-context-reset')!.disabled)
-    const saveRow = async (index: number, value: string) => {
-      await type(rows()[index]!.querySelector<HTMLInputElement>('input')!, value)
-      await click(rows()[index]!.querySelector('.dsha-context-save:not(.dsha-context-reset)'))
-    }
+    const rows = () => [...container.querySelectorAll('.dshca-context .dsha-context-item')]
+    const resetDisabled = () => rows().map(row => row.querySelector<HTMLButtonElement>('.dsha-context-reset')?.disabled ?? true)
     expect(resetDisabled()).toEqual([true, true])
-    await saveRow(0, '500000')
-    await saveRow(1, '300000')
+    await type(rows()[0]!.querySelector<HTMLInputElement>('input')!, '500000')
+    await type(rows()[1]!.querySelector<HTMLInputElement>('input')!, '300000')
+    expect(container.querySelector('.dsha-context-editor-note')?.textContent).toBe('有 2 项未保存的修改')
+    await act(async () => { container.querySelector<HTMLButtonElement>('.dshca-context .dsha-context-footer-button.is-primary')!.click() })
+    // The editor saves the first dirty model; the second waits for that answer.
+    expect(settingsBodies(calls)).toEqual(['{"contextWindowOverrides":{"claude-fable-5-2":500000}}'])
+    await act(async () => { gate.release(); await Promise.resolve() })
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
     expect(settingsBodies(calls)).toEqual([
       '{"contextWindowOverrides":{"claude-fable-5-2":500000}}', '{"contextWindowOverrides":{"claude-haiku-5-5":300000}}',
     ])
     expect(resetDisabled()).toEqual([false, false])
-    // The first answer was built before the second override existed.
-    await act(async () => gate.release())
-    expect(resetDisabled()).toEqual([false, false])
   })
+
   it('skips a follow-up read while another request of the card is still in flight', async () => {
     useCardFakeTimers()
     try {

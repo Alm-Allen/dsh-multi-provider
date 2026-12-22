@@ -1137,7 +1137,7 @@ describe('WorkBuddy routes', () => {
     expect((await settings.read()).selectedAccountId).toBe('intl:intl-user')
   })
 
-  it('reports the account pool slice and applies a rotation strategy', async () => {
+  it('reports the account pool slice with the fixed sticky strategy and rejects other strategies', async () => {
     const dir = await makeAuthDir()
     const store = createWorkBuddyStore(dir)
     const handlers: any[] = []
@@ -1156,7 +1156,7 @@ describe('WorkBuddy routes', () => {
     await handlers[0]!.handler(makeRequest('GET', '/workbuddy/api/status'), status)
     const value = JSON.parse(status.captured.body).value
     // The card renders the shared pool slice rather than a single account.
-    expect(value.rotationStrategy).toBe('sequential')
+    expect(value.rotationStrategy).toBe('sticky')
     expect(value.accounts).toHaveLength(1)
     expect(value.accounts[0]).toMatchObject({ id: 'cn:u1', removable: true, region: 'cn' })
     // Nothing secret may cross this boundary.
@@ -1169,6 +1169,13 @@ describe('WorkBuddy routes', () => {
     )
     expect(strategy.captured.status).toBe(200)
     expect(JSON.parse(strategy.captured.body).value.rotationStrategy).toBe('sticky')
+
+    const rejected = makeResponse()
+    await handlers[0]!.handler(
+      makeRequest('POST', '/workbuddy/api/accounts/strategy', { strategy: 'round-robin' }, 'http://127.0.0.1:43120'),
+      rejected,
+    )
+    expect(rejected.captured.status).toBe(400)
   })
 
   it('carries the account model parks in the status payload', async () => {

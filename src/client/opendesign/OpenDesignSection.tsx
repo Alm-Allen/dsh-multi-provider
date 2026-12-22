@@ -838,7 +838,7 @@ const refreshUsage = useCallback(() => {
             {busy === 'catalog' ? t.catalogSyncing : t.catalogSync}
           </button>
         </div>
-        <p className="dsha-muted" style={{ fontSize: 12 }}>{t.modelsHint}</p>
+        <p className="dsha-muted dsha-models-hint" style={{ fontSize: 12 }}>{t.modelsHint}</p>
         {models.some(unserved) && <p className="dsha-muted" style={{ fontSize: 12 }}>{t.unservedHint}</p>}
         {status !== null && models.length === 0 && (
           <div className="dsha-empty">{t.noModels}</div>
@@ -871,15 +871,12 @@ const refreshUsage = useCallback(() => {
         )}
       </section>
 
-      <section className="dsha-group">
-        <div className="dsha-grouphead">
-          <h3>{t.contextSection}</h3>
-        </div>
-        <p className="dsha-muted" style={{ fontSize: 12 }}>{t.contextHint}</p>
-        <ContextWindowEditor
+      <section className="dsha-group dsha-context-group">
+
+        <ContextWindowEditor title={t.contextSection} hint={t.contextHint}
           rows={enabledModels.map((model) => ({
             id: model.id,
-            name: model.name,
+            name: model.name, defaultContextWindow: model.defaultContextWindow, contextWindow: model.contextWindowOverride ?? model.defaultContextWindow,
             draft: drafts[model.id] ?? formatCapacity(model.contextWindow),
             ...(model.contextWindowOverride === undefined ? {} : { meta: `· ${t.contextOverridden}` }),
             hasOverride: model.contextWindowOverride !== undefined,

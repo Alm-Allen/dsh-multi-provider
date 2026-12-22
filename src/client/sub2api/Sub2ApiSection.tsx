@@ -159,7 +159,7 @@ export function Sub2ApiSection(props: Sub2ApiSectionProps = {}): React.JSX.Eleme
 
     <section className="dsha-group dshs2-models">
       <div className="dsha-grouphead"><h3>{t.modelsSection}</h3></div>
-      <p className="dsha-muted">{t.modelsHint}</p>
+      <p className="dsha-muted dsha-models-hint">{t.modelsHint}</p>
       <div className="dsha-row">
         <span className="dsha-label">{t.defaultReasoning}</span>
         <span className="dsha-value">
@@ -189,13 +189,12 @@ export function Sub2ApiSection(props: Sub2ApiSectionProps = {}): React.JSX.Eleme
         />}
     </section>
 
-    <section className="dsha-group dshs2-context">
-      <div className="dsha-grouphead"><h3>{t.contextSection}</h3></div>
-      <p className="dsha-muted">{t.contextHint}</p>
-      <ContextWindowEditor
+    <section className="dsha-group dshs2-context dsha-context-group">
+
+      <ContextWindowEditor title={t.contextSection} hint={t.contextHint}
         rows={enabledModels.map(model => ({
           id: model.id,
-          name: model.name,
+          name: model.name, defaultContextWindow: model.defaultContextWindow, contextWindow: status?.contextWindowOverrides[model.id] ?? model.defaultContextWindow,
           draft: view.contextDrafts[model.id] ?? formatCapacity(model.defaultContextWindow),
           meta: model.contextWindow > model.defaultContextWindow ? formatCapacity(model.contextWindow) : undefined,
           inputLabel: model.name + ' ' + t.contextSection,
@@ -207,7 +206,7 @@ export function Sub2ApiSection(props: Sub2ApiSectionProps = {}): React.JSX.Eleme
         overrideCount={Object.keys(status?.contextWindowOverrides ?? {}).length}
         metaClassName="dshs2-model-meta"
         onDraftChange={view.setContextDraft}
-        onCommit={id => void view.saveContext(id)}
+        onCommit={id => view.saveContext(id)}
         onReset={id => void view.resetContext(id)}
         onResetAll={() => void view.resetAllContexts()}
       />

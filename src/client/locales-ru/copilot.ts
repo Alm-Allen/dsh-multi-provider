@@ -34,6 +34,7 @@ export const dictionary: Record<CopilotLocaleKey, string> = {
   effortMedium: 'Средний (medium)',
   effortHigh: 'Высокий (high)',
   contextWindowHint: 'По умолчанию берётся длина контекста из каталога; можно переопределить для модели.',
+  contextWindowSection: 'Контекстное окно модели',
   contextWindowReset: 'Сбросить',
   contextWindowResetAll: 'Сбросить все',
   contextWindowResetAllConfirm: 'Сбросить контекстные окна всех моделей до значений каталога?',

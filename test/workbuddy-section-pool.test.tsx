@@ -135,9 +135,9 @@ describe('WorkBuddy settings card', () => {
     const first = container.querySelectorAll('.dsha-account-card')[0]!
     expect(first.querySelector('.dsha-badge.primary')?.textContent).toBe(poolZh.primaryAccount)
     expect(first.querySelector('.dsha-badge.active')?.textContent).toBe(poolZh.activeAccount)
-    // The shared group heading and strategy picker are the shared ones.
-    expect(container.textContent).toContain('账号管理')
-    expect(container.textContent).toContain(poolZh.rotationStrategy)
+    // 账号区标题与调度策略选择器已按用户截图移除。
+    expect(container.textContent).not.toContain(zh.accounts)
+    expect(container.textContent).not.toContain(poolZh.rotationStrategy)
     // WorkBuddy-specific identity facts still reach the card via renderDetails,
     // including the full token expiry the shared card does not render itself.
     expect(container.textContent).toContain('1000****01')
@@ -145,27 +145,25 @@ describe('WorkBuddy settings card', () => {
     expect(container.textContent).toContain(zh.accountType)
   })
 
-  it('uses the sibling group order, with no separate identity panel', async () => {
+  it('uses the sibling group order and drops the account heading and strategy picker', async () => {
     await render()
 
     const headings = [...container.querySelectorAll('.dsha-group')]
       .map((group) => group.querySelector('.dsha-grouphead h3')?.textContent ?? '')
-    // One group renders WITHOUT an h3: the outbound-identity and at-rest-key
-    // block is a sub-block of the card rather than a panel, so it contributes no
-    // heading and must not appear in this order.
-    expect(headings).not.toContain(zh.outboundSection)
     const named = headings.filter((heading) => heading !== '')
-    // The account card carries identity too; WorkBuddy adds only the credential
-    // transfer group between it and the shared protocol group.
-    expect(named[0]).toContain('账号管理')
-    expect(named[1]).toBe(zh.credentialTransferSection)
-    expect(named[2]).toBe(zh.protocolSection)
-    expect(named[3]).toBe(zh.connection)
-    expect(headings).not.toContain(zh.account)
-    expect(headings.filter((heading) => heading.includes('账号管理'))).toHaveLength(1)
-    // The provider switch lives on the overview card now; the connection group
-    // keeps the rescan entry and the shared route notice.
-    expect(container.textContent).toContain(zh.rescan)
+    expect(headings).not.toContain(zh.accounts)
+    expect(container.querySelector('select[aria-label="' + poolZh.rotationStrategy + '"]')).toBeNull()
+    expect(container.textContent).not.toContain(poolZh.rotationStrategy)
+    // 账号区之后依次是凭证迁移、协议、出站身份与连接。
+    expect(named.slice(0, 4)).toEqual([
+      zh.credentialTransferSection, zh.protocolSection, zh.outboundSection, zh.connection,
+    ])
+    // 重新扫描移入账号区标题行并改成只有刷新图标的按钮。
+    const rescan = container.querySelector<HTMLButtonElement>(`button[aria-label="${zh.rescan}"]`)
+    expect(rescan).not.toBeNull()
+    expect(rescan!.querySelector('svg')).not.toBeNull()
+    expect(rescan!.textContent).toBe('')
+    expect(rescan!.closest('.dsha-grouphead')).not.toBeNull()
     expect(container.textContent).toContain(zh.routeOwned)
   })
 
@@ -376,24 +374,17 @@ describe('WorkBuddy settings card', () => {
     stopWatchingSwitch()
   })
 
-  it('keeps the settings card mounted while editing reserve credits', async () => {
+  it('hides the removed guardrail, expiring-credit preference and at-rest-key controls', async () => {
     await render({ guardrails: { reserveCredits: 0, dailyTokens: 0, modelDailyTokens: 0 } })
-    const field = [...container.querySelectorAll<HTMLElement>('.dsh-wb-field')]
-      .find((candidate) => candidate.textContent?.includes(zh.guardrailsReserve))!
-    const input = field.querySelector<HTMLInputElement>('input')!
-    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
-
-    await act(async () => {
-      for (const draft of ['1', '12']) {
-        setValue.call(input, draft)
-        input.dispatchEvent(new Event('input', { bubbles: true }))
-      }
-    })
-
-    expect(input.value).toBe('12')
-    expect(container.textContent).toContain(zh.guardrailsSection)
+    expect(container.textContent).not.toContain(zh.guardrailsSection)
+    expect(container.textContent).not.toContain(zh.preferExpiringCredits)
+    expect(container.textContent).not.toContain(zh.atRestSection)
+    expect(container.querySelector('input[aria-label="' + zh.preferExpiringCredits + '"]')).toBeNull()
+    // 出站身份仍保留，并采用 DSH 原生下拉框样式类。
+    const outbound = container.querySelector<HTMLSelectElement>('select[aria-label="' + zh.outboundSection + '"]')
+    expect(outbound).not.toBeNull()
+    expect(outbound!.className).toContain('dsh-wb-native-select')
   })
-
   it('offers password-protected credential transfer controls as a sub-block', async () => {
     await render()
     expect(container.textContent).toContain(zh.credentialTransferSection)
@@ -507,31 +498,12 @@ describe('WorkBuddy whole-pool state', () => {
     expect(container.querySelectorAll('.dsha-account-quota')).toHaveLength(2)
   })
 
-  it('describes the pool store with the shared storage semantics, not a private path', async () => {
+  it('does not show a pool-status card for a healthy pool, even when it reports storage metadata', async () => {
     await render({ pool: { paused: false, storage: { mode: 'keyring', backend: 'dpapi', encrypted: true } } })
 
-    const banner = poolBanner()!
-    expect(banner.textContent).toContain(zh.poolStorageLabel)
-    expect(banner.textContent).toContain(zh.poolStorageBackendDpapi)
-    expect(banner.textContent).toContain(zh.poolStorageEncrypted)
-    // The configured value is not what a user got: `keyring` resolves to DPAPI
-    // here, so the raw mode token never reaches the page.
-    expect(banner.textContent).not.toContain('keyring')
-    // Nor does a credential path: where the store lives is not a setting.
-    expect(banner.textContent).not.toContain('/home/me')
-  })
-
-  it('states why the configured store is unusable here', async () => {
-    await render({
-      pool: {
-        paused: false,
-        storage: { mode: 'credentials', backend: 'credentials', encrypted: false, unavailable: 'no-credentials-service' },
-      },
-    })
-
-    const banner = poolBanner()!
-    expect(banner.textContent).toContain(zh.poolStoragePlain)
-    expect(banner.textContent).toContain(zh.poolStorageUnavailableCredentials)
+    expect(poolBanner()).toBeNull()
+    expect(container.textContent).not.toContain('号池存储')
+    expect(container.textContent).not.toContain('Windows DPAPI')
   })
 
   it('renders no pool block at all for a host that predates pool persistence', async () => {

@@ -7,6 +7,8 @@ import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-tool/client'
 import { ProviderHubSection } from './ProviderHubSection.tsx'
+import { ProviderHubPage } from './ProviderHubPage.tsx'
+import { ProviderPanelIcon } from './ProviderPanelIcon.tsx'
 import { SubscriptionApi } from './api.ts'
 import { dictionaries, NS, type LocaleKey } from './locales.ts'
 import { PLUGIN_ID } from './common/plugin-style.ts'
@@ -117,31 +119,18 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
   }
 
   /**
-   * This bundle's own configuration page on the Plugins page, keyed by the
-   * package name and rendered between the package's description and its rows.
-   *
-   * Declared here because the page is drawn by a package this bundle is not
-   * built against: the browser half stays one self-contained file, so the
-   * contract it registers into is restated rather than imported. Only the part
-   * this plugin reads is declared — the page also hands each entry a shared
-   * config form, which this hub no longer uses (the lines' settings are their
-   * own HTTP routes, and the one package-wide switch now lives in the
-   * composer's model menu instead).
+   * The global sidebar entry and the main-column page it opens. Declared here
+   * because both contracts live in host packages this self-contained browser
+   * bundle cannot import, so the part read here is restated locally.
    */
   interface SlotMap {
-    'plugins.bundle.config': { kind: 'keyed'; scope: 'root'; owner: { readonly view: 'summary' | 'page' } }
+    'sidebar.panellist': { kind: 'list'; scope: 'root'; owner: { readonly size: number; readonly active: boolean } }
+    'main': { kind: 'keyed'; scope: 'root' }
   }
 }
 
-/**
- * The key this bundle's configuration registers under: its package name.
- *
- * Not the row id: a bundle-level page is reachable one click sooner than the
- * row's own page (the package's page lists it above the component rows), and
- * the bundle is where a hub-wide switch belongs — it governs every line at
- * once and none of them owns it.
- */
-const BUNDLE_CONFIG_KEY = PLUGIN_ID
+/** The id shared by the sidebar entry and the main-column page it opens. */
+const PROVIDER_PANEL_ID = 'dsh-multi-provider'
 
 export const inject = [
   'slots',
@@ -164,6 +153,7 @@ ctx.effect(() => installHostLocaleMirror(ctx.locale), 'dsh-multi-provider: host 
   // it registers itself as a selectable language and one dictionary per namespace.
   installRussianLocale(ctx)
   ctx.effect(() => ctx.locale.register(NS, dictionaries), 'dsh-multi-provider: dictionaries')
+  const hubText = ctx.locale.bind(NS)
   ctx.effect(() => installStyles(), 'dsh-multi-provider: styles')
   ctx.effect(() => {
     installHubStyles()
@@ -332,38 +322,30 @@ ctx.effect(() => installHostLocaleMirror(ctx.locale), 'dsh-multi-provider: host 
     }
   }
 
-  // This bundle's configuration rides on the Plugins page instead of adding a
-  // section to Settings: every one of the lines belongs to this package, so its
-  // controls belong on the package's own page there.
-  const ProviderHubSectionWrapper: React.FC<React.ComponentProps<typeof ProviderHubSection>> = (props) => {
+  // The hub is its own global panel, next to Plugins in the sidebar. Its
+  // configurations used to sit inside the Plugins page where the outer page
+  // supplied the heading, margin and scroller; this page now does that itself.
+  const ProviderHubPageWrapper: React.FC<React.ComponentProps<typeof ProviderHubPage>> = (props) => {
     // The hub reuses the refresh callback contract so a model toggle in any
     // provider tab repaints the conversation model picker.
-    return <ProviderHubSection {...props} onModelChange={handleModelDirectoryReload} />
+    return <ProviderHubPage {...props} onModelChange={handleModelDirectoryReload} />
   }
 
-  // The bundle's own page: the shell draws the crumb, the package title and its
-  // description, then hands this component the body with `view: 'page'`. It sits
-  // above the component rows, so the settings are one click from the package
-  // card instead of two.
-  ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
-    name: 'plugins.bundle.config',
-    key: BUNDLE_CONFIG_KEY,
+  ctx.slots.inject('main', () => ctx.slots.register({
+    name: 'main',
+    key: PROVIDER_PANEL_ID,
     locale: NS,
-    // The hub-wide switch lives in the shared config form of this plugin's own
-    // entry. The page hands each configuration entry a form derived from *its*
-    // entry id, which is the row here — not the plugin — so the section reads the
-    // form itself through the settings service.
-    //
-    // Deliberately NOT declared in `inject`: that makes the service required, and
-    // a host that composed no settings service would then leave this whole plugin
-    // — every line's page included — inactive. `ctx.reflect.get` is the read
-    // without the inject requirement and answers `undefined` when nothing
-    // provides it, so an absent service costs the one switch and nothing else.
-    // Reading `ctx.configForms` directly instead throws
-    // `cannot get property "configForms" without inject` from inside render,
-    // which takes the whole configuration section down with it.
-    inject: () => ({ configForms: ctx.reflect.get('configForms') }),
-  }, ProviderHubSectionWrapper))
+  }, ProviderHubPageWrapper))
+
+  // Plugins uses order 0 and Automation tasks order 10; sit directly after
+  // Plugins. Without a saved pin every registered panel is shown in the list.
+  ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
+    name: 'sidebar.panellist',
+    id: PROVIDER_PANEL_ID,
+    order: 5,
+    label: () => hubText('hubTitle'),
+    locale: NS,
+  }, ProviderPanelIcon))
 
   // MOSBRIDGE 余额和 activity、usage 一起排在 conversation.composer.dock，位于缓存命中之后、上下文环之前。
   ctx.slots.inject('conversation.composer.dock', () => ctx.slots.register({

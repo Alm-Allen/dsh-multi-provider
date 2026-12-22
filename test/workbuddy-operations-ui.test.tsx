@@ -92,18 +92,33 @@ async function openDetails(testId: string): Promise<HTMLDetailsElement> {
 }
 
 describe('WorkBuddy account operations UI', () => {
-  it('shows import errors at the form and requires a fresh preview before another replacement', async () => {
+  it('auto-previews a chosen import file in a modal and requires confirmation before replacement', async () => {
     await render()
     const file = container.querySelector<HTMLInputElement>('input[type="file"]')!
-    const form = file.closest('.dsh-wb-transfer-step')!
-    const password = form.querySelector<HTMLInputElement>('input[type="password"]')!
-    const button = (label: string) => [...form.querySelectorAll('button')].find(candidate => candidate.textContent === label)!
-    Object.defineProperty(file, 'files', { value: [{ name: 'sample.wbcred', text: async () => 'mock file' }] })
+    const card = file.closest('.dsh-wb-transfer-card')!
+    expect(card).not.toBeNull()
+    const password = card.querySelector<HTMLInputElement>('input[type="password"]')!
+    const button = (label: string) => [...card.querySelectorAll('button')].find(candidate => candidate.textContent === label)!
+    const dialog = () => document.querySelector<HTMLElement>('.dsh-wb-transfer-modal')
+    const dialogButton = (label: string) => [...(dialog()?.querySelectorAll('button') ?? [])].find(candidate => candidate.textContent === label)!
+    const chooseFile = async () => {
+      await act(async () => {
+        file.dispatchEvent(new Event('change', { bubbles: true }))
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+    }
+    expect(button(zh.credentialImportStart).disabled).toBe(true)
+    const fileClick = vi.spyOn(file, 'click').mockImplementation(() => {})
     await act(async () => {
-      file.dispatchEvent(new Event('change', { bubbles: true }))
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(password, 'test passphrase')
       password.dispatchEvent(new Event('input', { bubbles: true }))
     })
+    expect(button(zh.credentialImportStart).disabled).toBe(false)
+    await act(async () => button(zh.credentialImportStart).click())
+    expect(fileClick).toHaveBeenCalledTimes(1)
+    fileClick.mockRestore()
+    Object.defineProperty(file, 'files', { value: [{ name: 'sample.wbcred', text: async () => 'mock file' }] })
     const preview = { accounts: [{ ...ACCOUNT, exists: true }], newCount: 0, existingCount: 1 }
     vi.mocked(globalThis.fetch)
       .mockResolvedValueOnce(Response.json({ ok: false, error: 'invalid file' }, { status: 400 }))
@@ -111,23 +126,91 @@ describe('WorkBuddy account operations UI', () => {
       .mockResolvedValueOnce(Response.json({ ok: false, error: 'write failed' }, { status: 500 }))
       .mockResolvedValueOnce(Response.json({ ok: true, value: preview }))
       .mockResolvedValueOnce(Response.json({ ok: true, value: { importedCount: 0, replacedCount: 0, skippedCount: 1 } }))
-    await act(async () => button(zh.credentialImportPreview).click())
-    expect(form.querySelector('[role="alert"]')?.textContent).toContain('invalid file')
-    await act(async () => button(zh.credentialImportPreview).click())
-    expect(form.querySelector('[role="alert"]')).toBeNull()
-    await act(async () => form.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click())
-    await act(async () => button(zh.credentialImportApply).click())
-    expect(form.querySelector('[role="alert"]')?.textContent).toContain('write failed')
-    expect(form.querySelector('.dsh-wb-transfer-review')).toBeNull()
+    const callsBefore = vi.mocked(globalThis.fetch).mock.calls.length
+    await chooseFile()
+    expect(vi.mocked(globalThis.fetch).mock.calls.length).toBe(callsBefore + 1)
+    expect(card.querySelector('[role="alert"]')?.textContent).toContain('invalid file')
+    expect(dialog()).toBeNull()
 
-    await act(async () => button(zh.credentialImportPreview).click())
-    expect(form.querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked).toBe(false)
-    await act(async () => button(zh.credentialImportApply).click())
-    expect(form.querySelector('[role="alert"]')).toBeNull()
-    expect(form.querySelector('[role="status"]')?.textContent).toContain('跳过 1')
+    await chooseFile()
+    expect(card.querySelector('[role="alert"]')).toBeNull()
+    const modal = dialog()!
+    expect(modal.getAttribute('role')).toBe('dialog')
+    expect(modal.getAttribute('aria-modal')).toBe('true')
+    expect(modal.textContent).toContain(zh.credentialImportSummary.replace('{newCount}', '0').replace('{existingCount}', '1'))
+    expect(modal.textContent).not.toContain('sample.wbcred')
+    expect(container.textContent).not.toContain('sample.wbcred')
+    await act(async () => modal.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click())
+    await act(async () => dialogButton(zh.credentialImportApply).click())
+    expect(card.querySelector('[role="alert"]')?.textContent).toContain('write failed')
+    expect(dialog()).toBeNull()
+
+    await chooseFile()
+    expect(dialog()!.querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked).toBe(false)
+    await act(async () => dialogButton(zh.credentialImportApply).click())
+    expect(card.querySelector('[role="alert"]')).toBeNull()
+    expect(card.querySelector('[role="status"]')?.textContent).toContain('跳过 1')
+    expect(dialog()).toBeNull()
     expect(password.value).toBe('')
   })
+  it('leaves the export card exactly as it was after a successful export', async () => {
+    await render()
+    const card = container.querySelector<HTMLElement>('.dsh-wb-transfer-card')!
+    const password = card.querySelector<HTMLInputElement>('input[type="password"]')!
+    const button = [...card.querySelectorAll<HTMLButtonElement>('button')].find((node) => node.textContent === zh.credentialExport)!
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(password, 'export passphrase')
+      password.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    const before = card.innerHTML
+    const createObjectURL = vi.fn(() => 'blob:workbuddy-export')
+    const revokeObjectURL = vi.fn()
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, writable: true, value: createObjectURL })
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, writable: true, value: revokeObjectURL })
+    const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce(Response.json({ ok: true, value: {
+      fileName: 'workbuddy-credentials-test.wbcred', content: 'ciphertext', accountCount: 10, accounts: [],
+    } }))
+    await act(async () => button.click())
+    expect(createObjectURL).toHaveBeenCalledTimes(1)
+    expect(anchorClick).toHaveBeenCalledTimes(1)
+    expect(card.innerHTML).toBe(before)
+    expect(password.value).toBe('export passphrase')
+    expect(card.querySelector('[role="status"]')).toBeNull()
+    anchorClick.mockRestore()
+  })
 
+  it('closes the import preview modal with Cancel and Escape without importing', async () => {
+    await render()
+    const file = container.querySelector<HTMLInputElement>('input[type="file"]')!
+    const card = file.closest('.dsh-wb-transfer-card')!
+    const password = card.querySelector<HTMLInputElement>('input[type="password"]')!
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(password, 'test passphrase')
+      password.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    Object.defineProperty(file, 'files', { value: [{ name: 'sample.wbcred', text: async () => 'mock file' }] })
+    const preview = { accounts: [{ ...ACCOUNT }], newCount: 1, existingCount: 0 }
+    const chooseFile = async () => {
+      await act(async () => {
+        file.dispatchEvent(new Event('change', { bubbles: true }))
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+    }
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce(Response.json({ ok: true, value: preview }))
+    await chooseFile()
+    const cancel = [...document.querySelectorAll<HTMLButtonElement>('.dsh-wb-transfer-modal button')].find((node) => node.textContent === zh.credentialImportCancel)!
+    expect(cancel).toBeDefined()
+    await act(async () => cancel.click())
+    expect(document.querySelector('.dsh-wb-transfer-modal')).toBeNull()
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce(Response.json({ ok: true, value: preview }))
+    await chooseFile()
+    expect(document.querySelector('.dsh-wb-transfer-modal')).not.toBeNull()
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })) })
+    expect(document.querySelector('.dsh-wb-transfer-modal')).toBeNull()
+    expect(vi.mocked(globalThis.fetch).mock.calls.some((call) => String(call[0]).endsWith('/accounts/import'))).toBe(false)
+  })
   it('loads tasks only on expansion and reports refresh failures inline', async () => {
     await render()
     expect(requests.filter((request) => request.url.includes('/automation/tasks'))).toHaveLength(0)
@@ -185,41 +268,20 @@ describe('WorkBuddy account operations UI', () => {
     expect(details.textContent).toContain(zh.creditExpiryNext7.replace('{credits}', '7.00'))
   })
 
-  it('creates and deletes static account model rules through the settings route', async () => {
+  it('hides removed preference, guardrail and at-rest controls and cards the transfer help copy', async () => {
     await render()
-    const details = await openDetails('workbuddy-model-rules')
-    await act(async () => [...details.querySelectorAll('button')].find((button) => button.textContent === zh.modelRuleAdd)!.click())
-    const name = details.querySelector<HTMLInputElement>('.dsh-wb-rule-editor input')!
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(name, 'Expensive')
-      name.dispatchEvent(new Event('input', { bubbles: true }))
-    })
-    await act(async () => [...details.querySelectorAll('button')].find((button) => button.textContent === zh.selectAll)!.click())
-    await act(async () => details.querySelector<HTMLInputElement>('input[aria-label="应用账号: main"]')!.click())
-    const save = [...details.querySelectorAll('button')].find((button) => button.textContent === zh.save)!
-    expect(save.disabled).toBe(false)
-    await act(async () => save.click())
-
-    const created = requests.filter((request) => request.url === '/workbuddy/api/settings' && request.body?.modelRules !== undefined).at(-1)
-    expect(created?.url).toBe('/workbuddy/api/settings')
-    expect(created?.body.modelRules[0]).toMatchObject({ name: 'Expensive', mode: 'deny', modelIds: ['model-a'], accountIds: ['cn:u1'] })
-  })
-
-  it('deletes an existing static account model rule through the settings route', async () => {
-    const rule: WorkBuddyModelRule = { id: 'rule-1', name: 'Expensive', mode: 'deny', modelIds: ['model-a'], accountIds: ['cn:u1'] }
-    await render({ modelRules: [rule] })
-    window.confirm = vi.fn(() => true)
-    const rules = await openDetails('workbuddy-model-rules')
-    await act(async () => [...rules.querySelectorAll('button')].find((button) => button.textContent === zh.modelRuleDelete)!.click())
-    expect(requests.filter((request) => request.url === '/workbuddy/api/settings' && request.body?.modelRules !== undefined).at(-1)?.body.modelRules).toEqual([])
-  })
-
-  it('keeps expiring-credit preference off by default and patches the switch', async () => {
-    await render()
-    const toggle = container.querySelector<HTMLInputElement>(`input[aria-label="${zh.preferExpiringCredits}"]`)!
-    expect(toggle.checked).toBe(false)
-    await act(async () => toggle.click())
-    expect(requests.at(-1)?.body).toEqual({ preferExpiringCredits: true })
+    expect(container.querySelector(`input[aria-label="${zh.preferExpiringCredits}"]`)).toBeNull()
+    expect(container.textContent).not.toContain(zh.preferExpiringCredits)
+    expect(container.textContent).not.toContain(zh.guardrailsSection)
+    expect(container.textContent).not.toContain(zh.atRestSection)
+    expect(container.querySelectorAll('.dsh-wb-transfer-card')).toHaveLength(2)
+    expect(container.querySelector('select.dsh-wb-native-select')).not.toBeNull()
+    const hints = [...container.querySelectorAll('.dsha-setting-hint')].map((node) => node.textContent ?? '').join(' ')
+    expect(hints).toContain(zh.credentialTransferHint)
+    expect(hints).toContain(zh.credentialExportHint)
+    expect(hints).toContain(zh.credentialImportHint)
+    expect(container.textContent).not.toContain(zh.credentialImportChooseFile)
+    expect(container.textContent).not.toContain(zh.credentialImportPreview)
   })
 
   it('keeps task loading independent from another settings operation', async () => {
@@ -227,34 +289,15 @@ describe('WorkBuddy account operations UI', () => {
     let resolveTasks!: (value: Response) => void
     taskPending = new Promise<Response>((resolve) => { resolveTasks = resolve })
     await openDetails('workbuddy-task-progress')
-    const toggle = container.querySelector<HTMLInputElement>(`input[aria-label="${zh.preferExpiringCredits}"]`)!
+    const toggle = [...container.querySelectorAll<HTMLInputElement>('input[type=checkbox]')]
+      .find((input) => input.closest('.dsha-row')?.textContent?.includes(zh.checkinAuto))!
     await act(async () => toggle.click())
-    expect(requests.some((request) => request.url === '/workbuddy/api/settings' && request.body?.preferExpiringCredits === true)).toBe(true)
+    expect(requests.some((request) => request.url === '/workbuddy/api/settings' && request.body?.checkin?.enabled === false)).toBe(true)
     await act(async () => resolveTasks(Response.json({ ok: true, value: TASK_SNAPSHOT })))
   })
-
-  it('keeps a rule draft and shows an inline error when saving fails', async () => {
-    await render()
-    const details = await openDetails('workbuddy-model-rules')
-    await act(async () => [...details.querySelectorAll('button')].find((button) => button.textContent === zh.modelRuleAdd)!.click())
-    const name = details.querySelector<HTMLInputElement>('.dsh-wb-rule-editor input')!
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(name, 'Expensive')
-      name.dispatchEvent(new Event('input', { bubbles: true }))
-    })
-    await act(async () => [...details.querySelectorAll('button')].find((button) => button.textContent === zh.selectAll)!.click())
-    ruleSaveFails = true
-    await act(async () => [...details.querySelectorAll('button')].find((button) => button.textContent === zh.save)!.click())
-    expect(details.querySelector<HTMLInputElement>('.dsh-wb-rule-editor input')?.value).toBe('Expensive')
-    expect(details.textContent).toContain(zh.modelRuleSaveFailed)
-  })
-
-  it('disables conflicting rule actions while a draft is open', async () => {
-    const rule: WorkBuddyModelRule = { id: 'rule-1', name: 'Expensive', mode: 'deny', modelIds: ['model-a'], accountIds: ['cn:u1'] }
-    await render({ modelRules: [rule] })
-    const details = await openDetails('workbuddy-model-rules')
-    const edit = details.querySelector<HTMLButtonElement>(`button[aria-label="${zh.modelRuleEdit}: Expensive"]`)!
-    await act(async () => edit.click())
-    for (const button of details.querySelectorAll<HTMLButtonElement>('.dsh-wb-rule button')) expect(button.disabled).toBe(true)
+  it('no longer renders the account model rules settings', async () => {
+    await render({ modelRules: [{ id: 'rule-1', name: 'Expensive', mode: 'deny', modelIds: ['model-a'], accountIds: ['cn:u1'] }] })
+    expect(container.querySelector('details[data-testid="workbuddy-model-rules"]')).toBeNull()
+    expect(container.textContent).not.toContain(zh.modelRules)
   })
 })

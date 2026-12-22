@@ -139,7 +139,7 @@
 
 客户端入口 `src/client/index.tsx` 挂载以下界面能力：
 
-- **插件管理页上的配置页（`plugins.bundle.config`）**：`ProviderHubSection` 以总览页为首页，一卡一条线路，展示启用开关、账号数与额度；点开卡片进入该线路的设置卡（`src/client/hub/providers.tsx` 是唯一的线路注册表，加线路只改这张表）。注册在 bundle 级而非 row 级：包页面上它排在组件行之前，少一次点击。
+- **主导航的「代理」栏目（`sidebar.panellist` + `main` keyed `dsh-multi-provider`）**：`ProviderHubPage` 提供主列页面外壳、页头和滚动，`ProviderHubSection` 以总览页为首页，一卡一条线路，展示启用开关、账号数与额度；点开卡片进入该线路的设置卡（`src/client/hub/providers.tsx` 是唯一的线路注册表，加线路只改这张表）。旧 `plugins.bundle.config` 注册已移除。
 - **共享号池 UI（`src/client/common/AccountPoolSection.tsx`）**：轮转策略、主账号、别名、冷却清理与存储后端切换在各线路卡片里复用同一份实现。
 - **全栈三语国际化（`zh` / `en` / `ru`）**：
   - 客户端共 30 个强类型 `LocaleNamespaceMap` 命名空间（一个主命名空间加 29 条线路的命名空间）；

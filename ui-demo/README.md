@@ -1,5 +1,9 @@
 # 第三方代理 · 插件管理页 UI 优化提案
 
+> **DSH 原生主题修订稿（按用户提供的 DSH 模型配置页）：** 打开 [context-window-dsh.html](context-window-dsh.html)：默认深色，直接使用 DSH 的 `--dsw-alias-*` token——20px 圆角设置卡、0.5px border-l4 描边、12px / 500 且置于输入框上的 fieldLabel、32px 高 / 12px 圆角输入框、16px 圆形 ? 帮助钮。三套思路都按这套字段体系重画：**A DSH 字段卡（推荐）** 每模型一张卡，改后才出现保存；**B DSH 折叠段** 用 ModelsSection 自己的 fold 语法，点开才见字段；**C DSH 编辑卡** 用 bg-module-platform 编辑面与底部 editorFooter 统一保存。预览：[A](preview-context-window-dsh-a.png)、[B 展开](preview-context-window-dsh-b.png)、[C 编辑态](preview-context-window-dsh-c.png)、[浅色](preview-context-window-dsh-light.png)。上一轮的通用三案留档见下一段。
+
+> **模型上下文窗口 UI 提案（待选）：** 打开 [context-window-options.html](context-window-options.html)：三套可交互 Demo 都删掉整段 `contextWindowHint`，把真正的补充说明收进标题旁的 ⓘ。**A 轻量行内（建议先看）**：删掉常驻的保存与禁用按钮，改过才出现保存，已覆盖才出现恢复默认，并用一行小字标出目录默认。**B 折叠设置行**：整块先收成一行摘要，点开再改。**C 对照编辑台**：目录默认、自定义值、状态分列，改完整批保存。可切换「全部默认 / 1 项已覆盖 / 正在编辑」与深浅色；三张预览为 [A](preview-context-window-a.png)、[B 展开](preview-context-window-b.png)、[C](preview-context-window-c.png)、[深色](preview-context-window-dark.png)。这只是 Demo，尚未改生产组件。
+
 > **2026-12-22 供应商详情页 UI 提案（已选 C · 按截图修订）：** 打开 [detail-options.html](detail-options.html)：默认展示已选的双栏设置中心；不显示「已启用」「已连接」「当前使用」等状态词。WorkBuddy 每行账号改卡片样式，右端用 DSH 同款黑/白开关代替状态；账号展开区为紧凑单行信息条。Demo 仍可切换 A/B/C 与 WorkBuddy、Claude API、Ollama、Composio 四种配置。模型页顶栏合并（计数+搜索+全选）、模型勾选改 DSH 原生 check-outline，每日签到/每日额度护栏/Prompt 缓存等可二值化设置改开关。下拉框类设置改 DSH 原生 PreferenceRow 样式（浅灰圆角 selector + 展开菜单）。现状设计、设计元素统计与修订记录见 [docs/provider-detail-ui.md](../docs/provider-detail-ui.md)。
 
 > **2026-12-22 第二轮已确认方向：B+C 混合版。** 直接打开 [combined.html](combined.html)：顶部「已启用」两列大卡 + 其余 30 条三列目录，只留官方 logo 与供应商名，已去掉「未配置」「x 账号」「x/y 模型」等所有次级文案；图标全部换成官方资产。下方是首轮三案对比留档。

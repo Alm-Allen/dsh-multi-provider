@@ -65,12 +65,12 @@ describe('per-model parks', () => {
     // Not a park on any other model.
     expect(pool.modelCooldownUntil(parkedId, 'kimi-k3')).toBeUndefined()
 
-    // The parked model routes to the other account.
-    const forParkedModel = await pool.getEffectiveCredential(undefined, undefined as never, 'glm-5.3')
-    expect(forParkedModel.account.id).toBe(otherId)
-    // The account itself is untouched: it still serves its other models first.
+    // Sticky scheduling first serves the model from the account already in the slot.
     const forOtherModel = await pool.getEffectiveCredential(undefined, undefined as never, 'kimi-k3')
     expect(forOtherModel.account.id).toBe(parkedId)
+    // The parked model alone routes to the other account.
+    const forParkedModel = await pool.getEffectiveCredential(undefined, undefined as never, 'glm-5.3')
+    expect(forParkedModel.account.id).toBe(otherId)
   })
 
   it('lifts the park when its window passes', async () => {

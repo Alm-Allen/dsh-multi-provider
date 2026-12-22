@@ -68,7 +68,7 @@ DeepSeek Harness 的多订阅接入插件，插件管理页显示名为 **第三
 
 - **存储地址与包名解耦，这是有意的**：`POOL_RECORD_SCOPE`、`DEFAULT_SERVICE`（macOS 钥匙串）、`keychainService`、`$DSH_HOME/storages/dsh-chatgpt-subscription/`、`dsh-chatgpt-subscription-preferences.json`、`PREFERENCES_NAMESPACE` 至今仍是旧名。改成新包名等于换了数据地址，**已登录的线路与号池会全部读不到**。改名只动包标识（`package.json`、`tsdown` 的 `packageId`、`cordis.patch.yml`、`ROUTE_PREFIX`、日志前缀、User-Agent），不动这些。
 - **线路 id 有两套词汇**：`CONTROLLED_PROVIDERS`（`src/host/common/model-request-control.ts`）用线路 id，`HUB_PROVIDERS`（`src/client/hub/providers.tsx`）用卡片 id，两者不一致是既成事实（`codex-chatgpt` 对 `chatgpt`、`claude-subscription` 对 `claude`、`workbuddy-subscription` 对 `workbuddy`）。新增线路两处都要加，`proxyLine` 必须指回线路 id。
-- **配置页挂在插件管理页，不在设置栏**：`ProviderHubSection` 注册到 `plugins.bundle.config`，key 就是包名 `@alm-allen/dsh-multi-provider`。bundle 级页面在包卡片里比组件行少一次点击。`src/client/index.tsx` 里那条 `SlotMap` 声明是本地复述的平台契约：浏览器侧单文件自包含，不依赖插件管理页自己的包。
+- **代理配置页挂在主导航的「代理」栏目，不在插件管理页或设置栏**：`main` keyed 槽和 `sidebar.panellist` 共用 id `dsh-multi-provider`，导航顺序 5（紧跟 order 0 的插件），页面外壳是 `ProviderHubPage`，图标是 `ProviderPanelIcon`。`ProviderHubSection` 只负责总览与详情，旧的 `plugins.bundle.config` 注册已移除。`src/client/index.tsx` 里的 `SlotMap` 声明是本地复述的平台契约：浏览器侧单文件自包含，不依赖宿主包的客户端类型。
 - **同源校验不许放宽**：会改变状态的宿主路由必须过 `isSameOriginMutation`（校验 `Origin` 与 `Host`）。
 - **凭据只留在宿主**：不打印原始令牌或 Key，不把密钥放进浏览器 DTO。账号列表只带 alias/email/plan/expiry/cooldown 这类元数据。
 - **不写外部客户端的文件**：`codex`、`claude`、`zcode`、`stepcode`、`qodercli`、`minimax`、`codebuddy` 只读导入，绝不写入或删除。

@@ -552,15 +552,12 @@ export function CommandCodeSection({ onModelChange, loadModelDirectory }: Props)
         </div>
       </section>
 
-      <section className="dsha-group">
-        <div className="dsha-grouphead">
-          <h3>{t.contextWindowSection}</h3>
-        </div>
-        <p className="dsha-muted">{t.contextWindowHint}</p>
-        <ContextWindowEditor
+      <section className="dsha-group dsha-context-group">
+
+        <ContextWindowEditor title={t.contextWindowSection} hint={t.contextWindowHint}
           rows={contextModels.map((model: CommandCodeModelOption) => ({
             id: model.id,
-            name: model.name,
+            name: model.name, defaultContextWindow: model.defaultContextWindow, contextWindow: status?.contextWindowOverrides[model.id] ?? model.defaultContextWindow,
             draft: contextDrafts[model.id] ?? '',
             inputLabel: `${model.name} context window`,
             hasOverride: status?.contextWindowOverrides[model.id] !== undefined,
@@ -577,7 +574,7 @@ export function CommandCodeSection({ onModelChange, loadModelDirectory }: Props)
           busy={busy !== null}
           overrideCount={overrideCount}
           onDraftChange={(id, draft) => setContextDrafts((prev) => ({ ...prev, [id]: draft }))}
-          onCommit={(id) => void handleSaveContextWindow(id)}
+          onCommit={(id) => handleSaveContextWindow(id)}
           onReset={(id) => void handleResetContextWindow(id)}
           onResetAll={() => void handleResetAllContextWindows()}
         />

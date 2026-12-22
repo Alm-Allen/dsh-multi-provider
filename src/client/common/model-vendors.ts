@@ -1,6 +1,6 @@
 /**
  * Resolves which vendor made a model, from its id alone, so any provider's
- * model checklist can group a mixed catalog into the split vendor view.
+ * model checklist can group a mixed catalog under vendor headings.
  *
  * Order of evidence: a known `vendor/` prefix, then the model family of the
  * last path segment (`qwen3.8-max`, `hy4`, `llama3.1:8b`), then an unknown
@@ -23,21 +23,21 @@ const ANTHROPIC = vendor('anthropic', 'Anthropic', 'claude')
 const OPENAI = vendor('openai', 'OpenAI', 'openai')
 const DEEPSEEK = vendor('deepseek', 'DeepSeek', 'deepseek')
 const MOONSHOT = vendor('moonshot', 'Moonshot', 'kimi')
-const ZAI = vendor('zai', 'Z.ai', 'glm')
+const ZAI = vendor('zai', 'Z.ai', 'zai')
 const MINIMAX = vendor('minimax', 'MiniMax', 'minimax')
 const QWEN = vendor('qwen', 'Qwen', 'qwen')
 const GOOGLE = vendor('google', 'Google', 'gemini')
 const XAI = vendor('xai', 'xAI', 'grok')
-const STEPFUN = vendor('stepfun', 'StepFun', 'step-code')
-const META = vendor('meta', 'Meta')
-const XIAOMI = vendor('xiaomi', 'Xiaomi')
-const TENCENT = vendor('tencent', 'Tencent')
-const MISTRAL = vendor('mistral', 'Mistral')
-const NVIDIA = vendor('nvidia', 'NVIDIA')
-const MEITUAN = vendor('meituan', 'Meituan')
-const MICROSOFT = vendor('microsoft', 'Microsoft')
-const IBM = vendor('ibm', 'IBM')
-const COHERE = vendor('cohere', 'Cohere')
+const STEPFUN = vendor('stepfun', 'StepFun', 'stepfun')
+const META = vendor('meta', 'Meta', 'meta')
+const XIAOMI = vendor('xiaomi', 'Xiaomi', 'xiaomimimo')
+const TENCENT = vendor('tencent', 'Tencent', 'tencent')
+const MISTRAL = vendor('mistral', 'Mistral', 'mistral')
+const NVIDIA = vendor('nvidia', 'NVIDIA', 'nvidia')
+const MEITUAN = vendor('meituan', 'Meituan', 'longcat')
+const MICROSOFT = vendor('microsoft', 'Microsoft', 'microsoft')
+const IBM = vendor('ibm', 'IBM', 'ibm')
+const COHERE = vendor('cohere', 'Cohere', 'cohere')
 const AMAZON = vendor('amazon', 'Amazon')
 
 const PREFIX_VENDORS: Readonly<Record<string, VendorSpec>> = {
