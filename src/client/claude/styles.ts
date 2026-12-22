@@ -16,9 +16,9 @@ export const STYLE_ID = 'dsh-claude-settings-style'
  */
 export function installClaudeStyles(): void {
   installPluginStyle('claude', `
-.dsha-badge.claude-adopted{background:color-mix(in srgb,var(--dsw-alias-button-info-fill,#397ee8) 16%,var(--dsw-alias-bg-layer-1));border-color:color-mix(in srgb,var(--dsw-alias-button-info-fill,#397ee8) 45%,var(--dsw-alias-border-l2));color:var(--dsw-alias-label-primary)}
+.dsha-badge.claude-adopted{background:color-mix(in srgb,var(--dsw-alias-button-info-fill) 16%,var(--dsw-alias-bg-layer-1));border-color:color-mix(in srgb,var(--dsw-alias-button-info-fill) 45%,var(--dsw-alias-border-l2));color:var(--dsw-alias-label-primary)}
 .dshcl-flow{border-bottom:0.5px solid var(--dsw-alias-border-l2);display:flex;flex-direction:column;gap:10px;padding:12px 0}
-.dshcl-flow-url{background:var(--dsw-alias-bg-layer-1,rgba(127,127,127,.14));border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);color:var(--dsw-alias-label-primary);font-family:var(--ds-font-family-code);font-size:11px;overflow-wrap:anywhere;padding:8px 10px;user-select:all}
+.dshcl-flow-url{background:var(--dsw-alias-bg-layer-1);border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);color:var(--dsw-alias-label-primary);font-family:var(--ds-font-family-code);font-size:11px;overflow-wrap:anywhere;padding:8px 10px;user-select:all}
 .dshcl-paste{align-items:flex-start;display:flex;flex-direction:column;gap:8px}
 .dshcl-paste-row{align-items:center;display:flex;flex-wrap:wrap;gap:8px}
 .dshcl-paste-row input{flex:1 1 260px;min-width:200px}

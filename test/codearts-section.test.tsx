@@ -144,7 +144,8 @@ describe('CodeArts settings UI', () => {
     // 所有厂商组同时展开成一列，不再需要侧栏切换。
     expect([...container.querySelectorAll('.dsh-mcl-option')].map((node) => node.getAttribute('title')))
       .toEqual(['GLM-5.2', 'deepseek-v4.1-flash'])
-    expect(container.querySelectorAll('.dsha-grouphead button')).toHaveLength(2)
+    expect(container.querySelectorAll('[data-hub-detail-category=accounts] > .dsha-grouphead button')).toHaveLength(2)
+    expect(container.querySelectorAll('[data-hub-detail-category=models] > .dsha-grouphead button')).toHaveLength(1)
     const headings = [...container.querySelectorAll('h3')].map((heading) => heading.textContent ?? '')
     expect(headings.filter((heading) => heading.includes('账号管理'))).toHaveLength(1)
     // 登录入口在账号卡片的标题行里；再开一个「登录授权」区块是这张卡片最容易变重的方式
@@ -171,7 +172,9 @@ describe('CodeArts settings UI', () => {
     const cancel = [...container.querySelectorAll<HTMLButtonElement>('.dshcodearts-flow button')]
       .find((button) => button.textContent === '取消登录')
     expect(cancel).toBeDefined()
-    expect(container.querySelectorAll('.dsha-grouphead button')).toHaveLength(2)
+    expect(cancel?.parentElement?.querySelector('a.dsha-btn')?.getAttribute('href')).toBe('https://example.test/authorize')
+    expect(container.querySelectorAll('[data-hub-detail-category=accounts] > .dsha-grouphead button')).toHaveLength(2)
+    expect(container.querySelectorAll('[data-hub-detail-category=models] > .dsha-grouphead button')).toHaveLength(1)
   })
 
   it('toggles a model through the settings route and keeps the grouped selector in sync', async () => {

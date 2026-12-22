@@ -16,6 +16,7 @@
  *      —— common/ModelChecklist.tsx，hint 直接用契约里的 GlmModelOption.hint
  *      （host 由随包目录生成，客户端不从模型名推断任何能力）。
  */
+import { DetailHint } from '../common/DetailHint.tsx'
 import React from 'react'
 import type { GlmAccountSummaryDto, GlmModelOption, GlmRegion } from '../../shared/glm-coding-plan-contracts.ts'
 import { formatModelDisplayName } from '../../shared/model-display-name.ts'
@@ -57,11 +58,10 @@ export function GlmCodingPlanSection({ onModelChange }: GlmCodingPlanSectionProp
 
   return (
     <div className="dsha-page">
-      <p className="dsha-muted">{t.pageDesc}</p>
 
-      <section className="dsha-group">
+      <section className="dsha-group" data-hub-detail-category="accounts">
         <div className="dsha-grouphead">
-          <h3>{t.title}</h3>
+          <h3>{t.title}</h3><DetailHint>{t.pageDesc}</DetailHint>
         </div>
         {/* 线路总开关不在本页：它挂在 hub 卡片上（hub/providers.tsx 的 descriptor.setEnabled），
             详情页再画一个只会与那里的状态不同步，所以这里只保留区域选择。 */}
@@ -71,7 +71,7 @@ export function GlmCodingPlanSection({ onModelChange }: GlmCodingPlanSectionProp
         <div className="dsha-pref-row">
           <div>
             <strong>{t.region}</strong>
-            <p className="dsha-muted">{t.regionHint}</p>
+            <DetailHint>{t.regionHint}</DetailHint>
           </div>
           <select
             className="dsha-select"
@@ -150,11 +150,6 @@ export function GlmCodingPlanSection({ onModelChange }: GlmCodingPlanSectionProp
                   <>
                     <span className="dsha-label">{t.authorizeUrl}</span>
                     <code className="dshglm-flow-url">{login.authorizeUrl}</code>
-                    <div className="dsha-actions">
-                      <a className="dsha-btn" href={login.authorizeUrl} target="_blank" rel="noreferrer noopener">
-                        {t.openAuthorizeUrl}
-                      </a>
-                    </div>
                   </>
                 )}
                 {login.progress !== undefined && login.progress !== '' && (
@@ -211,6 +206,9 @@ export function GlmCodingPlanSection({ onModelChange }: GlmCodingPlanSectionProp
                 只在确实有进行中的流程时出现：idle / complete / error 都没有可取消的东西。 */}
             {login.status === 'pending' && (
               <div className="dsha-actions">
+                {login.authorizeUrl && (
+                  <a className="dsha-btn" href={login.authorizeUrl} target="_blank" rel="noreferrer noopener">{t.openAuthorizeUrl}</a>
+                )}
                 <button className="dsha-btn" disabled={busy !== null} onClick={() => void cancelLogin()}>
                   {busy === 'login:cancel' ? t.cancelLoginBusy : t.cancelLogin}
                 </button>
@@ -265,7 +263,7 @@ export function GlmCodingPlanSection({ onModelChange }: GlmCodingPlanSectionProp
           </button>
           {pasteOpen && (
             <div className="dshglm-paste-body" id="dshglm-paste-body">
-              <p className="dsha-muted">{t.manualPasteHint}</p>
+              <DetailHint>{t.manualPasteHint}</DetailHint>
               <div className="dshglm-paste-row">
                 <input
                   type="text"
@@ -294,13 +292,12 @@ export function GlmCodingPlanSection({ onModelChange }: GlmCodingPlanSectionProp
 
       <section className="dsha-group">
         <div className="dsha-grouphead">
-          <h3>{t.connection}</h3>
+          <h3>{t.connection}</h3>{!(status?.serving === false && status.conflict) && <DetailHint>{t.routeOwned}</DetailHint>}
+          <button className="dsha-btn" disabled={busy !== null || !authenticated} onClick={() => void testConnection()}>
+            {busy === 'connection' ? t.testingConnection : t.testConnection}
+          </button>
         </div>
-        <p className="dsha-notice">
-          {status?.serving === false && status.conflict
-            ? t.routeConflict.replace('{detail}', status.conflict)
-            : t.routeOwned}
-        </p>
+        {status?.serving === false && status.conflict && <p className="dsha-notice" role="alert">{t.routeConflict.replace('{detail}', status.conflict)}</p>}
         {connection !== null && (
           <p className={connection.connected ? 'dsha-muted' : 'dsha-notice'}>
             {connection.connected
@@ -313,21 +310,15 @@ export function GlmCodingPlanSection({ onModelChange }: GlmCodingPlanSectionProp
               : t.testFailedDetail.replace('{detail}', connection.error ?? '—')}
           </p>
         )}
-        <div className="dsha-actions">
-          <button className="dsha-btn" disabled={busy !== null || !authenticated} onClick={() => void testConnection()}>
-            {busy === 'connection' ? t.testingConnection : t.testConnection}
-          </button>
-        </div>
       </section>
 
-      <section className="dsha-group">
+      <section className="dsha-group" data-hub-detail-category="models">
         <div className="dsha-grouphead">
-          <h3>{t.modelsSection}</h3>
+          <h3>{t.modelsSection}</h3><DetailHint className="dsha-models-hint">{t.modelsHint}</DetailHint>
           <button className="dsha-btn" disabled={busy !== null} onClick={() => void refreshCatalog()}>
             {busy === 'catalog' ? t.refreshingCatalog : t.refreshCatalog}
           </button>
         </div>
-        <p className="dsha-muted dsha-models-hint">{t.modelsHint}</p>
         {models.length === 0
           ? <div className="dsha-empty">{t.modelsUnavailable}</div>
           : (
@@ -353,7 +344,7 @@ export function GlmCodingPlanSection({ onModelChange }: GlmCodingPlanSectionProp
           )}
       </section>
 
-      <section className="dsha-group dsha-context-group">
+      <section className="dsha-group dsha-context-group" data-hub-detail-category="models">
 
         <ContextWindowEditor title={t.contextWindowSection} hint={t.contextWindowHint}
           rows={contextModels.map((model: GlmModelOption) => ({
@@ -383,18 +374,16 @@ export function GlmCodingPlanSection({ onModelChange }: GlmCodingPlanSectionProp
         />
       </section>
 
-      <section className="dsha-group">
+      <section className="dsha-group" data-hub-detail-category="accounts">
         <div className="dsha-grouphead">
-          <h3>{t.quotaSection}</h3>
+          <h3>{t.quotaSection}</h3><DetailHint>{[t.quotaDesc, poolLabels.quotaFactsScope].join('\n\n')}</DetailHint>
           <button className="dsha-btn" disabled={busy !== null || !authenticated} onClick={() => void refreshQuota()}>
             {busy === 'quota' ? t.quotaRefreshing : t.quotaRefresh}
           </button>
         </div>
-        <p className="dsha-muted">{t.quotaDesc}</p>
         {/* 进度条跟着账号走，所以画在每个账号卡片里（AccountPoolSection showQuota）。
             这里只画没有账号卡进度条可画的事实，并且窗口名由共享组件按窗口长度本地化，
             本文件不硬编码「5 小时 / 1 周 / 1 月」。 */}
-        <p className="dsha-muted">{poolLabels.quotaFactsScope}</p>
         {status?.quotaRefreshing === true && <p className="dsha-notice">{t.quotaRefreshingNote}</p>}
         {status?.quotaError !== undefined && status.quotaError !== null && status.quotaError !== '' && (
           <p className="dsha-notice">{`${t.quotaErrorLabel}: ${status.quotaError}`}</p>
@@ -410,7 +399,7 @@ export function GlmCodingPlanSection({ onModelChange }: GlmCodingPlanSectionProp
             </span>
           </div>
         )}
-        {authenticated && <p className="dsha-muted">{t.quotaAllowanceHint}</p>}
+        {authenticated && <DetailHint>{t.quotaAllowanceHint}</DetailHint>}
         {!authenticated ? (
           <div className="dsha-empty">{t.quotaSignedOut}</div>
         ) : quota === null ? (

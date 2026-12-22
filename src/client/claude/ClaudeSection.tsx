@@ -6,6 +6,7 @@
  * below reads. The two files are the split of a single 900-line component — the
  * behaviour is unchanged, and this one should stay render-shaped.
  */
+import { DetailHint } from '../common/DetailHint.tsx'
 import React from 'react'
 import type {
   ClaudeAccountSummaryDto,
@@ -113,6 +114,16 @@ export function ClaudeSection({ onModelChange, loadModelDirectory }: ClaudeSecti
             >
               {busy === 'adopt' ? t.importing : t.importClaudeCode}
             </button>
+            {hasAdopted && (
+              <button
+                className="dsha-btn"
+                disabled={busy !== null}
+                aria-label={t.stopImporting}
+                onClick={() => void stopImporting()}
+              >
+                {busy === 'adopt-disable' ? t.importing : t.stopImporting}
+              </button>
+            )}
           </div>
         )}
         renderAccountActions={(entry) => (
@@ -144,19 +155,6 @@ export function ClaudeSection({ onModelChange, loadModelDirectory }: ClaudeSecti
           </>
         )}
       >
-        {hasAdopted && (
-          <div className="dsha-actions">
-            <button
-              className="dsha-btn"
-              disabled={busy !== null}
-              aria-label={t.stopImporting}
-              onClick={() => void stopImporting()}
-            >
-              {busy === 'adopt-disable' ? t.importing : t.stopImporting}
-            </button>
-          </div>
-        )}
-
         {flow !== null && flow.status !== 'idle' && flow.status !== 'complete' && (
           <div className="dshcl-flow">
             <strong>{t.signInSection}</strong>
@@ -173,13 +171,11 @@ export function ClaudeSection({ onModelChange, loadModelDirectory }: ClaudeSecti
             )}
             {flow?.authUrl !== undefined && (
               <>
-                <span className="dsha-label">{t.authorizeUrl}</span>
-                <code className="dshcl-flow-url">{flow.authUrl}</code>
-                <div className="dsha-actions">
-                  <a className="dsha-btn" href={flow.authUrl} target="_blank" rel="noreferrer noopener">
-                    {t.openAuthorizeUrl}
-                  </a>
+                <div className="dsha-row">
+                  <span className="dsha-label">{t.authorizeUrl}</span>
+                  <a className="dsha-btn" href={flow.authUrl} target="_blank" rel="noreferrer noopener">{t.openAuthorizeUrl}</a>
                 </div>
+                <code className="dshcl-flow-url">{flow.authUrl}</code>
               </>
             )}
             {flow?.redirectUri !== undefined && (
@@ -193,7 +189,7 @@ export function ClaudeSection({ onModelChange, loadModelDirectory }: ClaudeSecti
                 users this box is the only way to finish signing in. */}
             <div className="dshcl-paste">
               <strong>{t.manualPasteSection}</strong>
-              <p className="dsha-muted">{t.manualPasteHint}</p>
+              <DetailHint>{t.manualPasteHint}</DetailHint>
               <div className="dshcl-paste-row">
                 <input
                   type="text"
@@ -225,7 +221,14 @@ export function ClaudeSection({ onModelChange, loadModelDirectory }: ClaudeSecti
 
       <section className="dsha-group">
         <div className="dsha-grouphead">
-          <h3>{t.connection}</h3>
+          <h3>{t.connection}</h3>{!(status?.serving === false && status.conflict) && <DetailHint>{t.routeOwned}</DetailHint>}
+          <button
+            className="dsha-btn"
+            disabled={busy !== null || !status?.authenticated}
+            onClick={() => void testConnection()}
+          >
+            {busy === 'connection' ? t.testingConnection : t.testConnection}
+          </button>
         </div>
         {status?.account !== null && status?.account !== undefined && (
           <div className="dsha-row">
@@ -236,11 +239,7 @@ export function ClaudeSection({ onModelChange, loadModelDirectory }: ClaudeSecti
             </span>
           </div>
         )}
-        <p className="dsha-notice">
-          {status?.serving === false && status.conflict
-            ? t.routeConflict.replace('{detail}', status.conflict)
-            : t.routeOwned}
-        </p>
+        {status?.serving === false && status.conflict && <p className="dsha-notice" role="alert">{t.routeConflict.replace('{detail}', status.conflict)}</p>}
         {connection !== null && (
           <p className={connection.connected ? 'dsha-muted' : 'dsha-notice'}>
             {connection.connected
@@ -249,20 +248,11 @@ export function ClaudeSection({ onModelChange, loadModelDirectory }: ClaudeSecti
                 + ` (${connection.retryable ? t.testRetryable : t.testNotRetryable})`}
           </p>
         )}
-        <div className="dsha-actions">
-          <button
-            className="dsha-btn"
-            disabled={busy !== null || !status?.authenticated}
-            onClick={() => void testConnection()}
-          >
-            {busy === 'connection' ? t.testingConnection : t.testConnection}
-          </button>
-        </div>
       </section>
 
-      <section className="dsha-group">
+      <section className="dsha-group" data-hub-detail-category="models">
         <div className="dsha-grouphead">
-          <h3>{t.modelsSection}</h3>
+          <h3>{t.modelsSection}</h3><DetailHint className="dsha-models-hint">{t.modelsHint}</DetailHint>
           <button
             className="dsha-btn"
             disabled={busy !== null}
@@ -271,7 +261,6 @@ export function ClaudeSection({ onModelChange, loadModelDirectory }: ClaudeSecti
             {busy === 'catalog' ? t.refreshingCatalog : t.refreshCatalog}
           </button>
         </div>
-        <p className="dsha-muted dsha-models-hint">{t.modelsHint}</p>
         <ModelChecklist
           items={(status?.models ?? []).map((model: ClaudeModelOption) => ({
             id: model.id,
@@ -293,7 +282,7 @@ export function ClaudeSection({ onModelChange, loadModelDirectory }: ClaudeSecti
         <div className="dsha-pref-row">
           <div>
             <strong>{t.defaultReasoningEffort}</strong>
-            <p className="dsha-muted">{t.defaultReasoningEffortHint}</p>
+            <DetailHint>{t.defaultReasoningEffortHint}</DetailHint>
           </div>
           <select
             className="dsha-select"
@@ -315,7 +304,7 @@ export function ClaudeSection({ onModelChange, loadModelDirectory }: ClaudeSecti
         <div className="dsha-pref-row">
           <div>
             <strong>{t.cacheTtl}</strong>
-            <p className="dsha-muted">{t.cacheTtlHint}</p>
+            <DetailHint>{t.cacheTtlHint}</DetailHint>
           </div>
           <select
             className="dsha-select"
@@ -333,12 +322,12 @@ export function ClaudeSection({ onModelChange, loadModelDirectory }: ClaudeSecti
           </select>
         </div>
         <div className="dsha-pref-row">
-          <div><strong>{t.fastMode}</strong><p className="dsha-muted">{t.fastModeHint}</p></div>
-          <input type="checkbox" aria-label={t.fastMode} checked={status?.fastMode === true} disabled={busy !== null || status === null} onChange={event => { void updateFastMode(event.currentTarget.checked) }} />
+          <div><strong>{t.fastMode}</strong><DetailHint>{t.fastModeHint}</DetailHint></div>
+          <input type="checkbox" role="switch" className="dsha-switch" aria-label={t.fastMode} checked={status?.fastMode === true} disabled={busy !== null || status === null} onChange={event => { void updateFastMode(event.currentTarget.checked) }} />
         </div>
         <div className="dsha-pref-row">
-          <div><strong>{t.cacheKeepalive}</strong><p className="dsha-muted">{t.cacheKeepaliveHint}</p></div>
-          <input type="checkbox" aria-label={t.cacheKeepalive} checked={status?.cacheKeepalive === true} disabled={busy !== null || status === null} onChange={event => { void updateCacheKeepalive(event.currentTarget.checked) }} />
+          <div><strong>{t.cacheKeepalive}</strong><DetailHint>{t.cacheKeepaliveHint}</DetailHint></div>
+          <input type="checkbox" role="switch" className="dsha-switch" aria-label={t.cacheKeepalive} checked={status?.cacheKeepalive === true} disabled={busy !== null || status === null} onChange={event => { void updateCacheKeepalive(event.currentTarget.checked) }} />
         </div>
         <p className="dsha-muted" style={{ paddingTop: 10 }}>{t.modelLadders}</p>
         {status?.models.map((model) => (
@@ -351,7 +340,7 @@ export function ClaudeSection({ onModelChange, loadModelDirectory }: ClaudeSecti
         ))}
       </section>
 
-      <section className="dsha-group dsha-context-group">
+      <section className="dsha-group dsha-context-group" data-hub-detail-category="models">
 
         <ContextWindowEditor title={t.contextWindowSection} hint={t.contextWindowHint}
           rows={contextModels.map((model: ClaudeModelOption) => ({
@@ -383,9 +372,9 @@ export function ClaudeSection({ onModelChange, loadModelDirectory }: ClaudeSecti
         />
       </section>
 
-      <section className="dsha-group">
+      <section className="dsha-group" data-hub-detail-category="accounts">
         <div className="dsha-grouphead">
-          <h3>{t.quotaSection}</h3>
+          <h3>{t.quotaSection}</h3><DetailHint>{[t.quotaDesc, t.quotaFactsScope].join('\n\n')}</DetailHint>
           <button
             className="dsha-btn"
             disabled={busy !== null || !status?.authenticated}
@@ -394,14 +383,12 @@ export function ClaudeSection({ onModelChange, loadModelDirectory }: ClaudeSecti
             {busy === 'quota' ? t.refreshingQuota : t.refreshQuota}
           </button>
         </div>
-        <p className="dsha-muted">{t.quotaDesc}</p>
         {/* The progress bars moved into each account card: quota follows the
             account, so a bar here could only ever describe whichever account
             happened to be active when the snapshot was read. What stays is what
             has no per-account bar to live in — the extra-usage meter's own
             facts, the rate-limit status, the representative window and the
             freshness of this reading. */}
-        <p className="dsha-muted">{t.quotaFactsScope}</p>
 
         {/* A refresh running behind the answer is rendered beside the snapshot
             rather than instead of it: the numbers on screen are real, just not

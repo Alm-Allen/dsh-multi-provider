@@ -196,7 +196,7 @@ describe('kimi-code quota, drawn in the account rows', () => {
 
     // The token expiry sits at the bottom-right of the card, not among the
     // shared detail rows above the quota.
-    expect(kq.querySelector('.dsha-kq-expires')?.textContent).toContain('令牌到期')
+    expect(kq.textContent).not.toContain('令牌到期')
     expect(kq.querySelector('.dsha-kq-foot-left')?.textContent).toContain('最后调用')
   })
 

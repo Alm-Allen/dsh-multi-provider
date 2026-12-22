@@ -8,6 +8,9 @@
  * Everything the rows and callbacks need is the whole interface: the editor
  * parses, seeds and stores nothing. The per-line hooks own drafts and network.
  */
+import { BrandMark } from '../hub/brand-icons.tsx'
+import { modelRowMark } from './model-vendors.ts'
+import { DetailHint } from './DetailHint.tsx'
 import { useState } from 'react'
 import { formatModelDisplayName } from '../../shared/model-display-name.ts'
 import { formatCapacity } from './format.ts'
@@ -146,7 +149,7 @@ export function ContextWindowEditor({
   return <div className="dsha-context-editor">
     <div className="dsha-context-editor-head">
       <h3 className="dsha-context-editor-title">{title}</h3>
-      <span className="dsha-context-help" tabIndex={0} role="img" aria-label={copy.helpLabel}>?<span className="dsha-context-help-bubble" role="tooltip">{hint}</span></span>
+      <DetailHint className="dsha-context-help" label={copy.helpLabel}>{hint}</DetailHint>
       {overrideCount > 0 ? <><span className="dsha-context-editor-spacer" /><span className="dsha-context-editor-count">{copy.overrideCount(overrideCount)}</span><button type="button" className="dsha-context-text-action" disabled={blocked} onClick={() => onResetAll()}>{labels.resetAll}</button></> : null}
     </div>
     {rows.length === 0 ? <p className="dsha-context-editor-empty">{labels.empty}</p> : null}
@@ -154,19 +157,23 @@ export function ContextWindowEditor({
       <div className="dsha-context-table">
         {rows.map((row) => {
           const name = formatModelDisplayName(row.name)
+          const mark = modelRowMark(row.id, row.name)
           const inputLabel = row.inputLabel?.startsWith(row.name) ? name + row.inputLabel.slice(row.name.length) : row.inputLabel
           const dirty = row.draft.trim() !== formatCapacity(row.contextWindow)
           const stateText = dirty ? copy.pending : row.hasOverride ? copy.overridden : copy.catalogDefault(formatCapacity(row.defaultContextWindow))
           return <div key={row.id} className={`dsha-context-item${dirty ? ' is-dirty' : ''}`} data-model={row.id}>
             <span className="dsha-context-identity">
-              <span className="dsha-context-model" title={row.id}>{name}{row.meta !== undefined ? <span className={metaClassName}>{row.meta}</span> : null}</span>
+              <span className="dsha-context-model" title={row.id}>
+                {mark && <BrandMark mark={mark} size={18} />}
+                <span>{name}{row.meta !== undefined ? <span className={metaClassName}>{row.meta}</span> : null}</span>
+              </span>
               <span className={`dsha-context-state${dirty || row.hasOverride ? ' is-accent' : ''}`}>{stateText}</span>
             </span>
             <label className="dsha-context-field">
               <span className="dsha-context-field-label">{copy.fieldLabel}</span>
               <span className="dsha-context-input-wrap">
-                <input className="dsha-context-input" type="text" aria-label={inputLabel} value={row.draft} onChange={(event) => onDraftChange(row.id, event.currentTarget.value)} onKeyDown={(event) => {
-                  if (event.key === 'Enter' && dirty) { event.preventDefault(); void onCommit(row.id) }
+                <input className="dsha-context-input" type="text" aria-label={inputLabel} value={row.draft} disabled={savingAll || row.saving} onChange={(event) => onDraftChange(row.id, event.currentTarget.value)} onKeyDown={(event) => {
+                  if (event.key === 'Enter' && dirty && !blocked && !event.nativeEvent.isComposing) { event.preventDefault(); void onCommit(row.id) }
                 }} />
                 <span className="dsha-context-unit">{labels.tokens}</span>
               </span>

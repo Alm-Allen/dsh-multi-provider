@@ -18,14 +18,7 @@ export const STYLE_ID = 'dsh-step-code-settings-style'
  *   2. **线路级额度**的形状：老式窗口与 Credit 桶各有各的行与条，以及快照卡里那几行
  *      事实用的紧凑网格（.dshsc-fact-grid）。账号卡里的 .dsha-account-quota-* 是共享
  *      组件的，不在这里重复；
- *   3. 两处版面纪律所需的类：**补充说明的折叠区**（.dshsc-details）与**额度凭据的输入
- *      网格**（.dshsc-cred-grid）。网格窄屏回落成单列，媒体查询照抄 common/styles.ts
- *      里 max-width:560px 的现成写法；
- *   4. 本卡自己的开关（.dshsc-switch）：外观照 hub 的 .dsh-hub-switch，但它套在原生
- *      <input type="checkbox"> 上，所以不能在别处复用那颗类。
- *
- * 折叠区不删信息：每一句说明仍然在 DOM 与 textContent 里，只是默认不占版面；正文因此
- * 只留「标题 → 一句话 → 控件 → 折叠的补充说明」。
+ *   3. 额度凭据的输入网格（.dshsc-cred-grid），窄屏回落成单列。
  *
  * 前缀统一 .dshsc-（Step Code），不与任何兄弟线路的选择器相撞。
  */
@@ -34,7 +27,7 @@ export function installStepCodeStyles(): void {
 /* 登录流程块是**临时内容**：idle 时整块不渲染，因此它是一条顶部分隔线加间距，
    不再有底边——下面紧接着就是兜底入口行，两条线会把中间那一段夹成夹心。 */
 .dshsc-flow{border-top:0.5px solid var(--dsw-alias-border-l2);display:flex;flex-direction:column;gap:10px;margin-top:12px;padding-top:12px}
-.dshsc-flow-url{background:var(--dsw-alias-bg-layer-1,rgba(127,127,127,.14));border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);color:var(--dsw-alias-label-primary);font-family:var(--ds-font-family-code);font-size:11px;overflow-wrap:anywhere;padding:8px 10px;user-select:all}
+.dshsc-flow-url{background:var(--dsw-alias-bg-layer-1);border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);color:var(--dsw-alias-label-primary);font-family:var(--ds-font-family-code);font-size:11px;overflow-wrap:anywhere;padding:8px 10px;user-select:all}
 /* 兜底入口行：闲置时只有一行——idle 说明占左侧剩余宽度，手工粘贴开关在右侧。
    展开的面板用 flex-basis:100% 折到下一行占满整宽，所以窄屏回落是自然换行，
    不需要额外的媒体查询（与 GLM 卡同一套写法）。 */
@@ -48,10 +41,10 @@ export function installStepCodeStyles(): void {
 .dshsc-quota-list{display:flex;flex-direction:column;gap:9px;margin-top:12px}
 .dshsc-quota-row{align-items:center;display:flex;flex-wrap:wrap;gap:8px}
 .dshsc-quota-name{color:var(--dsw-alias-label-primary);font-size:12px;min-width:104px}
-.dshsc-quota-track{background:var(--dsw-alias-bg-layer-1,rgba(127,127,127,.15));border-radius:999px;height:7px;overflow:hidden;width:100%}
-.dshsc-quota-track>span{background:var(--dsw-alias-button-info-fill,#397ee8);border-radius:inherit;display:block;height:100%;max-width:100%;min-width:0;transition:width .25s ease}
-.dshsc-quota-row[data-level='warning'] .dshsc-quota-track>span{background:var(--dsw-alias-label-warning,#f59e0b)}
-.dshsc-quota-row[data-level='danger'] .dshsc-quota-track>span{background:var(--dsw-alias-label-danger,#ef4444)}
+.dshsc-quota-track{background:var(--dsw-alias-bg-layer-1);border-radius:999px;height:7px;overflow:hidden;width:100%}
+.dshsc-quota-track>span{background:var(--dsw-alias-button-info-fill);border-radius:inherit;display:block;height:100%;max-width:100%;min-width:0;transition:width .25s ease}
+.dshsc-quota-row[data-level='warning'] .dshsc-quota-track>span{background:var(--dsw-alias-state-warn-primary)}
+.dshsc-quota-row[data-level='danger'] .dshsc-quota-track>span{background:var(--dsw-alias-state-error-primary)}
 .dshsc-quota-value{color:var(--dsw-alias-label-secondary);font-size:12px}
 .dshsc-quota-meta{color:var(--dsw-alias-label-tertiary);font-size:11px}
 .dshsc-bucket{border-top:0.5px solid var(--dsw-alias-border-l2);display:flex;flex-wrap:wrap;gap:8px;padding-top:9px}
@@ -62,12 +55,6 @@ export function installStepCodeStyles(): void {
 .dshsc-fact>span:first-child{color:var(--dsw-alias-label-tertiary);font-size:11px;line-height:1.4}
 .dshsc-fact>span:last-child{color:var(--dsw-alias-label-primary);font-size:12px;line-height:1.4}
 
-/* 补充说明的折叠区：原句一个不少，只是默认收起。 */
-.dshsc-details{border-top:0.5px solid var(--dsw-alias-border-l2);padding:10px 0 2px}
-.dshsc-details>summary{color:var(--dsw-alias-label-secondary);cursor:pointer;font-size:12px;line-height:1.5;list-style:none;user-select:none}
-.dshsc-details>summary::-webkit-details-marker{display:none}
-.dshsc-details[open]>summary{color:var(--dsw-alias-label-primary)}
-.dshsc-details>p{color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:1.55;margin:9px 0 0}
 
 /* 额度凭据：两个获取方式各一个子块，输入行是网格而不是可换行的 flex 行——
    flex-wrap 会让按钮在窄屏单独掉到下一行且与输入框错位，网格保证等高、同一基线。 */
@@ -80,17 +67,7 @@ export function installStepCodeStyles(): void {
    凭据网格折成单列；兜底入口行不需要媒体查询——它本来就是可换行的 flex 行。 */
 @media(max-width:560px){.dshsc-cred-grid,.dshsc-cred-grid-narrow{grid-template-columns:minmax(0,1fr)}}
 
-.dsha-badge.dshsc-adopted{background:color-mix(in srgb,var(--dsw-alias-button-info-fill,#397ee8) 16%,var(--dsw-alias-bg-layer-1));border-color:color-mix(in srgb,var(--dsw-alias-button-info-fill,#397ee8) 45%,var(--dsw-alias-border-l2));color:var(--dsw-alias-label-primary)}
+.dsha-badge.dshsc-adopted{background:color-mix(in srgb,var(--dsw-alias-button-info-fill) 16%,var(--dsw-alias-bg-layer-1));border-color:color-mix(in srgb,var(--dsw-alias-button-info-fill) 45%,var(--dsw-alias-border-l2));color:var(--dsw-alias-label-primary)}
 
-/* 开关：外观照 hub 那颗 .dsh-hub-switch 的取值（同一组 token、同样的行程）。
-   它在本卡里仍是原生 <input type="checkbox">（表单语义与键盘行为不变），
-   所以不能用那颗类——那颗是给 role="switch" 的非表单元素画的。 */
-.dshsc-switch{-webkit-appearance:none;appearance:none;background:var(--dsw-alias-border-l3);border:0;border-radius:999px;corner-shape:round;box-sizing:border-box;cursor:pointer;flex:none;height:20px;margin:0;padding:2px;transition:background var(--ds-transition-duration-fast,.1s) ease;vertical-align:middle;width:36px}
-.dshsc-switch::before{background:var(--dsw-alias-switch-thumb);border-radius:50%;corner-shape:round;box-shadow:0 1px 2px rgba(0,0,0,.25);content:"";display:block;height:16px;transition:transform 120ms ease,background var(--ds-transition-duration-fast,.1s) ease;width:16px}
-.dshsc-switch:checked{background:var(--dsw-alias-brand-primary)}
-.dshsc-switch:checked::before{background:var(--dsw-alias-label-primary-foreground);transform:translateX(16px)}
-.dshsc-switch:disabled{cursor:default;opacity:.5}
-.dshsc-switch:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:2px}
-@media(prefers-reduced-motion:reduce){.dshsc-switch,.dshsc-switch::before{transition:none}}
 `, STYLE_ID)
 }

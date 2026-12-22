@@ -11,9 +11,6 @@ export function installQianwenStyles(): void {
 .dshqw-key-row,.dshqw-vision-row{grid-template-columns:minmax(0,1fr)}
 .dshqw-key-row .dsha-btn{width:100%}
 }
-.dshqw-details{border-top:0.5px solid var(--dsw-alias-border-l2);padding:10px 0 2px}
-.dshqw-details>summary{color:var(--dsw-alias-label-secondary);cursor:pointer;font-size:12px;list-style:none}
-.dshqw-details>p{color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:1.55;margin:9px 0 0}
 .dshqw-model-meta{color:var(--dsw-alias-label-tertiary);font-size:11px;margin-left:5px}
 .dshqw-quota-card{display:grid;gap:8px;margin:8px 0 12px}
 .dshqw-quota-main{align-items:baseline;display:flex;flex-wrap:wrap;gap:12px}
@@ -22,7 +19,6 @@ export function installQianwenStyles(): void {
 .dshqw-quota-bar{background:var(--dsw-alias-bg-layer-2);border-radius:3px;display:block;height:6px;overflow:hidden}
 .dshqw-quota-fill{background:var(--dsw-alias-brand-primary);display:block;height:100%}
 .dshqw-quota-meta{color:var(--dsw-alias-label-tertiary);display:flex;flex-wrap:wrap;font-size:12px;gap:4px 12px}
-.dshqw-quota-cookie{border-top:0.5px solid var(--dsw-alias-border-l2);margin-top:12px;padding-top:10px}
 /* 输入框下方状态栏的千问套餐积分余额，沿用 WorkBuddy 的 Lucide Coins 胶囊形态。 */
 .dshqw-composer-quota{display:inline-flex;align-items:center;flex:none;gap:6px;max-width:100%;box-sizing:border-box;padding:1px 8px;border:none;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-tertiary);font:inherit;font-size:calc(var(--dsh-content-font-size-secondary,13px) - 1px);font-weight:400;font-variant-numeric:tabular-nums;line-height:calc(20px + var(--dsh-content-font-delta-secondary,0px));white-space:nowrap;cursor:pointer}
 .dshqw-composer-quota svg{height:14px;width:14px;flex:none}

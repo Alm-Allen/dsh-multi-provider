@@ -17,11 +17,9 @@
  *      恒为 0，用 STEP_CODE_CACHE_WRITE_NOTE 标注而不是画一条永远是 0 的进度条；
  *      单价未文档化，因此整页不出现任何金额。
  *
- * 版面纪律（全卡适用）：**每个分组标题下最多留一行说明**，其余原句收进 .dshsc-details
- * 折叠区（moreNotes 辅助函数），阅读顺序因此固定为「标题 → 一句话 → 控件 → 折叠的补充
- * 说明」。实现坐标（读侧字段优先级链、端点路径、plan_family 的机器值）不留在正文：
- * 它们解释的是这份数据怎么来的，而不是用户现在该做什么——但也绝不删除，一律进折叠区。
+ * 补充说明收在对应标题或字段的提示图标里。
  */
+import { DetailHint, detailText } from '../common/DetailHint.tsx'
 import React from 'react'
 import {
   STEP_CODE_CACHE_READ_FIELD_ORDER,
@@ -82,7 +80,7 @@ function tokenText(value: number): string {
  * 快照里的「机器坐标」合成一句：plan_family 的机器值与实际应答的端点路径。
  *
  * 它们解释的是这份快照**怎么来的**，不是用户现在该做什么，所以不进正文；但也绝不
- * 删除——调用方把它们放进本组的折叠区。没有任何值时返回 null，折叠区便少这一段。
+ * 删除——调用方把它们放进本组的提示。没有任何值时返回 null。
  */
 function quotaMachineFactsText(
   quota: StepCodeQuotaSnapshotDto | null,
@@ -104,24 +102,6 @@ const EFFORT_LABEL_KEYS: Record<StepCodeReasoningEffort, StepCodeLocaleKey> = {
   high: 'effortHigh',
   xhigh: 'effortXHigh',
   max: 'effortMax',
-}
-
-/**
- * 一组补充说明的折叠区。
- *
- * 版面纪律是「标题 → 一句话 → 控件 → 折叠的补充说明」，所以每组只把真正必要的那一句
- * 留在正文，其余**原句**收进这里。折叠不是删除：每一句仍然渲染进 DOM，仍然在
- * textContent 里，只是默认不占版面。空段落先滤掉，全空的组干脆不画这个折叠区。
- */
-function moreNotes(summary: string, paragraphs: ReadonlyArray<string | null>): React.JSX.Element | null {
-  const kept = paragraphs.filter((line): line is string => line !== null && line !== '')
-  if (kept.length === 0) return null
-  return (
-    <details className="dshsc-details">
-      <summary>{summary}</summary>
-      {kept.map((line, index) => <p key={`note:${index}`}>{line}</p>)}
-    </details>
-  )
 }
 
 /**
@@ -198,18 +178,17 @@ export function StepCodeSection({ onModelChange }: StepCodeSectionProps = {}): R
 
   return (
     <div className="dsha-page">
-      <p className="dsha-muted">{t.pageDesc}</p>
 
-      <section className="dsha-group">
+      <section className="dsha-group" data-hub-detail-category="accounts">
         <div className="dsha-grouphead">
-          <h3>{t.title}</h3>
+          <h3>{t.title}</h3><DetailHint>{t.pageDesc}</DetailHint>
         </div>
         {/* 线路总开关不在本页：它挂在 hub 卡片上，详情页再画一个只会与那里的状态不同步。
             这里只保留凭据类型的选择——它是本页所有登录入口共同的那一个参数。 */}
         <div className="dsha-pref-row">
           <div>
             <strong>{t.profile}</strong>
-            <p className="dsha-muted">{t.profileHint}</p>
+            <DetailHint>{detailText(t.profileHint, t.profileHintExtra, t.regionHint)}</DetailHint>
           </div>
           <select
             className="dsha-select"
@@ -229,9 +208,6 @@ export function StepCodeSection({ onModelChange }: StepCodeSectionProps = {}): R
           <span className="dsha-label">{t.region}</span>
           <span className="dsha-value">{regionLabel(profile, t)}</span>
         </div>
-        {/* 为什么不能单独改区域、以及为什么不给自由输入，都不是标题下必须先读的话：
-            收进折叠区，正文只留 pref-row 里那一行「profile 一次决定三件事」。 */}
-        {moreNotes(t.moreNotes, [t.profileHintExtra, t.regionHint])}
       </section>
 
       <AccountPoolSection
@@ -294,11 +270,6 @@ export function StepCodeSection({ onModelChange }: StepCodeSectionProps = {}): R
                   <>
                     <span className="dsha-label">{t.authorizeUrl}</span>
                     <code className="dshsc-flow-url">{login.authorizeUrl}</code>
-                    <div className="dsha-actions">
-                      <a className="dsha-btn" href={login.authorizeUrl} target="_blank" rel="noreferrer noopener">
-                        {t.openAuthorizeUrl}
-                      </a>
-                    </div>
                   </>
                 )}
                 {login.progress !== undefined && login.progress !== '' && (
@@ -353,6 +324,9 @@ export function StepCodeSection({ onModelChange }: StepCodeSectionProps = {}): R
                 状态同级，而不是与「提交 API Key」并排——并排会让人以为它只影响粘贴。 */}
             {login.status === 'pending' && (
               <div className="dsha-actions">
+                {login.authorizeUrl && (
+                  <a className="dsha-btn" href={login.authorizeUrl} target="_blank" rel="noreferrer noopener">{t.openAuthorizeUrl}</a>
+                )}
                 <button className="dsha-btn" disabled={busy !== null} onClick={() => void cancelLogin()}>
                   {busy === 'login:cancel' ? t.cancelLoginBusy : t.cancelLogin}
                 </button>
@@ -407,7 +381,7 @@ export function StepCodeSection({ onModelChange }: StepCodeSectionProps = {}): R
           </button>
           {pasteOpen && (
             <div className="dshsc-paste-body" id="dshsc-paste-body">
-              <p className="dsha-muted">{t.manualPasteHint}</p>
+              <DetailHint>{t.manualPasteHint}</DetailHint>
               <div className="dshsc-paste-row">
                 <input
                   type="password"
@@ -438,13 +412,12 @@ export function StepCodeSection({ onModelChange }: StepCodeSectionProps = {}): R
 
       <section className="dsha-group">
         <div className="dsha-grouphead">
-          <h3>{t.connection}</h3>
+          <h3>{t.connection}</h3>{!(status?.serving === false && status.conflict) && <DetailHint>{t.routeOwned}</DetailHint>}
+          <button className="dsha-btn" disabled={busy !== null || !authenticated} onClick={() => void testConnection()}>
+            {busy === 'connection' ? t.testingConnection : t.testConnection}
+          </button>
         </div>
-        <p className="dsha-notice">
-          {status?.serving === false && status.conflict
-            ? t.routeConflict.replace('{detail}', status.conflict)
-            : t.routeOwned}
-        </p>
+        {status?.serving === false && status.conflict && <p className="dsha-notice" role="alert">{t.routeConflict.replace('{detail}', status.conflict)}</p>}
         {connection !== null && (
           <p className={connection.connected ? 'dsha-muted' : 'dsha-notice'}>
             {connection.connected
@@ -457,22 +430,13 @@ export function StepCodeSection({ onModelChange }: StepCodeSectionProps = {}): R
               : t.testFailedDetail.replace('{detail}', connection.error ?? '—')}
           </p>
         )}
-        <div className="dsha-actions">
-          <button className="dsha-btn" disabled={busy !== null || !authenticated} onClick={() => void testConnection()}>
-            {busy === 'connection' ? t.testingConnection : t.testConnection}
-          </button>
-        </div>
       </section>
 
       {/* 缓存：本线路的重点。只画 token 维度，且缺数据一律画占位。 */}
       <section className="dsha-group">
         <div className="dsha-grouphead">
-          <h3>{t.cacheSection}</h3>
+          <h3>{t.cacheSection}</h3><DetailHint>{detailText(t.cacheStatScope, t.cacheDesc, `${t.cacheFieldOrder}: ${STEP_CODE_CACHE_READ_FIELD_ORDER.join(' → ')}`, t.cachePricingNote)}</DetailHint>
         </div>
-        {/* 标题下只留这一句：它决定用户怎么理解下面每一个数字（本机统计 ≠ 上游账单）。
-            其余原句——自动前缀缓存的由来、读侧字段优先级链、为什么整页没有金额——
-            一句不少地收进本组末尾的折叠区。 */}
-        <p className="dsha-muted">{t.cacheStatScope}</p>
         {cache === null ? (
           <div className="dsha-empty">{t.cacheEmpty}</div>
         ) : (
@@ -497,14 +461,13 @@ export function StepCodeSection({ onModelChange }: StepCodeSectionProps = {}): R
             </div>
             {/* 写侧：只标注，不画条。画一条永远是 0 的进度条会把线路事实渲染成故障。 */}
             <div className="dsha-row">
-              <span className="dsha-label">{t.cacheWriteNote}</span>
+              <span className="dsha-label">{t.cacheWriteNote} <DetailHint>{t.cacheWriteNoteHint}</DetailHint></span>
               <span className="dsha-value">
                 {t.cacheWriteNoteValue}: {tokenText(cache.cacheWriteTokens)}
                 {' · '}
                 <span className="dshsc-mono">{CACHE_WRITE_NOTE}</span>
               </span>
             </div>
-            <p className="dsha-muted">{t.cacheWriteNoteHint}</p>
           </div>
         )}
         {status?.cacheHint !== undefined && (
@@ -517,11 +480,11 @@ export function StepCodeSection({ onModelChange }: StepCodeSectionProps = {}): R
         <div className="dsha-pref-row">
           <div>
             <strong>{t.cacheRequestParams}</strong>
-            <p className="dsha-muted">{status?.cacheRequestParams === true ? t.cacheRequestParamsOnHint : t.cacheRequestParamsHint}</p>
+            <DetailHint>{detailText(status?.cacheRequestParams === true ? t.cacheRequestParamsOnHint : t.cacheRequestParamsHint, t.cacheRequestParamsNote)}</DetailHint>
           </div>
           <label className="dsha-label">
             <input
-              type="checkbox" role="switch" className="dshsc-switch"
+              type="checkbox" role="switch" className="dsha-switch"
               aria-label={t.cacheRequestParams}
               checked={status?.cacheRequestParams === true}
               disabled={busy !== null}
@@ -529,29 +492,15 @@ export function StepCodeSection({ onModelChange }: StepCodeSectionProps = {}): R
             />
           </label>
         </div>
-        {/* 折叠的补充说明，一句都没删：
-            - cacheDesc：服务端自动前缀缓存这一段的由来；
-            - 读侧字段优先级链是「实现坐标」——它解释 host 为什么读到这个数，不是用户现在
-              该做什么，而且在 .dsha-row 里必然折成两行、把整卡行高拉参差，所以整串进
-              这里；test/step-code-ui.test.tsx 断言的正是这串字，它仍在 textContent 里；
-            - cachePricingNote：单价未文档化（四个 cost 键全是 0），因此整页没有金额；
-            - cacheRequestParamsNote：打开能力位会发出未文档化的字段。 */}
-        {moreNotes(t.moreNotes, [
-          t.cacheDesc,
-          `${t.cacheFieldOrder}: ${STEP_CODE_CACHE_READ_FIELD_ORDER.join(' → ')}`,
-          t.cachePricingNote,
-          t.cacheRequestParamsNote,
-        ])}
       </section>
 
-      <section className="dsha-group">
+      <section className="dsha-group" data-hub-detail-category="models">
         <div className="dsha-grouphead">
-          <h3>{t.modelsSection}</h3>
+          <h3>{t.modelsSection}</h3><DetailHint className="dsha-models-hint">{detailText(t.modelsHint, t.enabledModelIdsSemantics, t.modelsHintExtra)}</DetailHint>
           <button className="dsha-btn" disabled={busy !== null} onClick={() => void refreshCatalog()}>
             {busy === 'catalog' ? t.refreshingCatalog : t.refreshCatalog}
           </button>
         </div>
-        <p className="dsha-muted dsha-models-hint">{t.modelsHint}</p>
         {models.length === 0 ? (
           <div className="dsha-empty">{t.modelsUnavailable}</div>
         ) : (
@@ -576,13 +525,8 @@ export function StepCodeSection({ onModelChange }: StepCodeSectionProps = {}): R
                 list: t.modelsSection,
               }}
             />
-            {/* 选择语义必须写在按钮旁边：清空勾选等于不过滤，而不是「一个都不可用」。
-                它改变用户按下「全不选」之后对结果的预期，所以留在正文而不是折叠区。 */}
-            <p className="dsha-muted">{t.enabledModelIdsSemantics}</p>
           </>
         )}
-        {/* 目录怎么兜底、怎么按区域过滤：解释的是目录本身，不是勾选这一步 */}
-        {moreNotes(t.moreNotes, [t.modelsHintExtra])}
       </section>
 
       <section className="dsha-group">
@@ -592,7 +536,7 @@ export function StepCodeSection({ onModelChange }: StepCodeSectionProps = {}): R
         <div className="dsha-pref-row">
           <div>
             <strong>{t.defaultEffort}</strong>
-            <p className="dsha-muted">{t.defaultEffortHint}</p>
+            <DetailHint>{detailText(t.defaultEffortHint, t.defaultEffortHintExtra)}</DetailHint>
           </div>
           <select
             className="dsha-select"
@@ -610,13 +554,11 @@ export function StepCodeSection({ onModelChange }: StepCodeSectionProps = {}): R
             ))}
           </select>
         </div>
-        {/* 收敛逻辑在 host、以及「跟随各模型默认」这一项的意思，贴着 select 说清楚即可 */}
-        {moreNotes(t.moreNotes, [t.defaultEffortHintExtra])}
       </section>
 
-      <section className="dsha-group dsha-context-group">
+      <section className="dsha-group dsha-context-group" data-hub-detail-category="models">
 
-        <ContextWindowEditor title={t.contextWindowSection} hint={t.contextWindowHint}
+        <ContextWindowEditor title={t.contextWindowSection} hint={detailText(t.contextWindowHint, t.contextWindowHintExtra)}
           rows={contextModels.map((model: StepCodeModelOption) => ({
             id: model.id,
             name: model.name, defaultContextWindow: model.defaultContextWindow, contextWindow: status?.contextWindowOverrides[model.id] ?? model.defaultContextWindow,
@@ -642,20 +584,16 @@ export function StepCodeSection({ onModelChange }: StepCodeSectionProps = {}): R
           onReset={(id) => void resetContextWindow(id)}
           onResetAll={() => void resetAllContextWindows()}
         />
-        {moreNotes(t.moreNotes, [t.contextWindowHintExtra])}
       </section>
 
       {/* 额度：两代套餐形状分别渲染，绝不揉成一份「看起来一样」的进度条。 */}
-      <section className="dsha-group">
+      <section className="dsha-group" data-hub-detail-category="accounts">
         <div className="dsha-grouphead">
-          <h3>{t.quotaSection}</h3>
+          <h3>{t.quotaSection}</h3><DetailHint>{detailText(poolLabels.quotaFactsScope, t.quotaDesc, t.quotaWindowNames, t.quotaKindHint, quotaMachineFactsText(quota, t))}</DetailHint>
           <button className="dsha-btn" disabled={busy !== null || !authenticated} onClick={() => void refreshQuota()}>
             {busy === 'quota' ? t.quotaRefreshing : t.quotaRefresh}
           </button>
         </div>
-        {/* 标题下只留这一句（来自共享账号池文案，本文件不改）：额度数字跟着账号卡片走。
-            它是用户理解「为什么这里没有进度条」的关键，所以必须是正文里留下的那一句。 */}
-        <p className="dsha-muted">{poolLabels.quotaFactsScope}</p>
         {status?.quotaRefreshing === true && <p className="dsha-notice">{t.quotaRefreshingNote}</p>}
         {status?.quotaError !== undefined && status.quotaError !== null && status.quotaError !== '' && (
           <p className="dsha-notice">{`${t.quotaErrorLabel}: ${status.quotaError}`}</p>
@@ -690,12 +628,11 @@ export function StepCodeSection({ onModelChange }: StepCodeSectionProps = {}): R
               {/* 重置卡只在**读到数量**时出现：null 是「没读到」，画成 0 张会让用户以为一张都没有。 */}
               {typeof quota.resetCards === 'number' && (
                 <div className="dshsc-fact">
-                  <span>{t.quotaResetCards}</span>
+                  <span>{t.quotaResetCards} <DetailHint>{t.quotaResetCardsNote}</DetailHint></span>
                   <span>{t.quotaResetCardsValue.replace('{count}', String(quota.resetCards))}</span>
                 </div>
               )}
             </div>
-            {typeof quota.resetCards === 'number' && <p className="dsha-muted">{t.quotaResetCardsNote}</p>}
 
             {quota.kind === 'windowed' && quota.windows.length > 0 && (
               <div className="dshsc-quota-list">
@@ -737,40 +674,33 @@ export function StepCodeSection({ onModelChange }: StepCodeSectionProps = {}): R
             )}
           </div>
         )}
-        {/* 折叠的补充说明，一句都没删：
-            - quotaDesc：数据来自开发者中心（非公开接口）这一整段来源与风险说明；
-            - quotaWindowNames：窗口名按窗口长度本地化，不在本页硬编码；
-            - quotaKindHint：两代套餐按载荷形状判定，认不出时只说「认不出」；
-            - plan_family 与端点路径：快照的机器坐标，只对排障有意义。 */}
-        {moreNotes(t.moreNotes, [
-          t.quotaDesc,
-          t.quotaWindowNames,
-          t.quotaKindHint,
-          quotaMachineFactsText(quota, t),
-        ])}
       </section>
 
       {/* 额度活动：自动领取默认关闭；「检查活动」只读，永远不会提交领取。 */}
       <section className="dsha-group">
         <div className="dsha-grouphead">
-          <h3>{t.campaignSection}</h3>
-          <button
-            className="dsha-btn"
-            disabled={busy !== null || campaign === null}
-            onClick={() => void checkCampaign()}
-          >
-            {busy === 'campaign-check' ? t.campaignChecking : t.campaignCheck}
-          </button>
+          <h3>{t.campaignSection}</h3><DetailHint>{detailText(t.campaignDesc, t.campaignScope)}</DetailHint>
+          <div className="dsha-actions">
+            {campaign?.verifyUrl && (
+              <a className="dsha-btn" href={campaign.verifyUrl} target="_blank" rel="noreferrer">{t.campaignVerify}</a>
+            )}
+            <button
+              className="dsha-btn"
+              disabled={busy !== null || campaign === null}
+              onClick={() => void checkCampaign()}
+            >
+              {busy === 'campaign-check' ? t.campaignChecking : t.campaignCheck}
+            </button>
+          </div>
         </div>
-        <p className="dsha-muted">{t.campaignDesc}</p>
         <div className="dsha-pref-row">
           <div>
             <strong>{t.campaignAutoClaim}</strong>
-            <p className="dsha-muted">{campaign?.enabled === true ? t.campaignAutoClaimOnHint : t.campaignAutoClaimHint}</p>
+            <DetailHint>{campaign?.enabled === true ? t.campaignAutoClaimOnHint : t.campaignAutoClaimHint}</DetailHint>
           </div>
           <label className="dsha-label">
             <input
-              type="checkbox" role="switch" className="dshsc-switch"
+              type="checkbox" role="switch" className="dsha-switch"
               aria-label={t.campaignAutoClaim}
               checked={campaign?.enabled === true}
               disabled={busy !== null || campaign === null}
@@ -800,24 +730,19 @@ export function StepCodeSection({ onModelChange }: StepCodeSectionProps = {}): R
         {campaign?.error !== null && campaign?.error !== undefined && campaign.error !== '' && (
           <p className="dsha-notice">{campaign.error}</p>
         )}
-        {campaign?.verifyUrl !== null && campaign?.verifyUrl !== undefined && (
-          <div className="dsha-actions">
-            <a className="dsha-btn" href={campaign.verifyUrl} target="_blank" rel="noreferrer">
-              {t.campaignVerify}
-            </a>
-          </div>
-        )}
-        {moreNotes(t.moreNotes, [t.campaignScope])}
       </section>
 
       {/* 额度凭据：非公开接口，账号密码或 Token 都要过手。这里显示的只是「有没有、
           从哪来」；凭据本身只存在于 host，没有任何接口能把它读回前端。 */}
-      <section className="dsha-group">
+      <section className="dsha-group" data-hub-detail-category="accounts">
         <div className="dsha-grouphead">
-          <h3>{t.quotaCredentialSection}</h3>
+          <h3>{t.quotaCredentialSection}</h3><DetailHint>{t.quotaCredentialFoot}</DetailHint>
+          {quotaCredential?.hasCredential && (
+            <button className="dsha-btn" disabled={busy !== null} onClick={() => void clearQuotaCredential()}>
+              {busy === 'quota-credential:clear' ? t.quotaCredentialClearing : t.quotaCredentialClear}
+            </button>
+          )}
         </div>
-        {/* 状态区：有没有 / 来源 / 账号 / 过期各占一行 .dsha-row，「清除」收在 .dsha-actions
-            里右对齐（共享类本来就是 flex-end），不再单独占一整行宽按钮。 */}
         {quotaCredential === null || quotaCredential.hasCredential !== true ? (
           <div className="dsha-empty">{t.quotaCredentialNone}</div>
         ) : (
@@ -832,20 +757,9 @@ export function StepCodeSection({ onModelChange }: StepCodeSectionProps = {}): R
                 <span className="dsha-value">{quotaCredential.account}</span>
               </div>
             )}
-            {quotaCredential.expiresAt !== undefined && quotaCredential.expiresAt !== null && (
-              <div className="dsha-row">
-                <span className="dsha-label">{t.quotaCredentialExpires}</span>
-                <span className="dsha-value">{formatDate(quotaCredential.expiresAt)}</span>
-              </div>
-            )}
             {quotaCredential.error !== undefined && quotaCredential.error !== null && quotaCredential.error !== '' && (
               <div className="dsha-notice">{`${t.quotaCredentialError}: ${quotaCredential.error}`}</div>
             )}
-            <div className="dsha-actions">
-              <button className="dsha-btn" disabled={busy !== null} onClick={() => void clearQuotaCredential()}>
-                {busy === 'quota-credential:clear' ? t.quotaCredentialClearing : t.quotaCredentialClear}
-              </button>
-            </div>
           </>
         )}
 
@@ -913,7 +827,6 @@ export function StepCodeSection({ onModelChange }: StepCodeSectionProps = {}): R
         {/* 原先的 quotaCredentialHint 与 quotaCredentialRisk 合成这一句：两句说的是同一条
             边界（凭据只存在于 host、只在点击提交的那一刻过一趟请求体），所以它属于整段
             而不是某一个操作块——放在最下面，不夹在两个输入块中间。 */}
-        <p className="dsha-muted">{t.quotaCredentialFoot}</p>
       </section>
 
       <LineProxySection line="step-code" />

@@ -56,6 +56,16 @@ export type KimiCodeThinkingType = 'only' | 'no' | 'both'
 export const KIMI_CODE_REASONING_EFFORTS: readonly KimiCodeReasoningEffort[] =
   ['low', 'high', 'max', 'none']
 
+/** Built-in descriptions sent on the wire. Live descriptions may differ. */
+export const KIMI_CODE_MODEL_DESCRIPTIONS = {
+  modelK3Desc: 'The most capable flagship coding model: 2.8T parameters, 1M context window. The 1M context consumes about twice the quota of k3-256k.',
+  modelK3ShortDesc: 'The 256K context version of K3, available to every Moderato member and above. Costs about half the quota of k3 with 1M context, and does not accept video input.',
+  modelCodingDesc: 'Performance close to K3 with more efficient thinking, and up to 1M context on every plan. Good at code completion and routine development tasks.',
+  modelCodingFastDesc: 'The high-speed version of K2.7 Code with the same coding ability and roughly 5-6x faster output, at 3x quota usage. Requires the Allegretto plan or above.',
+  modelK31ProDesc: 'The K3.1 Pro flagship: 2.8T parameters, a 256K context window on Plus/Moderato and 1M on Pro/Allegretto and above. Thinking runs at low/high/max, defaults to high, and cannot be disabled.',
+  modelK31FastDesc: 'The high-speed K3.1 Pro with a 1M context window and faster output, at about twice the quota of the regular version. Requires the Pro/Allegretto plan or above.',
+}
+
 /** One model offered by the Kimi Code coding endpoint. */
 export interface KimiCodeModelOption {
   id: string

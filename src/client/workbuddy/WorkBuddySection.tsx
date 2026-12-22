@@ -16,14 +16,15 @@
  *     keeps serving the rest, so the row names the model and when it lifts;
  *   - the account-scoped restriction, which bars the account itself.
  */
+import { DetailHint } from '../common/DetailHint.tsx'
 import React, { useEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { WorkBuddyDialog } from './WorkBuddyDialog.tsx'
 import { formatModelDisplayName } from '../../shared/model-display-name.ts'
 import { formatEffortName } from '../../shared/effort-display-name.ts'
 import type {
   WorkBuddyAccountRestrictionDto,
   WorkBuddyAccountSummaryDto,
-  WorkBuddyCreditExpiry,
+  WorkBuddyCheckinState,
   WorkBuddyCredentialImportPreviewDto,
   WorkBuddyPoolStateDto,
   WorkBuddyModelCredits,
@@ -37,18 +38,15 @@ import { WORKBUDDY_PROTOCOLS, liveWorkBuddyModelCooldowns } from '../../shared/w
 import { isAccountProtocolMode, isProtocolMode } from '../../shared/protocol-preference.ts'
 import { AccountPoolSection } from '../common/AccountPoolSection.tsx'
 import { AccountProtocolSelect, LineProtocolSection } from '../common/LineProtocolSection.tsx'
-import { AccountQuota } from '../common/account-quota.tsx'
 import { formatPoolLabel } from '../common/account-pool-labels.ts'
 import { ContextWindowEditor } from '../common/ContextWindowEditor.tsx'
 import { ModelChecklist } from '../common/ModelChecklist.tsx'
-import { formatCapacity, formatDate, formatReset } from '../common/format.ts'
+import { formatCapacity, formatReset } from '../common/format.ts'
 import { useLineDict } from '../common/line-locale.ts'
 import { LineProxySection } from '../common/LineProxySection.tsx'
 import { useWorkBuddySection, type WorkBuddySectionProps } from './useWorkBuddySection.ts'
 import { NS_WORKBUDDY, zh } from './locales.ts'
 import { WorkBuddyTaskDetails } from './WorkBuddyTaskDetails.tsx'
-import { formatWorkBuddyCreditBalance } from './credit-format.ts'
-import { WorkBuddyCreditExpiryDetails } from './WorkBuddyCreditExpiryDetails.tsx'
 
 /**
  * Display label per reasoning level. The locale dictionary only accepts flat
@@ -134,20 +132,6 @@ export function creditMultiplierHint(
   )}`
 }
 
-/** The earliest-expiring credit batch, in the card's own compact terms. */
-export function formatCreditExpiry(expiry: WorkBuddyCreditExpiry, creditsLabel: string): string {
-  const relative = formatReset(expiry.expiresAt)
-  const credits = formatWorkBuddyCreditBalance(expiry.remainingCredits) ?? String(expiry.remainingCredits)
-  return `${credits} ${creditsLabel} · ${formatDate(expiry.expiresAt)}${relative === '' ? '' : ` (${relative})`}`
-}
-
-/** Mask a UIN so the card shows identity without publishing the full number. */
-export function maskUin(uin?: string | null): string {
-  if (uin === undefined || uin === null || uin === '') return '—'
-  if (uin.length <= 6) return uin
-  return `${uin.slice(0, 4)}****${uin.slice(-2)}`
-}
-
 /** The subset of the card's words a pool-state sentence needs. */
 export type PoolStateLabels = Pick<
   typeof zh,
@@ -208,11 +192,11 @@ export function WorkBuddySection({ onModelChange, loadModelDirectory }: WorkBudd
   const { status, loading, busy, error, connection, loginProgress, contextDrafts, savingModel, taskSnapshot, taskError, taskLoading } = state
   const {
     poolAccounts, effortChoices, allModels, strayEffort, contextModels, overrideCount,
-    quota, authenticated, unreachable, poolLabels,
+    authenticated, unreachable, poolLabels,
   } = derived
   const {
-    login, rescan, accountAction, deleteAccount, setStrategy, testConnection, refreshQuota,
-    checkinNow, updateCheckin, toggleModel, setAllModels, updateEffort, refreshCatalog,
+    login, rescan, accountAction, deleteAccount, setStrategy, testConnection,
+    checkinNow, toggleModel, setAllModels, updateEffort, refreshCatalog,
     saveContextWindow, resetContextWindow, resetAllContextWindows, updateContextDraft,
     updateOutboundIdentity, updateProtocol, updateAccountProtocol,
     loadTasks, saveModelRule, deleteModelRule,
@@ -243,17 +227,10 @@ export function WorkBuddySection({ onModelChange, loadModelDirectory }: WorkBudd
 
   const t = useLineDict(NS_WORKBUDDY, zh)
 
-  // The import result is a modal: Escape dismisses it like any DSH dialog.
-  useEffect(() => {
-    if (importPreview === null) return
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key !== 'Escape') return
-      setImportPreview(null)
-      setReplaceExisting(false)
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [importPreview])
+  const closeImportPreview = () => {
+    setImportPreview(null)
+    setReplaceExisting(false)
+  }
 
   const handleCredentialExport = async () => {
     setExportMessage(null)
@@ -323,8 +300,7 @@ export function WorkBuddySection({ onModelChange, loadModelDirectory }: WorkBudd
       setImportError(t.credentialImportFailed.replace('{error}', () => err instanceof Error ? err.message : String(err)))
     } finally {
       // 按账号逐条写入，失败前可能已有部分成功，不能沿用上次预览的覆盖选择
-      setImportPreview(null)
-      setReplaceExisting(false)
+      closeImportPreview()
     }
   }
   const protocolOptions: readonly { value: WorkBuddyModelProtocol; label: string }[] = [
@@ -333,6 +309,12 @@ export function WorkBuddySection({ onModelChange, loadModelDirectory }: WorkBudd
     { value: 'responses', label: t.protocolResponses },
     { value: 'generate-content', label: t.protocolGenerateContent },
   ]
+  const checkinLabels: Record<WorkBuddyCheckinState, string> = {
+    done: t.checkinDone,
+    pending: t.checkinPending,
+    inactive: t.checkinInactive,
+    failed: t.checkinFailure,
+  }
   const poolState = poolStateLines(pool, t, now)
   const restrictedIds = pool?.restrictedAccountIds ?? []
 
@@ -382,7 +364,6 @@ export function WorkBuddySection({ onModelChange, loadModelDirectory }: WorkBudd
         )}
         labels={poolLabels}
         busy={busy}
-        showQuota
         onLogin={() => void login('cn')}
         onSetPrimary={(id) => void accountAction('set-primary', id)}
         onDelete={(id) => void deleteAccount(id)}
@@ -417,21 +398,26 @@ export function WorkBuddySection({ onModelChange, loadModelDirectory }: WorkBudd
             </>
           )
         )}
+        renderIdentity={(candidate) => {
+          const checkin = status?.checkin?.byAccount?.[candidate.id]
+          return (
+            <>
+              <span className="dsha-badge" title={t.region}>{candidate.region === 'intl' ? t.regionIntl : t.regionCn}</span>
+              {candidate.region === 'intl' ? (
+                <DetailHint className="dsh-wb-checkin-unavailable">{t.checkinIntlHint}</DetailHint>
+              ) : checkin && (
+                <span className="dsha-badge" data-checkin={checkin}>{checkinLabels[checkin]}</span>
+              )}
+            </>
+          )
+        }}
+        accountCardClassName="dsh-wb-account"
+        omitDetails={['email']}
         renderDetails={(candidate) => {
           const restricted = restrictedIds.includes(candidate.id) || candidate.restriction !== undefined
           const notRoutable = poolState.paused || restricted || candidate.hidden === true
           return (
             <>
-              {candidate.uin ? <span>{t.uin}: {maskUin(candidate.uin)}</span> : null}
-              {candidate.accountType ? <span>{t.accountType}: {candidate.accountType}</span> : null}
-              <span>
-                {t.region}: {candidate.region === 'intl' ? t.regionIntl : t.regionCn}
-              </span>
-              {candidate.domain ? (
-                <span className="dsh-wb-mono" title={`${candidate.domain} · ${candidate.backend ?? ''}`}>
-                  {candidate.domain}
-                </span>
-              ) : null}
               {candidate.hidden === true ? <span>{t.hiddenAccount}</span> : null}
               {/* The pool's own facts, per account. Without these a paused pool
                   or a barred account would still render as an ordinary card. */}
@@ -456,46 +442,22 @@ export function WorkBuddySection({ onModelChange, loadModelDirectory }: WorkBudd
             </>
           )
         }}
-        renderQuota={(candidate, _index, clock) => (
-          <>
-            <AccountQuota quota={candidate.quota} labels={poolLabels} showEmpty now={clock} />
-            {candidate.nextCreditExpiry !== undefined && candidate.nextCreditExpiry !== null ? (
-              <div className="dsha-account-quota-meta dsh-wb-credit-expiry" data-testid="workbuddy-account-credit-expiry">
-                {t.quotaCreditExpiry}: {formatCreditExpiry(candidate.nextCreditExpiry, t.credits)}
-              </div>
-            ) : null}
-            <WorkBuddyCreditExpiryDetails expiries={candidate.creditExpiries ?? []} now={clock} labels={t} />
-            {/* A park that already lifted is dropped rather than listed: naming
-                an expired park tells the user an eligible model is unavailable. */}
-            {liveWorkBuddyModelCooldowns(candidate.modelCooldowns, clock).length > 0 ? (
-              <div className="dsh-wb-parks">
-                <span className="dsh-wb-flag dsh-wb-flag--park">{t.modelCooldown}</span>
-                {liveWorkBuddyModelCooldowns(candidate.modelCooldowns, clock).map((park) => (
-                  <span key={`${park.model}:${park.cooldownUntil}`} className="dsh-wb-park">
-                    {`${formatModelDisplayName(park.model)} · ${formatPoolLabel(t.liftsIn, { time: formatReset(park.cooldownUntil) })}`}
-                  </span>
-                ))}
-              </div>
-            ) : null}
-          </>
-        )}
+        modelCooldowns={(account, clock) => liveWorkBuddyModelCooldowns(account.modelCooldowns, clock)}
+        renderQuota={() => null}
       >
         {/* The shared empty state already covers "no account signed in"; only
             an unreachable route needs a panel of its own, because it must not
             read as a credential problem. */}
         {unreachable ? (
-          <>
-            <div className="dsha-empty">{t.routeUnreachable}</div>
-            <p className="dsha-notice">{t.routeUnreachableHint}</p>
-          </>
+          <div className="dsha-empty">{t.routeUnreachable} <DetailHint>{t.routeUnreachableHint}</DetailHint></div>
         ) : null}
         {loginProgress ? <p className="dsha-notice">{loginProgress}</p> : null}
       </AccountPoolSection>
 
-      <section className="dsha-group dsh-wb-transfer">
+      <section className="dsha-group dsh-wb-transfer" data-hub-detail-category="accounts">
         <div className="dsha-grouphead dsh-wb-grouphead-hint">
           <h3>{t.credentialTransferSection}</h3>
-          <p className="dsha-muted dsha-setting-hint">{t.credentialTransferHint}</p>
+          <DetailHint>{t.credentialTransferHint}</DetailHint>
           <span className="dsha-badge">{t.credentialTransferManaged}</span>
         </div>
 
@@ -503,7 +465,7 @@ export function WorkBuddySection({ onModelChange, loadModelDirectory }: WorkBudd
           <section className="dsh-wb-transfer-card" aria-labelledby="dsh-wb-credential-export-title">
             <div className="dsh-wb-transfer-cardhead">
               <h4 id="dsh-wb-credential-export-title">{t.credentialExportTitle}</h4>
-              <p className="dsha-muted dsha-setting-hint">{t.credentialExportHint}</p>
+              <DetailHint>{t.credentialExportHint}</DetailHint>
             </div>
             <div className="dsh-wb-transfer-control">
               <input
@@ -531,7 +493,7 @@ export function WorkBuddySection({ onModelChange, loadModelDirectory }: WorkBudd
           <section className="dsh-wb-transfer-card" aria-labelledby="dsh-wb-credential-import-title">
             <div className="dsh-wb-transfer-cardhead">
               <h4 id="dsh-wb-credential-import-title">{t.credentialImportTitle}</h4>
-              <p className="dsha-muted dsha-setting-hint">{t.credentialImportHint}</p>
+              <DetailHint>{t.credentialImportHint}</DetailHint>
             </div>
             <div className="dsh-wb-transfer-control">
               <input
@@ -579,79 +541,52 @@ export function WorkBuddySection({ onModelChange, loadModelDirectory }: WorkBudd
         </div>
       </section>
 
-      {importPreview !== null ? createPortal(
-        <div className="dsh-wb-transfer-modal-root" role="presentation">
-          <div
-            className="dsh-wb-transfer-modal-mask"
-            aria-hidden="true"
-            onClick={() => { setImportPreview(null); setReplaceExisting(false) }}
-          />
-          <div
-            className="dsh-wb-transfer-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="dsh-wb-transfer-import-dialog-title"
-            tabIndex={-1}
-          >
-            <div className="dsh-wb-transfer-modal-head">
-              <h2 id="dsh-wb-transfer-import-dialog-title">{t.credentialImportTitle}</h2>
-              <button
-                type="button"
-                className="dsh-wb-transfer-modal-close"
-                aria-label={t.credentialImportCancel}
-                onClick={() => { setImportPreview(null); setReplaceExisting(false) }}
-              >
-                ×
-              </button>
-            </div>
-            <div className="dsh-wb-transfer-modal-body">
-              <p className="dsh-wb-transfer-reviewhead">
-                {t.credentialImportSummary
-                  .replace('{newCount}', String(importPreview.newCount))
-                  .replace('{existingCount}', String(importPreview.existingCount))}
-              </p>
-              <div className="dsh-wb-transfer-reviewlist">
-                {importPreview.accounts.map((candidate) => (
-                  <div key={candidate.id} className="dsh-wb-transfer-reviewrow">
-                    <span>{candidate.nickname ?? candidate.id}</span>
-                    <span className={'dsha-badge ' + (candidate.exists ? 'cooldown' : 'active')}>
-                      {candidate.exists ? t.credentialImportExisting : t.credentialImportNew}
-                    </span>
-                  </div>
-                ))}
+      {importPreview !== null ? (
+        <WorkBuddyDialog title={t.credentialImportTitle} closeLabel={t.credentialImportCancel} onClose={closeImportPreview}>
+          <p className="dsh-wb-transfer-reviewhead">
+            {t.credentialImportSummary
+              .replace('{newCount}', String(importPreview.newCount))
+              .replace('{existingCount}', String(importPreview.existingCount))}
+          </p>
+          <div className="dsh-wb-transfer-reviewlist">
+            {importPreview.accounts.map((candidate) => (
+              <div key={candidate.id} className="dsh-wb-transfer-reviewrow">
+                <span>{candidate.nickname ?? candidate.id}</span>
+                <span className={'dsha-badge ' + (candidate.exists ? 'cooldown' : 'active')}>
+                  {candidate.exists ? t.credentialImportExisting : t.credentialImportNew}
+                </span>
               </div>
-              {importPreview.existingCount > 0 ? (
-                <label className="dsh-wb-transfer-confirm">
-                  <input
-                    type="checkbox"
-                    checked={replaceExisting}
-                    disabled={busy !== null}
-                    onChange={(event) => setReplaceExisting(event.currentTarget.checked)}
-                  />
-                  <span>{t.credentialImportReplace}</span>
-                </label>
-              ) : null}
-              <div className="dsh-wb-transfer-modal-actions">
-                <button
-                  type="button"
-                  className="dsha-btn"
-                  disabled={busy !== null}
-                  onClick={() => { setImportPreview(null); setReplaceExisting(false) }}
-                >
-                  {t.credentialImportCancel}
-                </button>
-                <button
-                  className="dsha-btn dsha-btn-primary"
-                  disabled={busy !== null}
-                  onClick={() => void handleCredentialImport()}
-                >
-                  {busy === 'credential-import' ? t.credentialImportApplying : t.credentialImportApply}
-                </button>
-              </div>
-            </div>
+            ))}
           </div>
-        </div>,
-        document.body,
+          {importPreview.existingCount > 0 ? (
+            <label className="dsh-wb-transfer-confirm">
+              <input
+                type="checkbox"
+                checked={replaceExisting}
+                disabled={busy !== null}
+                onChange={(event) => setReplaceExisting(event.currentTarget.checked)}
+              />
+              <span>{t.credentialImportReplace}</span>
+            </label>
+          ) : null}
+          <div className="dsh-wb-modal-actions">
+            <button
+              type="button"
+              className="dsha-btn"
+              disabled={busy !== null}
+              onClick={closeImportPreview}
+            >
+              {t.credentialImportCancel}
+            </button>
+            <button
+              className="dsha-btn dsha-btn-primary"
+              disabled={busy !== null}
+              onClick={() => void handleCredentialImport()}
+            >
+              {busy === 'credential-import' ? t.credentialImportApplying : t.credentialImportApply}
+            </button>
+          </div>
+        </WorkBuddyDialog>
       ) : null}
       <LineProtocolSection
         heading={t.protocolSection}
@@ -669,9 +604,7 @@ export function WorkBuddySection({ onModelChange, loadModelDirectory }: WorkBudd
       <section className="dsha-group">
         <div className="dsha-grouphead dsh-wb-grouphead-hint">
           <h3>{t.outboundSection}</h3>
-          <p className="dsha-muted dsha-setting-hint">{t.outboundHint}</p>
-        </div>
-        <div className="dsh-wb-outbound-row">
+          <DetailHint>{t.outboundHint}</DetailHint>
           <select
             className="dsha-select dsh-wb-native-select"
             aria-label={t.outboundSection}
@@ -690,17 +623,18 @@ export function WorkBuddySection({ onModelChange, loadModelDirectory }: WorkBudd
       {status?.checkin != null ? (
         <section className="dsha-group">
           <div className="dsha-grouphead">
-            <h3>{t.dailyCheckin}</h3>
-          </div>
-          <p className="dsha-muted">{t.checkinHint}</p>
-          <div className="dsha-row" style={{ marginBottom: 8 }}>
-            <span className="dsha-label" style={{ fontWeight: 600 }}>{t.checkinAuto}</span>
-            <input
-              type="checkbox"
-              checked={status.checkin.enabled}
-              disabled={busy !== null}
-              onChange={(event) => void updateCheckin({ enabled: event.currentTarget.checked })}
+            <h3>{t.dailyCheckin}</h3><DetailHint>{t.checkinHint}</DetailHint>
+            <WorkBuddyTaskDetails
+              snapshot={taskSnapshot}
+              error={taskError}
+              busy={taskLoading}
+              accounts={poolAccounts}
+              labels={t}
+              onLoad={loadTasks}
             />
+            <button className="dsha-btn" disabled={busy !== null} onClick={() => void checkinNow()}>
+              {busy === 'checkin' ? t.checkinRunning : t.checkinNow}
+            </button>
           </div>
           <div className="dsha-row">
             <span className="dsha-label">{t.dailyCheckin}</span>
@@ -715,32 +649,12 @@ export function WorkBuddySection({ onModelChange, loadModelDirectory }: WorkBudd
               {` · ${status.checkin.lastRunAt === null ? t.checkinNever : t.checkinLastRun.replace('{time}', new Date(status.checkin.lastRunAt).toLocaleString())}`}
             </span>
           </div>
-          <div className="dsha-actions">
-            <button className="dsha-btn" disabled={busy !== null} onClick={() => void checkinNow()}>
-              {busy === 'checkin' ? t.checkinRunning : t.checkinNow}
-            </button>
-          </div>
-          <WorkBuddyTaskDetails
-            snapshot={taskSnapshot}
-            error={taskError}
-            busy={taskLoading}
-            accounts={poolAccounts}
-            labels={t}
-            onLoad={loadTasks}
-          />
         </section>
       ) : null}
 
       <section className="dsha-group">
         <div className="dsha-grouphead">
-          <h3>{t.connection}</h3>
-        </div>
-        <p className="dsha-notice">
-          {status?.serving === false && status.conflict
-            ? t.routeConflict.replace('{detail}', status.conflict)
-            : t.routeOwned}
-        </p>
-        <div className="dsha-actions">
+          <h3>{t.connection}</h3>{!(status?.serving === false && status.conflict) && <DetailHint>{t.routeOwned}</DetailHint>}
           <button
             className="dsha-btn"
             disabled={busy !== null || !authenticated}
@@ -749,13 +663,16 @@ export function WorkBuddySection({ onModelChange, loadModelDirectory }: WorkBudd
             {busy === 'connection' ? t.testingConnection : t.testConnection}
           </button>
         </div>
+        {connection && <p className={connection.connected ? 'dsha-muted' : 'dsha-notice'} role="status">
+          {connection.connected ? `${t.latency}: ${connection.latencyMs} ms · ${formatModelDisplayName(connection.model)}` : t.connectionFailed}
+        </p>}
+        {status?.serving === false && status.conflict && <p className="dsha-notice" role="alert">{t.routeConflict.replace('{detail}', status.conflict)}</p>}
       </section>
 
-      <section className="dsha-group">
+      <section className="dsha-group" data-hub-detail-category="models">
         <div className="dsha-grouphead">
-          <h3>{t.modelsSection}</h3>
+          <h3>{t.modelsSection}</h3><DetailHint className="dsha-models-hint">{t.modelsHint}</DetailHint>
         </div>
-        <p className="dsha-muted dsha-models-hint">{t.modelsHint}</p>
         <ModelChecklist
           items={(status?.models ?? []).map((model: WorkBuddyModelOption) => {
             // The spend rate goes LAST: capacity and the image/effort facts
@@ -811,7 +728,7 @@ export function WorkBuddySection({ onModelChange, loadModelDirectory }: WorkBudd
         <div className="dsha-pref-row">
           <div>
             <strong>{t.defaultReasoningEffort}</strong>
-            <p className="dsha-muted">{t.defaultReasoningEffortHint}</p>
+            <DetailHint>{t.defaultReasoningEffortHint}</DetailHint>
             {strayEffort !== null ? <p className="dsha-muted">{t.defaultEffortKept}</p> : null}
           </div>
           <select
@@ -844,7 +761,7 @@ export function WorkBuddySection({ onModelChange, loadModelDirectory }: WorkBudd
         ) : null}
       </section>
 
-      <section className="dsha-group dsha-context-group">
+      <section className="dsha-group dsha-context-group" data-hub-detail-category="models">
 
         <ContextWindowEditor title={t.contextWindowSection} hint={t.contextWindowHint}
           rows={contextModels.map((model: WorkBuddyModelOption) => ({
@@ -870,92 +787,6 @@ export function WorkBuddySection({ onModelChange, loadModelDirectory }: WorkBudd
           onReset={(id) => void resetContextWindow(id)}
           onResetAll={() => void resetAllContextWindows()}
         />
-      </section>
-
-      <section className="dsha-group">
-        <div className="dsha-grouphead">
-          <h3>{t.quotaSection}</h3>
-          <button
-            className="dsha-btn"
-            disabled={busy !== null || !authenticated}
-            onClick={() => void refreshQuota()}
-          >
-            {busy === 'quota' ? t.refreshingQuota : t.refreshQuota}
-          </button>
-        </div>
-        <p className="dsha-muted">{t.quotaDesc}</p>
-        {/* The progress bars moved into each account card: quota follows the
-            account, so a bar here could only ever describe whichever account
-            happened to be active when the snapshot was read. What stays is what
-            has no per-account bar to live in — the package and its credits, the
-            cycle counters, the meters that state no share, and the freshness of
-            this reading. */}
-        <p className="dsha-muted">{poolLabels.quotaFactsScope}</p>
-
-        {!authenticated ? (
-          <div className="dsha-empty">{t.signedOut}</div>
-        ) : quota === null || quota === undefined ? (
-          <div className="dsha-empty">{busy === 'quota' ? t.refreshingQuota : t.quotaEmpty}</div>
-        ) : (
-          <div className="dsha-quota-card">
-            <div className="dsha-quota-title">
-              <strong>{quota.packageName || t.quotaPackage}</strong>
-              <span>
-                {quota.remainingCredits !== null
-                  ? `${formatWorkBuddyCreditBalance(quota.remainingCredits)} ${t.credits}`
-                  : '—'}
-              </span>
-            </div>
-
-            {quota.cycleUsedCredits !== null && (
-              <div className="dsha-row">
-                <span className="dsha-label">{t.quotaCycle}</span>
-                <span className="dsha-value">
-                  {formatWorkBuddyCreditBalance(quota.cycleUsedCredits)}
-                  {quota.cycleCredits !== null ? ` / ${formatWorkBuddyCreditBalance(quota.cycleCredits)}` : ''}
-                  {` ${t.credits}`}
-                </span>
-              </div>
-            )}
-            {quota.cycleEndsAt !== null && (
-              <div className="dsha-row">
-                <span className="dsha-label">{t.quotaReset}</span>
-                <span className="dsha-value">
-                  {formatDate(quota.cycleEndsAt)}
-                  {formatReset(quota.cycleEndsAt) ? ` · ${formatReset(quota.cycleEndsAt)}` : ''}
-                </span>
-              </div>
-            )}
-            {quota.nextCreditExpiry !== undefined && quota.nextCreditExpiry !== null ? (
-              <div className="dsha-row" data-testid="workbuddy-page-credit-expiry">
-                <span className="dsha-label">{t.quotaCreditExpiry}</span>
-                <span className="dsha-value">{formatCreditExpiry(quota.nextCreditExpiry, t.credits)}</span>
-              </div>
-            ) : null}
-
-            {quota.meters.filter((meter) => meter.remainingFraction === null).map((meter) => (
-              <div key={meter.id} className="dsha-meter-wrap">
-                <div className="dsha-meter-label">
-                  <span>{meter.label}</span>
-                  <strong>{meter.limit ?? '—'}</strong>
-                </div>
-                <div className="dsha-meter-meta">
-                  {meter.used !== null && <span>{meter.used} / {meter.limit ?? '—'}</span>}
-                  {meter.resetsAt !== null && <span>{t.quotaReset}: {formatReset(meter.resetsAt)}</span>}
-                </div>
-                {meter.description !== null && (
-                  <div className="dsha-meter-meta"><span>{meter.description}</span></div>
-                )}
-              </div>
-            ))}
-
-            {quota.meters.length === 0 && <div className="dsha-empty">{t.quotaEmpty}</div>}
-
-            <div className="dsha-timestamp">
-              {t.updatedAt.replace('{time}', new Date(quota.fetchedAt).toLocaleString())}
-            </div>
-          </div>
-        )}
       </section>
 
       <LineProxySection line="workbuddy-subscription" />

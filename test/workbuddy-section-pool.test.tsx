@@ -138,11 +138,11 @@ describe('WorkBuddy settings card', () => {
     // 账号区标题与调度策略选择器已按用户截图移除。
     expect(container.textContent).not.toContain(zh.accounts)
     expect(container.textContent).not.toContain(poolZh.rotationStrategy)
-    // WorkBuddy-specific identity facts still reach the card via renderDetails,
-    // including the full token expiry the shared card does not render itself.
-    expect(container.textContent).toContain('1000****01')
-    expect(container.textContent).toContain('copilot.tencent.com')
-    expect(container.textContent).toContain(zh.accountType)
+    expect(first.querySelector('[role="switch"]')).toBeNull()
+    expect(first.textContent).toContain(zh.regionCn)
+    expect(first.textContent).not.toContain('1000****01')
+    expect(first.textContent).not.toContain('copilot.tencent.com')
+    expect(first.textContent).not.toContain(zh.accountType)
   })
 
   it('uses the sibling group order and drops the account heading and strategy picker', async () => {
@@ -309,23 +309,30 @@ describe('WorkBuddy settings card', () => {
     expect(headings).not.toContain(zh.dailyCheckin)
   })
 
-  it('persists the check-in toggle through the settings route', async () => {
-    const calls: Array<{ url: string; body: unknown }> = []
-    globalThis.fetch = vi.fn(async (url: unknown, init?: RequestInit) => {
-      calls.push({ url: String(url), body: init?.body === undefined ? undefined : JSON.parse(String(init.body)) })
-      return Response.json({ ok: true, value: statusPayload({ checkin: CHECKIN }) })
-    }) as typeof fetch
-    await act(async () => root.render(createElement(WorkBuddySection, {})))
+  it('shows daily status by account id, without an automatic check-in toggle', async () => {
+    await render({
+      checkin: { ...CHECKIN, byAccount: { 'cn:u2': 'pending', 'cn:u1': 'done' } },
+    })
+    const badges = [...container.querySelectorAll('.dsha-account-card [data-checkin]')]
+    expect(badges.map(badge => badge.textContent)).toEqual([zh.checkinDone, zh.checkinPending])
+    const group = [...container.querySelectorAll('.dsha-group')].find(node => node.querySelector('h3')?.textContent === zh.dailyCheckin)!
+    expect(group.querySelector('input, [role=switch]')).toBeNull()
+  })
 
-    const toggle = [...container.querySelectorAll<HTMLInputElement>('input[type=checkbox]')]
-      .find((input) => input.closest('.dsha-row')?.textContent?.includes(zh.checkinAuto))!
-    expect(toggle.checked).toBe(true)
-    // A real click: React's input value tracking suppresses onChange when the
-    // checked property is assigned directly before dispatching the event.
-    await act(async () => { toggle.click() })
-
-    const patch = calls.find((call) => call.url === '/workbuddy/api/settings')
-    expect(patch?.body).toEqual({ checkin: { enabled: false } })
+  it('distinguishes unavailable and failed check-ins and explains why international accounts are skipped', async () => {
+    await render({
+      accounts: [...ACCOUNTS, { ...ACCOUNTS[1], id: 'intl:u3', region: 'intl' }],
+      checkin: { ...CHECKIN, byAccount: { 'cn:u1': 'inactive', 'cn:u2': 'failed' } },
+    })
+    const cards = [...container.querySelectorAll('.dsha-account-card')]
+    expect(cards[0]!.querySelector('[data-checkin]')?.textContent).toBe(zh.checkinInactive)
+    expect(cards[1]!.querySelector('[data-checkin]')?.textContent).toBe(zh.checkinFailure)
+    expect(cards[2]!.querySelector('[data-checkin]')).toBeNull()
+    const hint = cards[2]!.querySelector<HTMLElement>('.dsh-wb-checkin-unavailable')!
+    expect(hint.querySelector<HTMLElement>('[role=tooltip]')!.hidden).toBe(true)
+    await act(async () => hint.focus())
+    expect(hint.querySelector<HTMLElement>('[role=tooltip]')!.hidden).toBe(false)
+    expect(hint.textContent).toContain(zh.checkinIntlHint)
   })
 
   it('runs a manual check-in through the same-origin route', async () => {
@@ -473,7 +480,7 @@ describe('WorkBuddy whole-pool state', () => {
   })
 
   it('names the parked model and drops a park that already lifted', async () => {
-    const live = Date.now() + 2 * 60_000
+    const live = Date.now() + 25.5 * 3_600_000
     await render({
       accounts: [
         {
@@ -487,15 +494,14 @@ describe('WorkBuddy whole-pool state', () => {
       ],
     })
 
-    const parks = [...container.querySelectorAll('.dsh-wb-park')]
+    const parks = [...container.querySelectorAll('.dsha-badge.cooldown[data-model]')]
     expect(parks).toHaveLength(1)
     expect(parks[0]!.textContent).toContain('GLM-5.3')
-    expect(parks[0]!.textContent).toContain('后解除')
+    expect(parks[0]!.textContent).toContain(`${poolZh.cooling}（剩 1 天 1 小时）`)
     // A lift-time in the past is not a park: listing it would tell the user an
     // eligible model is unavailable.
     expect(container.textContent?.toLowerCase()).not.toContain('hunyuan-t1')
-    // The row keeps its quota block beside the park.
-    expect(container.querySelectorAll('.dsha-account-quota')).toHaveLength(2)
+    expect(container.querySelector('.dsha-account-quota')).toBeNull()
   })
 
   it('does not show a pool-status card for a healthy pool, even when it reports storage metadata', async () => {

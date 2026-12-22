@@ -1,5 +1,4 @@
 import type { Context } from '@deepseek-ai/cordis'
-import type { IncomingMessage, ServerResponse } from 'node:http'
 import { t } from '../common/i18n/index.ts'
 import { readRequestJson, readRouteOption, requireSameOrigin, sendJson, sendMethodNotAllowed } from '../common/route-http.ts'
 import {
@@ -14,7 +13,6 @@ import {
   isQianwenCacheTtl,
   isQianwenImageDetail,
   isQianwenReasoningEffort,
-  isQianwenQuotaSource,
   type QianwenQuotaDto,
   type QianwenStatusDto,
 } from '../../shared/qianwen-token-plan-contracts.ts'
@@ -50,8 +48,6 @@ export async function getQianwenTokenPlanWebStatus(
     enabled: settings.enabled,
     authenticated: credentials !== null,
     hasCredentials: credentials !== null,
-    quotaSource: settings.quotaSource,
-    consoleCookieConfigured: typeof credentials?.consoleCookie === 'string' && credentials.consoleCookie !== '',
     quotaOAuthConfigured: quotaOAuth !== null,
     storagePath: store.path(),
     models: catalogModelOptions(settings),
@@ -69,50 +65,13 @@ export async function getQianwenTokenPlanWebStatus(
   }
 }
 
-/** GET /quota — read only the source the user selected in settings. */
-export async function readQianwenTokenPlanQuota(
-  store: QianwenCredentialStore,
-  settingsStore: QianwenSettingsStore,
-  options: QianwenRouteOptions = {},
-): Promise<QianwenQuotaDto> {
+export async function readQianwenTokenPlanQuota(options: QianwenRouteOptions = {}): Promise<QianwenQuotaDto> {
   const quotaOptions: QianwenQuotaOptions = {
     ...(options.fetchFn === undefined ? {} : { fetchFn: options.fetchFn }),
     ...options.quota,
     ...(options.oauthStore === undefined ? {} : { oauthStore: options.oauthStore }),
   }
-  const settings = await settingsStore.read()
-  return readQianwenQuota(store, settings.quotaSource, quotaOptions)
-}
-
-async function handleConsoleCookieRoute(
-  store: QianwenCredentialStore,
-  settingsStore: QianwenSettingsStore,
-  options: QianwenRouteOptions,
-  method: string,
-  request: IncomingMessage,
-  response: ServerResponse,
-): Promise<void> {
-  if (method !== 'PUT' && method !== 'POST' && method !== 'DELETE') {
-    sendMethodNotAllowed(response)
-    return
-  }
-  if (!requireSameOrigin(request, response)) return
-  if (method === 'DELETE') {
-    const current = await store.read()
-    if (current === null) throw new Error(t('qwen.notConfigured'))
-    const next = { ...current }
-    delete next.consoleCookie
-    await store.write(next)
-  } else {
-    const body = await readRequestJson(request)
-    const current = await store.read()
-    if (current === null) throw new Error(t('qwen.notConfigured'))
-    const raw = body.cookie ?? body.consoleCookie
-    const cookie = typeof raw === 'string' ? raw.trim() : ''
-    if (cookie === '' || cookie.length > 32_768 || /[\r\n\0]/.test(cookie)) throw new Error(t('qwen.invalidConsoleCookie'))
-    await store.write({ ...current, consoleCookie: cookie })
-  }
-  sendJson(response, 200, { ok: true, value: await getQianwenTokenPlanWebStatus(store, settingsStore, options) })
+  return readQianwenQuota(quotaOptions)
 }
 
 function parseSettingsPatch(body: Record<string, unknown>): QianwenSettingsPatch {
@@ -129,10 +88,7 @@ function parseSettingsPatch(body: Record<string, unknown>): QianwenSettingsPatch
       maxPixels: QIANWEN_MAX_PIXELS,
     }),
   }
-  if (body.quotaSource !== undefined) {
-    if (!isQianwenQuotaSource(body.quotaSource)) throw new Error('invalid quota source')
-    patch.quotaSource = body.quotaSource
-  }
+  if (body.quotaSource !== undefined && body.quotaSource !== 'cli') throw new Error('invalid quota source')
   return patch
 }
 
@@ -152,17 +108,10 @@ export function registerQianwenTokenPlanRoutes(
     getStatus: () => getQianwenTokenPlanWebStatus(store, settingsStore, routeOptions),
     resetCacheStats: resetQianwenCacheStats,
     invalidApiKeyError: () => t('qwen.invalidApiKey'),
-    buildCredentials: async apiKey => {
-      const previous = await store.read()
-      return {
-        apiKey,
-        authenticatedAt: Date.now(),
-        ...(typeof previous?.consoleCookie === 'string' ? { consoleCookie: previous.consoleCookie } : {}),
-      }
-    },
+    buildCredentials: apiKey => ({ apiKey, authenticatedAt: Date.now() }),
     parseSettingsPatch,
     testConnection: () => testQianwenConnection(store, options.fetchFn ?? fetch),
-    readQuota: () => readQianwenTokenPlanQuota(store, settingsStore, routeOptions),
+    readQuota: () => readQianwenTokenPlanQuota(routeOptions),
     extraRoute: async (subpath, method, request, response) => {
       if (subpath === 'login') {
         if (method !== 'POST') { sendMethodNotAllowed(response); return true }
@@ -183,9 +132,7 @@ export function registerQianwenTokenPlanRoutes(
         sendJson(response, 200, { ok: true, value: getQianwenLoginState() })
         return true
       }
-      if (subpath !== 'console-cookie') return false
-      await handleConsoleCookieRoute(store, settingsStore, options, method, request, response)
-      return true
+      return false
     },
   })
 }

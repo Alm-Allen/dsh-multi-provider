@@ -12,7 +12,7 @@ export const STYLE_ID = 'dsh-opencode-go-settings-style'
 export function installOpenCodeGoStyles(): void {
   installPluginStyle('opencode-go', `
 .dshoc-page .dsha-btn{border-radius:var(--dsw-radius-md)}
-.dshoc-quota .dsha-kq-seg--cyan{background:#06b6d4}
+.dshoc-quota .dsha-kq-seg--cyan{background:var(--dsw-alias-state-business-primary)}
 .dshoc-quota .dsha-kq-window-meta{align-items:baseline;color:var(--kq-fg-3);display:flex;flex-wrap:wrap;font-size:11px;gap:4px 12px;justify-content:space-between;line-height:1.4;margin-top:6px}
 .dshoc-quota .dsha-kq-window-meta>span:last-child{font-variant-numeric:tabular-nums}
 .dshoc-art{color:var(--dsw-alias-label-primary);height:64px;overflow:visible;pointer-events:none;position:absolute;right:6px;top:50%;transform:translateY(-50%);width:140px}

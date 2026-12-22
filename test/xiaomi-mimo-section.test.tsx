@@ -51,6 +51,18 @@ describe('Xiaomi MiMo Token Plan card', () => {
     expect([...region.querySelectorAll('option')].map(option => option.getAttribute('value'))).toEqual(['cn', 'sgp', 'ams'])
   })
 
+  it('keeps the dashboard in the cache header and the pixel limit beside the input', async () => {
+    await act(async () => root.render(<XiaomiMimoTokenPlanSection />))
+    const dashboard = container.querySelector('.dshmimo-cache .dsha-grouphead a.dsha-btn')
+    expect(dashboard?.getAttribute('href')).toBe('https://platform.xiaomimimo.com/token-plan')
+    expect(container.querySelector('summary')).toBeNull()
+    const limit = container.querySelector<HTMLElement>('.dshmimo-vision-row [role=tooltip]')!
+    expect(limit.hidden).toBe(true)
+    expect(limit.textContent).toContain('65536 至 16777216')
+    await act(async () => limit.closest<HTMLElement>('[role=button]')!.click())
+    expect(limit.hidden).toBe(false)
+  })
+
   it('says the upstream publishes no quota instead of rendering a fabricated number', async () => {
     current = makeStatus(true)
     await act(async () => root.render(<XiaomiMimoTokenPlanSection />))

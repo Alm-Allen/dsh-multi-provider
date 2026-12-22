@@ -179,7 +179,7 @@ async function mountSection(payload: StepCodeStatusDto): Promise<{
 /** 按组标题取出本线路的某个区块（卡片是一串 .dsha-group）。 */
 function groupOf(node: HTMLElement, heading: string): HTMLElement {
   return [...node.querySelectorAll<HTMLElement>('.dsha-group')]
-    .find((group) => group.querySelector('.dsha-grouphead')?.textContent?.includes(heading))!
+    .find((group) => group.querySelector('.dsha-grouphead h3')?.textContent === heading)!
 }
 
 beforeEach(() => {

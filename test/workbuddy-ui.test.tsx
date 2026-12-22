@@ -3,13 +3,13 @@
  * The WorkBuddy card's pure helpers, and the composer badge's number picker.
  *
  * These are the rules that are cheapest to break invisibly: a capacity draft
- * parsed differently, a UIN printed in full, a rate borrowed from the other
+ * parsed differently, a rate borrowed from the other
  * region, or a quota reading that cannot tell "nothing left" from "nothing
  * known". `selectBadgeFacts` is pinned on all four of its outcomes.
  */
 import { describe, expect, it } from 'vitest'
 import { formatCapacity, parsePositiveCapacity } from '../src/client/common/format.ts'
-import { creditMultiplierHint, maskUin } from '../src/client/workbuddy/WorkBuddySection.tsx'
+import { creditMultiplierHint } from '../src/client/workbuddy/WorkBuddySection.tsx'
 import { en, zh } from '../src/client/workbuddy/locales.ts'
 import {
   reasoningEffortChoices,
@@ -99,13 +99,6 @@ describe('WorkBuddy settings card helpers', () => {
     expect(formatCapacity(300_000)).toBe('300K')
     expect(formatCapacity(48_000)).toBe('48K')
     expect(formatCapacity(1234)).toBe('1234')
-  })
-
-  it('masks a UIN so the card shows identity without publishing the number', () => {
-    expect(maskUin('100000000001')).toBe('1000****01')
-    expect(maskUin('12345')).toBe('12345')
-    expect(maskUin(null)).toBe('—')
-    expect(maskUin('')).toBe('—')
   })
 
   it('offers only the reasoning levels the account models declare', () => {

@@ -1,3 +1,4 @@
+import { DetailHint } from '../common/DetailHint.tsx'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import type {
   CommandCodeModelOption,
@@ -446,7 +447,7 @@ export function CommandCodeSection({ onModelChange, loadModelDirectory }: Props)
           </>
         )}
       >
-        <p className="dsha-muted" style={{ paddingTop: 12 }}>{t.apiKeyHint}</p>
+        <DetailHint>{t.apiKeyHint}</DetailHint>
         <div className="dsha-capacity-control">
           <input
             type="password"
@@ -471,24 +472,21 @@ export function CommandCodeSection({ onModelChange, loadModelDirectory }: Props)
 
       <section className="dsha-group">
         <div className="dsha-grouphead">
-          <h3>{t.connection}</h3>
-        </div>
-        <p className="dsha-notice">{status?.serving === false && status.conflict ? t.routeConflict.replace('{detail}', status.conflict) : t.routeOwned}</p>
-        <div className="dsha-actions">
+          <h3>{t.connection}</h3>{!(status?.serving === false && status.conflict) && <DetailHint>{t.routeOwned}</DetailHint>}
           <button className="dsha-btn" disabled={busy !== null || !status?.authenticated} onClick={() => void handleTestConnection()}>
             {busy === 'connection' ? t.testingConnection : t.testConnection}
           </button>
         </div>
+        {status?.serving === false && status.conflict && <p className="dsha-notice" role="alert">{t.routeConflict.replace('{detail}', status.conflict)}</p>}
       </section>
 
-      <section className="dsha-group">
+      <section className="dsha-group" data-hub-detail-category="models">
         <div className="dsha-grouphead">
-          <h3>{t.modelsSection}</h3>
+          <h3>{t.modelsSection}</h3><DetailHint className="dsha-models-hint">{t.modelsHint}</DetailHint>
           <button className="dsha-btn" disabled={busy !== null} onClick={() => void handleRefreshCatalog()}>
             {busy === 'catalog' ? t.refreshingCatalog : t.refreshCatalog}
           </button>
         </div>
-        <p className="dsha-muted dsha-models-hint">{t.modelsHint}</p>
         {status?.catalogStale !== undefined && (
           <p className="dsha-muted" data-testid="command-code-catalog-freshness">
             {status.catalogStale ? t.catalogStale : t.catalogFresh} · {formatDate(status.catalogFetchedAt)}
@@ -516,7 +514,7 @@ export function CommandCodeSection({ onModelChange, loadModelDirectory }: Props)
         <div className="dsha-pref-row">
           <div>
             <strong>{t.defaultReasoningEffort}</strong>
-            <p className="dsha-muted">{t.defaultReasoningEffortHint}</p>
+            <DetailHint>{t.defaultReasoningEffortHint}</DetailHint>
           </div>
           <select
             className="dsha-select"
@@ -537,12 +535,10 @@ export function CommandCodeSection({ onModelChange, loadModelDirectory }: Props)
         <div className="dsha-pref-row">
           <div>
             <strong>{t.zdrToggle}</strong>
-            <p className="dsha-muted">
-              {status?.zeroDataRetentionLocked === true ? t.zdrLocked : t.zdrToggleHint}
-            </p>
+            <DetailHint>{status?.zeroDataRetentionLocked === true ? t.zdrLocked : t.zdrToggleHint}</DetailHint>
           </div>
           <input
-            type="checkbox"
+            type="checkbox" role="switch" className="dsha-switch"
             aria-label={t.zdrToggle}
             data-testid="command-code-zdr-toggle"
             checked={status?.zeroDataRetention === true}
@@ -552,7 +548,7 @@ export function CommandCodeSection({ onModelChange, loadModelDirectory }: Props)
         </div>
       </section>
 
-      <section className="dsha-group dsha-context-group">
+      <section className="dsha-group dsha-context-group" data-hub-detail-category="models">
 
         <ContextWindowEditor title={t.contextWindowSection} hint={t.contextWindowHint}
           rows={contextModels.map((model: CommandCodeModelOption) => ({
@@ -580,20 +576,18 @@ export function CommandCodeSection({ onModelChange, loadModelDirectory }: Props)
         />
       </section>
 
-      <section className="dsha-group">
+      <section className="dsha-group" data-hub-detail-category="accounts">
         <div className="dsha-grouphead">
-          <h3>{t.quotaSection}</h3>
+          <h3>{t.quotaSection}</h3><DetailHint>{[t.quotaDesc, t.quotaFactsScope].join('\n\n')}</DetailHint>
           <button className="dsha-btn" disabled={busy !== null || !status?.authenticated} onClick={() => void handleRefreshQuota()}>
             {busy === 'quota' ? t.refreshingQuota : t.refreshQuota}
           </button>
         </div>
-        <p className="dsha-muted">{t.quotaDesc}</p>
         {/* The progress bars moved into each account card: quota follows the
             account, so a bar here could only ever describe whichever account
             happened to be active when the snapshot was read. What stays is what
             has no per-account bar to live in — the credits, the meters that
             state no share, and the freshness of this reading. */}
-        <p className="dsha-muted">{t.quotaFactsScope}</p>
 
         {!status?.authenticated ? (
           <div className="dsha-empty">{t.signedOut}</div>

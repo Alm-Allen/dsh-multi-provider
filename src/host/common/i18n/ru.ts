@@ -193,7 +193,6 @@ export const ru: Record<HostLocaleKey, string> = {
   'copilot.nothingToSend': 'Нечего отправить в {provider}.',
   'qwen.notConfigured': 'Сначала укажите API-ключ Qwen Token Plan в настройках.',
   'qwen.invalidApiKey': 'API-ключ Qwen Token Plan пуст или слишком длинный.',
-  'qwen.invalidConsoleCookie': 'Cookie консоли пуст, слишком длинный или содержит перевод строки.',
   'qwen.loginStartFailed': 'Не удалось начать официальный вход Qwen. Проверьте сеть и повторите попытку.',
   'qwen.loginFailed': 'Официальный вход Qwen не завершён. Запустите его снова.',
   'qwen.responseMissingChoices': 'В ответе Qianwen отсутствует choices.',

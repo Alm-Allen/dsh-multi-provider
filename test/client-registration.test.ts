@@ -584,7 +584,7 @@ describe('client registration', () => {
         expect(container.querySelector('.dsh-hub-detail .dsha-page')).not.toBeNull()
         expect(container.querySelector('.dsh-hub-backbar-name')?.textContent?.length).toBeGreaterThan(0)
         expect(container.querySelector('.dsh-hub-back')?.textContent).toContain('返回代理商页')
-        expect(container.querySelector('.dsh-hub-detail-crumb')?.textContent).toContain('第三方代理')
+        expect(container.querySelector('.dsh-hub-detail-main-title')?.textContent).toBe('账号')
         expect(container.querySelector('.dsh-hub-detail-side')).not.toBeNull()
         const sidehead = container.querySelector('.dsh-hub-detail-side > .dsh-hub-detail-sidehead')
         expect(sidehead?.firstElementChild?.classList.contains('dsh-hub-detail-brand')).toBe(true)
@@ -610,18 +610,21 @@ describe('client registration', () => {
         expect(visibleModelHints.length).toBeGreaterThan(0)
         expect(visibleModelHints.every((hint) => hint.getAttribute('data-dsh-info-hint') === hint.textContent?.trim())).toBe(true)
         expect(visibleModelHints.every((hint) => hint.getAttribute('tabindex') === '0')).toBe(true)
+        expect(container.querySelector('.dsha-context-editor')?.closest('.dsha-group')?.getAttribute('data-hub-detail-category')).toBe('models')
+        await act(async () => { detailNavButtons[2]?.click() })
+        expect(container.querySelector('.dsh-hub-detail-main-title')?.textContent).toBe('设置')
+        expect(new Set(detailGroups.filter(group => !group.hidden).map(group => group.dataset.hubDetailCategory))).toEqual(new Set(['settings']))
         expect(fetchMock.mock.calls.some((call) => String(call[0]).startsWith(apiPrefix))).toBe(true)
         await act(async () => { container.querySelector<HTMLButtonElement>('.dsh-hub-back')?.click() })
         expect(container.querySelector('.dsh-hub-overview')).not.toBeNull()
         expect(container.querySelector('.dsh-hub-detail')).toBeNull()
       }
 
-      // The ChatGPT card mounts the ChatGPT section, which is the one section
-      // with its own page-level header.
+      // ChatGPT uses the shared page heading and names its section for screen readers.
       fetchMock.mockClear()
       await act(async () => { cardFor('chatgpt').click() })
       expect(container.querySelector('.dsh-hub-detail .dsha-page')).not.toBeNull()
-      expect(container.querySelector('#dsh-codex-title')).not.toBeNull()
+      expect(container.querySelector('.dsh-hub-detail .dsha-page')?.getAttribute('aria-label')).toBe(zh.title)
       expect(container.querySelector('.dsh-hub-detail .dsha-grouphead')?.textContent).toContain(zh.accountPool)
       await act(async () => { container.querySelector<HTMLButtonElement>('.dsh-hub-back')?.click() })
 

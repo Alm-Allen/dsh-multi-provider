@@ -97,7 +97,8 @@ describe('AccountPoolSection', () => {
     expect(html).toContain('主账号')
     expect(html).toContain('当前使用')
     expect(html).toContain('first@example.com')
-    expect(html).toContain(accountPoolZh.expires)
+    expect(html).not.toContain(accountPoolZh.expires)
+    expect(html).not.toContain('role="switch"')
     expect(html).toContain(accountPoolZh.lastUsed)
   })
 
@@ -219,7 +220,18 @@ describe('AccountPoolSection', () => {
     expect(html).not.toContain(accountPoolZh.addAccount)
   })
 
-  it('formats labels, dates and cooldown minutes the same way in both locales', () => {
+  it('shows hours and days for long cooldowns and omits zero remainders', () => {
+    const hour = 3_600_000
+    expect(formatCooldownRemaining(hour, accountPoolZh)).toBe('剩 1 小时')
+    expect(formatCooldownRemaining(1.5 * hour, accountPoolZh)).toBe('剩 1 小时 30 分钟')
+    expect(formatCooldownRemaining(24 * hour, accountPoolZh)).toBe('剩 1 天')
+    expect(formatCooldownRemaining(51.5 * hour, accountPoolZh)).toBe('剩 2 天 3 小时')
+    expect(formatCooldownRemaining(25 * hour, accountPoolEn)).toBe('1d 1h left')
+    expect(formatCooldownRemaining(hour - 1000, accountPoolZh)).toBe('剩 59 分 59 秒')
+    expect(formatCooldownRemaining(1, accountPoolZh)).toBe('剩 1 秒')
+  })
+
+  it('formats labels, dates and short cooldowns in both locales', () => {
     expect(formatPoolLabel(accountPoolZh.accountCount, { count: 3 })).toBe('已登录 3 个账号')
     expect(formatPoolLabel(accountPoolEn.accountCount, { count: 1 })).toBe('1 account(s) signed in')
     expect(formatPoolLabel('no placeholder', { count: 1 })).toBe('no placeholder')

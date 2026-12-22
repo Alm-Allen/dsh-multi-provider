@@ -1,3 +1,4 @@
+import { DetailHint, accountHelp, detailText } from '../common/DetailHint.tsx'
 import React, { useMemo } from 'react'
 import {
   SUB2API_REASONING_EFFORTS,
@@ -75,9 +76,9 @@ export function Sub2ApiSection(props: Sub2ApiSectionProps = {}): React.JSX.Eleme
     : catalog.state === 'ready' ? t.catalogLive : t.catalogSnapshot
   const editor = view.editor
   return <div className="dsha-page dshs2-page" data-provider="sub2api">
-    <p className="dsha-muted">{t.pageDesc}</p>
 
     <AccountPoolSection<Sub2ApiAccountSummaryDto>
+      description={accountHelp(t, status)}
       accounts={status?.accounts ?? []}
       activeAccountId={status?.activeAccountId}
       rotationStrategy={status?.rotationStrategy ?? 'sequential'}
@@ -113,14 +114,12 @@ export function Sub2ApiSection(props: Sub2ApiSectionProps = {}): React.JSX.Eleme
     >
       {editor !== null && <div className="dshs2-editor">
         <div className="dshs2-field">
-          <label htmlFor="dshs2-base-url">{t.baseUrl}</label>
+          <label htmlFor="dshs2-base-url">{t.baseUrl} <DetailHint>{t.baseUrlHint}</DetailHint></label>
           <input id="dshs2-base-url" className="dsha-select" value={editor.baseUrl} placeholder={t.baseUrlPlaceholder} disabled={busy !== null} spellCheck={false} onChange={event => view.setEditor({ ...editor, baseUrl: event.currentTarget.value })} />
-          <p className="dsha-muted">{t.baseUrlHint}</p>
         </div>
         <div className="dshs2-field">
-          <label htmlFor="dshs2-api-key">{t.apiKey}</label>
+          <label htmlFor="dshs2-api-key">{t.apiKey} {editor.accountId !== undefined && <DetailHint>{t.apiKeyEditHint}</DetailHint>}</label>
           <input id="dshs2-api-key" className="dsha-select" type="password" autoComplete="off" value={editor.apiKey} placeholder={t.apiKeyPlaceholder} disabled={busy !== null} onChange={event => view.setEditor({ ...editor, apiKey: event.currentTarget.value })} />
-          {editor.accountId !== undefined && <p className="dsha-muted">{t.apiKeyEditHint}</p>}
         </div>
         <div className="dshs2-field">
           <label htmlFor="dshs2-alias">{t.alias}</label>
@@ -144,24 +143,25 @@ export function Sub2ApiSection(props: Sub2ApiSectionProps = {}): React.JSX.Eleme
       onChange={value => void view.saveSettings({ protocol: value as Sub2ApiProtocol })}
     />
 
-    <p className="dsha-muted">{status?.serving === false && status.conflict ? t.routeConflict.replace('{detail}', status.conflict) : t.routeOwned}</p>
+    {status?.serving === false && status.conflict && <p className="dsha-notice" role="alert">{t.routeConflict.replace('{detail}', status.conflict)}</p>}
 
-    <section className="dsha-group dshs2-catalog">
-      <div className="dsha-grouphead"><h3>{t.catalogSection}</h3><div className="dsha-actions">
-        <button className="dsha-btn" disabled={busy !== null || !status?.authenticated} onClick={() => void view.refreshCatalog()}>{busy === 'catalog' ? t.catalogRefreshing : t.catalogRefresh}</button>
-      </div></div>
-      <p className="dsha-muted">{t.catalogDesc}</p>
+    <section className="dsha-group dshs2-catalog" data-hub-detail-category="models">
+      <div className="dsha-grouphead">
+        <h3>{t.catalogSection}</h3><DetailHint>{t.catalogDesc}</DetailHint>
+        <div className="dsha-actions">
+          <a className="dsha-btn" href="https://github.com/Wei-Shaw/sub2api" target="_blank" rel="noreferrer">{t.docsLink}</a>
+          <button className="dsha-btn" disabled={busy !== null || !status?.authenticated} onClick={() => void view.refreshCatalog()}>{busy === 'catalog' ? t.catalogRefreshing : t.catalogRefresh}</button>
+        </div>
+      </div>
       <div className="dsha-row"><span className="dsha-label">{t.catalogSection}</span><span className="dsha-value">{catalogState}{SEPARATOR}{t.catalogCount.replace('{count}', String(catalog?.count ?? 0))}</span></div>
       <div className="dsha-row"><span className="dsha-label">{t.catalogFetchedAt}</span><span className="dsha-value">{formatDate(catalog?.fetchedAt ?? null)}</span></div>
       {catalog?.error != null && <p className="dsha-notice">{t.catalogFailed}{SEPARATOR}{catalog.error}</p>}
-      <details className="dshs2-details"><summary>{t.moreNotes}</summary><p>{t.docsLink}: <a href="https://github.com/Wei-Shaw/sub2api" target="_blank" rel="noreferrer">github.com/Wei-Shaw/sub2api</a></p></details>
     </section>
 
-    <section className="dsha-group dshs2-models">
-      <div className="dsha-grouphead"><h3>{t.modelsSection}</h3></div>
-      <p className="dsha-muted dsha-models-hint">{t.modelsHint}</p>
+    <section className="dsha-group dshs2-models" data-hub-detail-category="models">
+      <div className="dsha-grouphead"><h3>{t.modelsSection}</h3><DetailHint className="dsha-models-hint">{t.modelsHint}</DetailHint></div>
       <div className="dsha-row">
-        <span className="dsha-label">{t.defaultReasoning}</span>
+        <span className="dsha-label">{t.defaultReasoning}<DetailHint>{t.defaultReasoningHint}</DetailHint></span>
         <span className="dsha-value">
           <select
             className="dsha-select"
@@ -175,7 +175,6 @@ export function Sub2ApiSection(props: Sub2ApiSectionProps = {}): React.JSX.Eleme
           </select>
         </span>
       </div>
-      <p className="dsha-muted">{t.defaultReasoningHint}</p>
       {models.length === 0
         ? <div className="dsha-empty">{t.catalogIdle}</div>
         : <ModelChecklist
@@ -189,7 +188,7 @@ export function Sub2ApiSection(props: Sub2ApiSectionProps = {}): React.JSX.Eleme
         />}
     </section>
 
-    <section className="dsha-group dshs2-context dsha-context-group">
+    <section className="dsha-group dshs2-context dsha-context-group" data-hub-detail-category="models">
 
       <ContextWindowEditor title={t.contextSection} hint={t.contextHint}
         rows={enabledModels.map(model => ({
@@ -214,22 +213,19 @@ export function Sub2ApiSection(props: Sub2ApiSectionProps = {}): React.JSX.Eleme
     </section>
 
     <section className="dsha-group dshs2-cache">
-      <div className="dsha-grouphead"><h3>{t.cacheSection}</h3><div className="dsha-actions">
+      <div className="dsha-grouphead"><h3>{t.cacheSection}</h3><DetailHint>{detailText(t.cacheDesc, t.cacheNote)}</DetailHint><div className="dsha-actions">
         <button className="dsha-btn" disabled={busy !== null} onClick={() => void view.resetCache()}>{busy === 'cache' ? t.saving : t.cacheReset}</button>
       </div></div>
-      <p className="dsha-muted">{t.cacheDesc}</p>
       <div className="dsha-row"><span className="dsha-label">{t.cacheHitRatio}</span><span className="dsha-value">{cacheRatio === null ? t.cacheNoData : Math.round(cacheRatio * 100) + '%'}</span></div>
       <div className="dsha-row"><span className="dsha-label">{t.cacheReads}</span><span className="dsha-value">{formatTokenCount(status?.cacheStats.cacheReadTokens ?? 0)}</span></div>
       <div className="dsha-row"><span className="dsha-label">{t.cacheWrites}</span><span className="dsha-value">{formatTokenCount(status?.cacheStats.cacheWriteTokens ?? 0)}</span></div>
       <div className="dsha-row"><span className="dsha-label">{t.cacheRequests}</span><span className="dsha-value">{countText(status?.cacheStats.requests ?? 0)}</span></div>
       <div className="dsha-row"><span className="dsha-label">{t.cacheTtl}</span><span className="dsha-value">{t.cacheTtlManaged}</span></div>
-      <details className="dshs2-details"><summary>{t.moreNotes}</summary><p>{t.cacheNote}</p></details>
     </section>
 
-    <section className="dsha-group dshs2-quota">
-      <div className="dsha-grouphead"><h3>{t.quotaSection}</h3></div>
+    <section className="dsha-group dshs2-quota" data-hub-detail-category="accounts">
+      <div className="dsha-grouphead"><h3>{t.quotaSection}</h3><DetailHint>{t.quotaUnavailableHint}</DetailHint></div>
       <div className="dsha-empty">{t.quotaUnavailable}</div>
-      <details className="dshs2-details"><summary>{t.moreNotes}</summary><p>{t.quotaUnavailableHint}</p></details>
     </section>
 
     <LineProxySection line="sub2api" />

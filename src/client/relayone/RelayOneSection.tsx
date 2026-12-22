@@ -1,3 +1,4 @@
+import { DetailHint, accountHelp, detailText } from '../common/DetailHint.tsx'
 import React from 'react'
 import {
   RELAYONE_PROTOCOLS,
@@ -38,20 +39,19 @@ export function RelayOneSection(props: RelayOneSectionProps = {}): React.JSX.Ele
     { value: 'anthropic', label: t.protocolAnthropic },
   ]
   return <div className="dsha-page dshro-page" data-provider="relayone">
-    <section className="dsha-group dshro-account">
-      <div className="dsha-grouphead"><h3>{t.title}</h3><div className="dsha-actions">
+    <section className="dsha-group dshro-account" data-hub-detail-category="accounts">
+      <div className="dsha-grouphead"><h3>{t.title}</h3><DetailHint>{accountHelp(t, status, status?.authenticated)}</DetailHint><div className="dsha-actions">
         <button className="dsha-btn" disabled={busy !== null || !status?.authenticated} onClick={() => void view.testConnection()}>{busy === 'connection' ? t.testingConnection : t.testConnection}</button>
         {status?.authenticated && <button className="dsha-btn" disabled={busy !== null} onClick={() => void view.removeKey()}>{busy === 'remove-key' ? t.removingKey : t.removeKey}</button>}
       </div></div>
-      <p className="dsha-muted">{t.pageDesc}</p>
-      <div className="dsha-pref-row"><div><strong>{t.enabled}</strong></div><input type="checkbox" aria-label={t.enabled} checked={status?.enabled !== false} disabled={busy !== null} onChange={event => void view.update({ enabled: event.currentTarget.checked }).catch(() => undefined)} /></div>
+      <div className="dsha-pref-row dsha-line-enabled"><div><strong>{t.enabled}</strong></div><input type="checkbox" role="switch" className="dsha-switch" aria-label={t.enabled} checked={status?.enabled !== false} disabled={busy !== null} onChange={event => void view.update({ enabled: event.currentTarget.checked }).catch(() => undefined)} /></div>
       {status?.authenticated && status.quota !== undefined && status.quota.state !== 'idle' && (
         <div className="dsha-row dshro-quota-row" title={status.quota.error ?? undefined}>
           <span className="dsha-label">{t.quotaLabel}</span>
           <span className="dsha-value"><RelayOneQuotaReel key={status.activeAccountId} text={relayOneQuotaAccountText(status.quota) ?? '—'} /></span>
         </div>
       )}
-      <p className="dsha-muted">{status?.serving === false && status.conflict ? t.routeConflict.replace('{detail}', status.conflict) : t.routeOwned}</p>
+      {status?.serving === false && status.conflict && <p className="dsha-notice" role="alert">{t.routeConflict.replace('{detail}', status.conflict)}</p>}
       {view.connection !== null && <p className={view.connection.connected ? 'dsha-muted' : 'dsha-notice'}>{view.connection.connected
         ? t.connectionOk + ' · ' + t.latency.replace('{ms}', String(view.connection.latencyMs)) + ' · ' + t.modelCount.replace('{count}', String(view.connection.modelCount))
         : t.connectionFailed + ': ' + (view.connection.error ?? '—')}</p>}
@@ -74,7 +74,7 @@ export function RelayOneSection(props: RelayOneSectionProps = {}): React.JSX.Ele
         onClearCooldown={id => void view.accountAction('clear-cooldown', 'clear-cooldown', { accountId: id })}
         onSetStrategy={() => undefined}
         showStrategy={false}
-        omitDetails={['email', 'expires']}
+        omitDetails={['email']}
         renderDetails={account => (
           <AccountProtocolSelect
             lineLabel={t.accountProtocol}
@@ -108,14 +108,13 @@ export function RelayOneSection(props: RelayOneSectionProps = {}): React.JSX.Ele
           <button className="dsha-btn" disabled={busy !== null || view.keyValue.trim() === ''} onClick={() => void view.testKey()}>{busy === 'test-key' ? t.testingConnection : t.testConnection}</button>
           <button className="dsha-btn dsha-btn-primary" disabled={busy !== null || view.keyValue.trim() === ''} onClick={() => void view.saveKey()}>{busy === 'key' ? t.savingKey : t.saveKey}</button>
         </div>
-        {status?.authenticated && <div className="dsha-row"><span className="dsha-label">{t.storagePath}</span><span className="dsha-value">{status.storagePath}</span></div>}
       </AccountPoolSection>
     </section>
 
     <LineProtocolSection
       heading={t.protocolSection}
       label={t.protocolLabel}
-      hint={t.protocolHint}
+      hint={detailText(t.protocolHint, t.protocolNote)}
       autoLabel={t.protocolAuto}
       value={status?.protocol ?? 'auto'}
       options={protocolOptions}
@@ -125,27 +124,30 @@ export function RelayOneSection(props: RelayOneSectionProps = {}): React.JSX.Ele
       }}
     />
 
-    <section className="dsha-group dshro-models">
-      <div className="dsha-grouphead"><h3>{t.modelsSection}</h3><div className="dsha-actions"><button className="dsha-btn" disabled={busy !== null || !status?.authenticated} onClick={() => void view.refreshCatalog()}>{busy === 'catalog' ? t.refreshingCatalog : t.refreshCatalog}</button></div></div>
-      <p className="dsha-muted dsha-models-hint">{t.modelsHint}</p>
+    <section className="dsha-group dshro-models" data-hub-detail-category="models">
+      <div className="dsha-grouphead"><h3>{t.modelsSection}</h3><DetailHint className="dsha-models-hint">{[t.modelsHint, t.selectionHint].join('\n\n')}</DetailHint><div className="dsha-actions"><button className="dsha-btn" disabled={busy !== null || !status?.authenticated} onClick={() => void view.refreshCatalog()}>{busy === 'catalog' ? t.refreshingCatalog : t.refreshCatalog}</button></div></div>
       {status?.catalog.error && <p className="dsha-notice">{t.catalogError}: {status.catalog.error}</p>}
       {status?.catalog.state === 'stale' && <p className="dsha-muted">{t.catalogStale}</p>}
       {models.length === 0
         ? <div className="dsha-empty">{status?.authenticated ? t.catalogLoading : t.catalogEmpty}</div>
         : <ModelChecklist items={models.map(model => ({ id: model.id, name: model.name, hint: model.hint, enabled: model.enabled }))} busy={busy !== null} onToggle={view.toggleModel} onToggleAll={view.setAllModels} labels={{ selectAll: t.selectAll, clearAll: t.clearAll, list: t.modelsSection }} />}
-      <p className="dsha-muted">{t.selectionHint}</p>
     </section>
 
     <section className="dsha-group dshro-reasoning">
       <div className="dsha-grouphead"><h3>{t.reasoningSection}</h3></div>
-      <div className="dsha-pref-row"><div><strong>{t.defaultEffort}</strong><p className="dsha-muted">{t.effortHint}</p></div><select className="dsha-select" aria-label={t.defaultEffort} value={status?.defaultReasoningEffort ?? ''} disabled={busy !== null} onChange={event => { const value = event.currentTarget.value; void view.setDefaultEffort(isRelayOneReasoningEffort(value) ? value : null).catch(() => undefined) }}>
+      <div className="dsha-pref-row"><div><strong>{t.defaultEffort}</strong><DetailHint>{t.effortHint}</DetailHint></div><select className="dsha-select" aria-label={t.defaultEffort} value={status?.defaultReasoningEffort ?? ''} disabled={busy !== null} onChange={event => { const value = event.currentTarget.value; void view.setDefaultEffort(isRelayOneReasoningEffort(value) ? value : null).catch(() => undefined) }}>
         <option value="">{t.effortDefault}</option>{RELAYONE_REASONING_EFFORTS.map(effort => <option key={effort} value={effort}>{t[EFFORT_KEYS[effort]]}</option>)}
       </select></div>
     </section>
 
     <section className="dsha-group dshro-media">
-      <div className="dsha-grouphead"><h3>{t.mediaSection}</h3></div>
-      <p className="dsha-muted">{t.mediaHint}</p>
+      <div className="dsha-grouphead">
+        <h3>{t.mediaSection}</h3><DetailHint>{detailText(t.mediaHint, t.mediaNote)}</DetailHint>
+        <div className="dsha-actions">
+          <a className="dsha-btn" href="https://z1rry.cyou/docs" target="_blank" rel="noreferrer">{t.docs}</a>
+          <a className="dsha-btn" href="https://z1rry.cyou/dashboard" target="_blank" rel="noreferrer">{t.dashboard}</a>
+        </div>
+      </div>
       {media.length === 0 ? <div className="dsha-empty">{t.mediaEmpty}</div> : <>
         <div className="dsha-pref-row dshro-media-row"><div><strong>{t.imageModel}</strong></div><select className="dsha-select" aria-label={t.imageModel} value={status?.imageModel ?? ''} disabled={busy !== null || images.length === 0} onChange={event => void view.setImageModel(event.currentTarget.value || null).catch(() => undefined)}>
           <option value="">{t.mediaAuto}</option>{images.map(model => <option key={model.id} value={model.id}>{formatModelDisplayName(model.name)}</option>)}
@@ -154,10 +156,9 @@ export function RelayOneSection(props: RelayOneSectionProps = {}): React.JSX.Ele
           <option value="">{t.mediaAuto}</option>{videos.map(model => <option key={model.id} value={model.id}>{formatModelDisplayName(model.name)}</option>)}
         </select></div>
       </>}
-      <details className="dshro-details"><summary>{t.moreNotes}</summary><p>{t.protocolNote}</p><p>{t.mediaNote}</p><p><a href="https://z1rry.cyou/docs" target="_blank" rel="noreferrer">{t.docs}</a><a href="https://z1rry.cyou/dashboard" target="_blank" rel="noreferrer">{t.dashboard}</a></p></details>
     </section>
 
-    <section className="dsha-group dshro-context dsha-context-group">
+    <section className="dsha-group dshro-context dsha-context-group" data-hub-detail-category="models">
 
       <ContextWindowEditor title={t.contextSection} hint={t.contextHint} rows={enabledModels.map(model => ({ id: model.id, name: model.name, defaultContextWindow: model.defaultContextWindow, contextWindow: status?.contextWindowOverrides[model.id] ?? model.defaultContextWindow, draft: view.contextDrafts[model.id] ?? '', meta: model.contextWindow !== model.defaultContextWindow ? formatCapacity(model.contextWindow) : undefined, inputLabel: model.name + ' ' + t.contextSection, hasOverride: status?.contextWindowOverrides[model.id] !== undefined, saving: view.savingModel === model.id }))} labels={{ tokens: t.tokens, save: t.save, saving: t.saving, reset: t.reset, resetAll: t.resetAll, empty: t.contextEmpty }} busy={busy !== null} overrideCount={Object.keys(status?.contextWindowOverrides ?? {}).length} metaClassName="dshro-model-meta" onDraftChange={view.setContextDraft} onCommit={id => view.saveContextWindow(id)} onReset={id => void view.resetContextWindow(id)} onResetAll={() => void view.resetAllContextWindows().catch(() => undefined)} />
     </section>

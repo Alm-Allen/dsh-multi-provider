@@ -35,6 +35,10 @@ export interface AccountPoolLabels {
    * under a minute the seconds are the only honest thing to show.
    */
   cooldownRemainingSeconds: string
+  cooldownDays: string
+  cooldownDaysHours: string
+  cooldownHours: string
+  cooldownHoursMinutes: string
   clearCooldown: string
   needsRelogin: string
   relogin: string
@@ -80,6 +84,10 @@ export const accountPoolZh: AccountPoolLabels = {
   cooldownLeft: '剩 {minutes} 分',
   cooldownRemaining: '剩 {minutes} 分 {seconds} 秒',
   cooldownRemainingSeconds: '剩 {seconds} 秒',
+  cooldownDays: '剩 {days} 天',
+  cooldownDaysHours: '剩 {days} 天 {hours} 小时',
+  cooldownHours: '剩 {hours} 小时',
+  cooldownHoursMinutes: '剩 {hours} 小时 {minutes} 分钟',
   clearCooldown: '重置冷却',
   needsRelogin: '需重新登录',
   relogin: '重新登录',
@@ -116,6 +124,10 @@ export const accountPoolEn: AccountPoolLabels = {
   cooldownLeft: '{minutes} min left',
   cooldownRemaining: '{minutes} min {seconds}s left',
   cooldownRemainingSeconds: '{seconds}s left',
+  cooldownDays: '{days}d left',
+  cooldownDaysHours: '{days}d {hours}h left',
+  cooldownHours: '{hours}h left',
+  cooldownHoursMinutes: '{hours}h {minutes} min left',
   clearCooldown: 'Clear Cooldown',
   needsRelogin: 'Sign-in required',
   relogin: 'Sign in again',

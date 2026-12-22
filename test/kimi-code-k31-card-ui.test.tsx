@@ -208,16 +208,16 @@ describe('kimi-code K3.1 Pro card', () => {
 
   it('states the recorded multiplier on each K3.1 Pro row', async () => {
     const node = await mount(status())
-    // Both rows printed "未公布" while no figure existed. They now carry the
-    // recorded multipliers — 2x for the regular version, 4x for the highspeed
-    // one — and the cost line is still drawn as a real value, in the same cell
-    // the rest of the column is compared down.
-    const costs = [...node.querySelectorAll<HTMLElement>('.dsha-cap-notes')]
-      .map((cell) => cell.querySelector('.dsha-cap-cost')?.textContent)
-    expect(costs).toEqual([
-      `${zh.quotaCost} 2x`,
-      `${zh.quotaCost} 4x`,
-    ])
+    expect(node.querySelector('.dsha-cap-table')).toBeNull()
+    const rows = [...node.querySelectorAll('.dsh-mcl-with-details')]
+    expect(rows).toHaveLength(2)
+    for (const [index, row] of rows.entries()) {
+      expect(row.querySelector('.dsh-mcl-hint')?.textContent).toContain(`${zh.quotaCost} ${index === 0 ? 2 : 4}x`)
+      const tooltip = row.querySelector<HTMLElement>('[role=tooltip]')!
+      expect(tooltip.hidden).toBe(true)
+      expect(tooltip.textContent).toContain('Flagship model')
+      expect(tooltip.textContent).toContain('400')
+    }
   })
 
   it('draws the cache write row as one total, zero included', async () => {

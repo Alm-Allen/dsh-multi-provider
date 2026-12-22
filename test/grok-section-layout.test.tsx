@@ -51,7 +51,7 @@ describe('Grok settings layout', () => {
     document.getElementById('dsh-grok-settings-style')?.remove()
   })
 
-  it('keeps the import/test toolbar clear of the divider and aligns the docs footer', async () => {
+  it('keeps the import/test toolbar clear of the divider and groups docs with catalog refresh', async () => {
     await act(async () => {
       root.render(<GrokSection />)
       await new Promise(resolve => setTimeout(resolve, 0))
@@ -62,15 +62,14 @@ describe('Grok settings layout', () => {
     expect([...tools!.querySelectorAll('button')].map(button => button.textContent))
       .toEqual(['导入 Grok Build 登录', '测试连接'])
 
-    const footer = container.querySelector('.dshg-notes-row')
-    expect(footer?.querySelector('summary')?.textContent).toBe('更多说明')
-    expect([...footer!.querySelectorAll('.dshg-doc-links a')].map(link => link.textContent))
+    const catalog = container.querySelector('.dshg-catalog')!
+    expect(catalog.querySelector('summary')).toBeNull()
+    expect(catalog.querySelector('.dsha-grouphead [role=tooltip]')?.textContent).toContain('刷新失败不会清空已有目录')
+    expect([...catalog.querySelectorAll('.dsha-grouphead a.dsha-btn')].map(link => link.textContent))
       .toEqual(['xAI 控制台', 'API 文档', 'Grok Build'])
 
     installGrokStyles()
     const css = document.getElementById('dsh-grok-settings-style')?.textContent ?? ''
     expect(css).toContain('.dshg-account-tools{')
-    expect(css).toContain('.dshg-notes-row{')
-    expect(css).toContain('.dshg-doc-links a{')
   })
 })

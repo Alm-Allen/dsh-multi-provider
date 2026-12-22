@@ -1,3 +1,4 @@
+import { DetailHint, accountHelp, detailText } from '../common/DetailHint.tsx'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AccountPoolSection } from '../common/AccountPoolSection.tsx'
 import { createQuotaFollowUp, type QuotaFollowUp } from '../common/quota-follow-up.ts'
@@ -436,28 +437,14 @@ export function ClinePassSection(props: Props): React.ReactElement {
 
   return (
     <div className="dsha-page">
-      <p className="dsha-muted">{t.pageDesc}</p>
 
-      <section className="dsha-group">
+      <section className="dsha-group" data-hub-detail-category="accounts">
         <div className="dsha-grouphead">
-          <h3>{t.title}</h3>
+          <h3>{t.title}</h3><DetailHint>{accountHelp(t, status, false, t.limitsSection, t.limitKey, t.limitGateway, t.limitRoute, t.limitQuota)}</DetailHint>
         </div>
-        <p className="dsha-muted" style={{ fontSize: 12 }}>
-          {status?.serving === false && status.conflict !== null
-            ? t.routeConflict.replace('{detail}', status.conflict)
-            : t.routeOwned}
-        </p>
-        {error !== null && <p className="dsha-notice" style={{ color: 'var(--dsha-danger, #c0392b)' }}>{errorPrefix}{error}</p>}
+        {status?.serving === false && status.conflict !== null && <p className="dsha-notice" role="alert">{t.routeConflict.replace('{detail}', status.conflict)}</p>}
+        {error !== null && <p className="dsha-error" role="alert">{errorPrefix}{error}</p>}
         {notice !== null && notice !== '' && <p className="dsha-notice">{notice}</p>}
-        <details className="dshcp-details">
-          <summary>{t.limitsSection}</summary>
-          <ul>
-            <li>{t.limitKey}</li>
-            <li>{t.limitGateway}</li>
-            <li>{t.limitRoute}</li>
-            <li>{t.limitQuota}</li>
-          </ul>
-        </details>
       </section>
 
       {pool !== undefined && (
@@ -506,9 +493,9 @@ export function ClinePassSection(props: Props): React.ReactElement {
             <div className="dshcp-flow">
               {loginFlow.status === 'pending' && (
                 <>
-                  <p className="dsha-muted" style={{ fontSize: 12 }}>{t.loginHint}</p>
                   <div className="dshcp-login-row">
                     <span className="dshcp-login-code" aria-label={t.loginCode}>{loginFlow.userCode}</span>
+                    <DetailHint>{t.loginHint}</DetailHint>
                     <a className="dsha-btn" href={loginFlow.verificationUri} target="_blank" rel="noreferrer">{t.loginOpen}</a>
                     <button className="dsha-btn" disabled={busyAny} onClick={cancelLogin}>{t.loginCancel}</button>
                   </div>
@@ -538,7 +525,7 @@ export function ClinePassSection(props: Props): React.ReactElement {
           )}
           {showKeyForm && (
             <div className="dshcp-keyform">
-              <label className="dsha-label" htmlFor="cline-pass-key">{t.keySection}</label>
+              <label className="dsha-label" htmlFor="cline-pass-key">{t.keySection} <DetailHint>{t.keyHint}</DetailHint></label>
               <input
                 id="cline-pass-key"
                 className="dsha-input"
@@ -548,7 +535,7 @@ export function ClinePassSection(props: Props): React.ReactElement {
                 autoComplete="off"
                 onChange={(event) => setKey(event.target.value)}
               />
-              <label className="dsha-label" htmlFor="cline-pass-alias">{t.keyAliasLabel}</label>
+              <label className="dsha-label" htmlFor="cline-pass-alias">{t.keyAliasLabel} <DetailHint>{t.keyAliasHint}</DetailHint></label>
               <input
                 id="cline-pass-alias"
                 className="dsha-input"
@@ -556,7 +543,6 @@ export function ClinePassSection(props: Props): React.ReactElement {
                 placeholder={t.keyAliasPlaceholder}
                 onChange={(event) => setAlias(event.target.value)}
               />
-              <p className="dsha-muted" style={{ fontSize: 12 }}>{t.keyAliasHint}</p>
               <label className="dsha-label" htmlFor="cline-pass-baseurl">{t.keyBaseUrlLabel}</label>
               <input
                 id="cline-pass-baseurl"
@@ -565,7 +551,6 @@ export function ClinePassSection(props: Props): React.ReactElement {
                 placeholder={t.keyBaseUrlPlaceholder}
                 onChange={(event) => setKeyBaseURL(event.target.value)}
               />
-              <p className="dsha-muted" style={{ fontSize: 12 }}>{t.keyHint}</p>
               <div className="dshcp-keyrow">
                 <button
                   className="dsha-btn dsha-btn-primary"
@@ -586,14 +571,13 @@ export function ClinePassSection(props: Props): React.ReactElement {
         </AccountPoolSection>
       )}
 
-      <section className="dsha-group">
+      <section className="dsha-group" data-hub-detail-category="models">
         <div className="dsha-grouphead">
-          <h3>{t.modelsSection}</h3>
+          <h3>{t.modelsSection}</h3><DetailHint className="dsha-models-hint">{detailText(t.modelsHint, t.catalogSearchHint)}</DetailHint>
           <button className="dsha-btn" disabled={busyAny} onClick={refreshCatalog}>
             {busy === 'catalog' ? t.catalogSyncing : t.catalogSync}
           </button>
         </div>
-        <p className="dsha-muted dsha-models-hint" style={{ fontSize: 12 }}>{t.modelsHint}</p>
         <form
           className="dshcp-search-row"
           onSubmit={(event) => {
@@ -613,7 +597,6 @@ export function ClinePassSection(props: Props): React.ReactElement {
             {busy === 'catalog-search' ? t.catalogSearching : t.catalogSearch}
           </button>
         </form>
-        <p className="dsha-muted" style={{ fontSize: 12 }}>{t.catalogSearchHint}</p>
         {catalogSearched && catalogResults.length === 0 && busy !== 'catalog-search' && (
           <p className="dsha-muted" style={{ fontSize: 12 }}>{t.catalogSearchEmpty}</p>
         )}
@@ -681,7 +664,7 @@ export function ClinePassSection(props: Props): React.ReactElement {
         )}
       </section>
 
-      <section className="dsha-group dsha-context-group">
+      <section className="dsha-group dsha-context-group" data-hub-detail-category="models">
 
         <ContextWindowEditor title={t.contextSection} hint={t.contextHint}
           rows={enabledModels.map((model) => ({
@@ -709,11 +692,10 @@ export function ClinePassSection(props: Props): React.ReactElement {
         />
       </section>
 
-      <section className="dsha-group">
+      <section className="dsha-group" data-hub-detail-category="models">
         <div className="dsha-grouphead">
-          <h3>{t.testSection}</h3>
+          <h3>{t.testSection}</h3><DetailHint>{t.testHint}</DetailHint>
         </div>
-        <p className="dsha-muted" style={{ fontSize: 12 }}>{t.testHint}</p>
         {enabledModels.length === 0 && <div className="dsha-empty">{t.noModels}</div>}
         {enabledModels.map((model) => (
           <details className="dshcp-model" key={model.id}>
@@ -739,18 +721,16 @@ export function ClinePassSection(props: Props): React.ReactElement {
         ))}
       </section>
 
-      <section className="dsha-group">
+      <section className="dsha-group" data-hub-detail-category="accounts">
         <div className="dsha-grouphead">
-          <h3>{t.usageSection}</h3>
+          <h3>{t.usageSection}</h3><DetailHint>{detailText(t.usageHint, t.quotaFactsScope)}</DetailHint>
           <button className="dsha-btn" disabled={busyAny} onClick={refreshUsage}>
             {busy === 'usage' ? t.usageRefreshing : t.usageRefresh}
           </button>
         </div>
-        <p className="dsha-muted" style={{ fontSize: 12 }}>{t.usageHint}</p>
         {status?.usage === null && <div className="dsha-empty">{t.usageEmpty}</div>}
         {status?.usage !== null && status?.usage !== undefined && (
           <>
-            <p className="dsha-muted" style={{ fontSize: 12 }}>{t.quotaFactsScope}</p>
             {status.usage.accounts.filter((account) => !account.ok).map((account) => (
               <p className="dshcp-warning" key={account.accountId}>
                 {account.alias}: {t.usageUnavailable.replace('{detail}', account.error)}
@@ -760,14 +740,13 @@ export function ClinePassSection(props: Props): React.ReactElement {
         )}
       </section>
 
-      <section className="dsha-group">
+      <section className="dsha-group" data-hub-detail-category="accounts">
         <div className="dsha-grouphead">
-          <h3>{t.historySection}</h3>
+          <h3>{t.historySection}</h3><DetailHint>{t.historyHint}</DetailHint>
           <button className="dsha-btn" disabled={busyAny} onClick={loadHistory}>
             {t.historyRefresh}
           </button>
         </div>
-        <p className="dsha-muted" style={{ fontSize: 12 }}>{t.historyHint}</p>
         {history === null && <div className="dsha-empty">{t.historyEmpty}</div>}
         {history !== null && history.entries.length === 0 && <div className="dsha-empty">{t.historyEmpty}</div>}
         {history !== null && history.entries.length > 0 && (
@@ -808,6 +787,9 @@ export function ClinePassSection(props: Props): React.ReactElement {
         <section className="dsha-group">
           <div className="dsha-grouphead">
             <h3>{t.advancedSection}</h3>
+            <button className="dsha-btn dsha-btn-primary" disabled={busyAny} onClick={saveSettings}>
+              {busy === 'settings' ? t.savingSettings : t.saveSettings}
+            </button>
           </div>
           <div className="dsha-row">
             <label className="dsha-label" htmlFor="cline-pass-baseurl-setting">{t.baseURL}</label>
@@ -866,21 +848,15 @@ export function ClinePassSection(props: Props): React.ReactElement {
           <div className="dsha-pref-row">
             <div>
               <strong>{t.exposeTools}</strong>
-              <p className="dsha-muted" style={{ fontSize: 12, marginTop: 2 }}>{t.exposeToolsHint}</p>
+              <DetailHint>{t.exposeToolsHint}</DetailHint>
             </div>
             <input
-              className="dshcp-check"
-              type="checkbox"
+                type="checkbox" role="switch" className="dsha-switch"
               aria-label={t.exposeTools}
               checked={status?.exposeTools === true}
               disabled={busyAny}
               onChange={toggleTools}
             />
-          </div>
-          <div className="dsha-actions">
-            <button className="dsha-btn dsha-btn-primary" disabled={busyAny} onClick={saveSettings}>
-              {busy === 'settings' ? t.savingSettings : t.saveSettings}
-            </button>
           </div>
         </section>
       )}

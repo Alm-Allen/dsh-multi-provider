@@ -14,11 +14,9 @@ import {
   isQianwenCacheTtl,
   isQianwenImageDetail,
   isQianwenReasoningEffort,
-  isQianwenQuotaSource,
   type QianwenCacheTtl,
   type QianwenImageDetail,
   type QianwenReasoningEffort,
-  type QianwenQuotaSource,
 } from '../../shared/qianwen-token-plan-contracts.ts'
 import { PROVIDER_ID, QIANWEN_MAX_PIXELS, QIANWEN_MIN_PIXELS } from './types.ts'
 import type { QianwenOAuthCredential } from './oauth.ts'
@@ -28,15 +26,12 @@ const PROVIDER_LABEL = 'Qwen Token Plan'
 export interface QianwenCredentials {
   apiKey: string
   authenticatedAt: number
-  /** Console session Cookie used only when the user selects the Cookie quota source. */
-  consoleCookie?: string
 }
 
 export interface QianwenSettings {
   enabled: boolean
   enabledModelIds: string[] | null
   selectionVersion: number
-  quotaSource: QianwenQuotaSource
   contextWindowOverrides: Record<string, number>
   defaultReasoningEffort: QianwenReasoningEffort | null
   cacheEnabled: boolean
@@ -49,7 +44,6 @@ export interface QianwenSettings {
 export interface QianwenSettingsPatch {
   enabled?: boolean
   enabledModelIds?: string[]
-  quotaSource?: QianwenQuotaSource
   contextWindowOverrides?: ContextWindowOverridePatch
   defaultReasoningEffort?: QianwenReasoningEffort | null
   cacheEnabled?: boolean
@@ -60,11 +54,7 @@ export interface QianwenSettingsPatch {
 }
 
 export function parseQianwenCredentials(value: unknown): QianwenCredentials {
-  const credentials = parseApiKeyCredentials(value, PROVIDER_LABEL)
-  if (!isRecord(value) || typeof value.consoleCookie !== 'string') return credentials
-  const consoleCookie = value.consoleCookie.trim()
-  if (consoleCookie === '' || consoleCookie.length > 32_768 || /[\r\n\0]/.test(consoleCookie)) return credentials
-  return { ...credentials, consoleCookie }
+  return parseApiKeyCredentials(value, PROVIDER_LABEL)
 }
 
 export function credentialPath(): string {
@@ -115,7 +105,6 @@ export function defaultQianwenSettings(): QianwenSettings {
     enabled: true,
     enabledModelIds: null,
     selectionVersion: QIANWEN_SELECTION_VERSION,
-    quotaSource: 'cli',
     contextWindowOverrides: {},
     defaultReasoningEffort: null,
     cacheEnabled: true,
@@ -136,7 +125,6 @@ export function parseQianwenSettings(value: unknown): QianwenSettings {
       isImageDetail: isQianwenImageDetail,
       defaultImageDetail: 'auto',
     }),
-    quotaSource: isQianwenQuotaSource(value.quotaSource) ? value.quotaSource : 'cli',
     cacheEnabled: value.cacheEnabled !== false,
     cacheTtl: isQianwenCacheTtl(value.cacheTtl) ? value.cacheTtl : '5m',
     thinkingSummary: value.thinkingSummary !== false,

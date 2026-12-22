@@ -56,7 +56,6 @@ import {
 } from './model-catalog.ts'
 import type {
   WorkBuddyAccountSummaryDto,
-  WorkBuddyCheckinSettings,
   WorkBuddyConnectionDto,
   WorkBuddyCredentialExportDto,
   WorkBuddyCredentialImportPreviewDto,
@@ -654,10 +653,6 @@ export function registerWorkBuddyRoutes(
             if (effort === null || isWorkBuddyReasoningEffort(effort)) {
               patch.defaultReasoningEffort = effort
             }
-          }
-          if (typeof body.checkin === 'object' && body.checkin !== null) {
-            const raw = body.checkin as Record<string, unknown>
-            if (typeof raw.enabled === 'boolean') patch.checkin = { enabled: raw.enabled }
           }
           if (typeof body.guardrails === 'object' && body.guardrails !== null) {
             const raw = body.guardrails as Record<string, unknown>

@@ -29,6 +29,7 @@ export const zh = {
   keyAliasPlaceholder: '例如：主号、备用号',
   keyAliasHint: 'Ollama 不返回账号信息，多个 Key 靠备注名区分。',
   keySave: '添加',
+  cancel: '取消',
   keySaving: '添加中...',
 
   modelsSection: '模型',
@@ -93,6 +94,7 @@ export const en = {
   keyAliasPlaceholder: 'e.g. primary, backup',
   keyAliasHint: 'Ollama reports no account identity, so labels are what tell several keys apart.',
   keySave: 'Add',
+  cancel: 'Cancel',
   keySaving: 'Adding...',
 
   modelsSection: 'Models',
@@ -143,4 +145,3 @@ export const dictionaries = {
 }
 
 export type OllamaLocaleKey = keyof typeof zh
-

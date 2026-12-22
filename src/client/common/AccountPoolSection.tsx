@@ -1,3 +1,4 @@
+import { DetailHint } from './DetailHint.tsx'
 import React, { useEffect, useState, type ReactNode } from 'react'
 import type {
   AccountPoolStatusDto,
@@ -5,6 +6,7 @@ import type {
   PoolAccountSummaryDto,
 } from '../../shared/account-pool-contracts.ts'
 import { formatPoolLabel, type AccountPoolLabels } from './account-pool-labels.ts'
+import { formatModelDisplayName } from '../../shared/model-display-name.ts'
 import { AccountQuota } from './account-quota.tsx'
 import { cooldownRemainingParts } from './format.ts'
 
@@ -37,6 +39,9 @@ export interface AccountPoolSectionProps<
   onSetStrategy(strategy: AccountRotationStrategy): void
   /** Provider-specific detail rows, rendered before the shared ones. */
   renderDetails?(account: TAccount): ReactNode
+  renderIdentity?(account: TAccount): ReactNode
+  modelCooldowns?(account: TAccount, now: number): readonly { model: string; cooldownUntil: number }[]
+  description?: string
   /**
    * Whether this line has a quota concept at all.
    *
@@ -69,7 +74,7 @@ export interface AccountPoolSectionProps<
    * a request, so repeating the same fact one line above it reads like two
    * different readings of the same thing.
    */
-  omitDetails?: ReadonlyArray<'email' | 'expires' | 'lastUsed'>
+  omitDetails?: ReadonlyArray<'email' | 'lastUsed'>
   /** Extra class on the account card, so a line can restyle its own shell. */
   accountCardClassName?: string
   /** Extra controls inside the group, after the account list. */
@@ -106,18 +111,15 @@ export function formatAccountDate(ms?: number): string {
 /** The labels the remaining-time text needs; every tab's set carries them. */
 export type CooldownRemainingLabels = Pick<
   AccountPoolLabels,
-  'cooldownLeft' | 'cooldownRemaining' | 'cooldownRemainingSeconds'
+  | 'cooldownDays' | 'cooldownDaysHours' | 'cooldownHours' | 'cooldownHoursMinutes'
+  | 'cooldownLeft' | 'cooldownRemaining' | 'cooldownRemainingSeconds'
 >
 
-/**
- * The remaining cooldown, in the reader's own words.
- *
- * Whole minutes while a minute or more is left, minutes and seconds below
- * that, and the seconds alone under a minute: "剩 1 分" for the last 59
- * seconds is a lie, and "剩 0 分 42 秒" is unreadable.
- */
+/** Show the two largest adjacent units, omitting a zero remainder. */
 export function formatCooldownRemaining(remainingMs: number, labels: CooldownRemainingLabels): string {
-  const { minutes, seconds } = cooldownRemainingParts(remainingMs)
+  const { days, hours, minutes, seconds } = cooldownRemainingParts(remainingMs)
+  if (days > 0) return formatPoolLabel(hours ? labels.cooldownDaysHours : labels.cooldownDays, { days, hours })
+  if (hours > 0) return formatPoolLabel(minutes ? labels.cooldownHoursMinutes : labels.cooldownHours, { hours, minutes })
   if (minutes === 0) return formatPoolLabel(labels.cooldownRemainingSeconds, { seconds })
   if (seconds === 0) return formatPoolLabel(labels.cooldownLeft, { minutes })
   return formatPoolLabel(labels.cooldownRemaining, { minutes, seconds })
@@ -159,7 +161,8 @@ export function AccountPoolSection<TAccount extends PoolAccountSummaryDto = Pool
   const anyQuota = accounts.some((account) => account.quota !== undefined)
 
   // Whether anything on this card is counting down right now.
-  const counting = accounts.some((account) => isCoolingDown(account, now))
+  const counting = accounts.some(account => isCoolingDown(account, now) || (props.modelCooldowns?.(account, now).length ?? 0) > 0)
+  const cooldownText = (until: number) => `${t.cooling}（${formatCooldownRemaining(until - now, t)}）`
 
   // The tick.
   //
@@ -191,6 +194,7 @@ export function AccountPoolSection<TAccount extends PoolAccountSummaryDto = Pool
             )}
           </h3>
         )}
+        {props.description && <DetailHint>{props.description}</DetailHint>}
         {props.renderLoginActions !== undefined ? props.renderLoginActions() : (
           <button className="dsha-btn dsha-btn-primary" disabled={props.busy !== null} onClick={props.onLogin}>
             {props.loginBusyLabel || t.addAccount}
@@ -202,11 +206,11 @@ export function AccountPoolSection<TAccount extends PoolAccountSummaryDto = Pool
         <div className="dsha-pref-row">
           <div>
             <strong>{t.rotationStrategy}</strong>
-            <p className="dsha-muted" style={{ fontSize: 12, marginTop: 2 }}>
+            <DetailHint>
               {props.rotationStrategy === 'round-robin'
                 ? t.strategyRoundRobin
                 : props.rotationStrategy === 'sticky' ? t.strategySticky : t.strategySequential}
-            </p>
+            </DetailHint>
           </div>
           <select
             className="dsha-select"
@@ -215,9 +219,9 @@ export function AccountPoolSection<TAccount extends PoolAccountSummaryDto = Pool
             disabled={props.busy !== null}
             onChange={(event) => props.onSetStrategy(event.target.value as AccountRotationStrategy)}
           >
-            <option value="sequential">顺序耗尽</option>
-            <option value="round-robin">轮询调度</option>
-            <option value="sticky">粘性会话</option>
+            <option value="sequential">{t.strategySequential.split(/[（(]/)[0].trim()}</option>
+            <option value="round-robin">{t.strategyRoundRobin.split(/[（(]/)[0].trim()}</option>
+            <option value="sticky">{t.strategySticky.split(/[（(]/)[0].trim()}</option>
           </select>
         </div>
       )}
@@ -241,13 +245,19 @@ export function AccountPoolSection<TAccount extends PoolAccountSummaryDto = Pool
                   <div className="dsha-account-identity">
                     <span className="dsha-account-title">{account.alias || account.email || account.id}</span>
                     <div className="dsha-badges">
+                      {props.renderIdentity?.(account)}
                       {account.isPrimary && <span className="dsha-badge primary">{t.primaryAccount}</span>}
                       {isActive && <span className="dsha-badge active">{t.activeAccount}</span>}
                       {cooling && (
                         <span className="dsha-badge cooldown">
-                          {t.cooling}（{formatCooldownRemaining(account.cooldownUntil! - now, t)}）
+                          {cooldownText(account.cooldownUntil!)}
                         </span>
                       )}
+                      {props.modelCooldowns?.(account, now).map(({ model, cooldownUntil }) => (
+                        <span className="dsha-badge cooldown" key={model} data-model={model}>
+                          {formatModelDisplayName(model)} · {cooldownText(cooldownUntil)}
+                        </span>
+                      ))}
                       {needsRelogin && <span className="dsha-badge danger">{t.needsRelogin}</span>}
                     </div>
                   </div>
@@ -284,7 +294,7 @@ export function AccountPoolSection<TAccount extends PoolAccountSummaryDto = Pool
                         destroyed from here; its line supplies the action. */}
                     {account.removable !== false && (
                       <button
-                        className="dsha-btn"
+                        className="dsha-btn danger"
                         disabled={props.busy !== null}
                         onClick={() => props.onDelete(account.id)}
                       >
@@ -292,15 +302,6 @@ export function AccountPoolSection<TAccount extends PoolAccountSummaryDto = Pool
                       </button>
                     )}
                   </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={isActive}
-                    aria-label={t.activeAccount}
-                    className="dsh-hub-switch dsha-account-switch"
-                    disabled={props.busy !== null}
-                    onClick={() => { if (!isActive) props.onSetPrimary(account.id) }}
-                  />
                 </div>
 
                 <div className="dsha-account-details">
@@ -309,13 +310,11 @@ export function AccountPoolSection<TAccount extends PoolAccountSummaryDto = Pool
                       address, so printing "邮箱: <same address>" under a title
                       that already reads as that address is the same fact twice.
                       The same rule is why no line's renderDetails may render
-                      e-mail, expiry or last-used itself. */}
+                      e-mail or last-used itself. */}
                   {props.renderDetails?.(account)}
                   {account.email !== undefined && account.email !== account.alias
                     && props.omitDetails?.includes('email') !== true
                     && <span>{t.email}: {account.email}</span>}
-                  {account.expiresAt !== undefined && props.omitDetails?.includes('expires') !== true
-                    && <span>{t.expires}: {formatAccountDate(account.expiresAt)}</span>}
                   {account.lastUsedAt !== undefined && props.omitDetails?.includes('lastUsed') !== true
                     && <span>{t.lastUsed}: {formatAccountDate(account.lastUsedAt)}</span>}
                 </div>

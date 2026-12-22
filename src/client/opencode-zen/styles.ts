@@ -10,6 +10,5 @@ export const ZEN_STYLES = `
 .dshzen-key-row { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
 .dshzen-key-row > .dsha-select { flex: 1 1 auto; min-width: 0; }
 .dshzen-key-row > .dsha-btn { flex: 0 0 auto; }
-.dshzen-free { color: var(--dsw-alias-text-3); }
-.dshzen-details { margin-top: 8px; }
+.dshzen-free { color: var(--dsw-alias-label-tertiary); }
 `

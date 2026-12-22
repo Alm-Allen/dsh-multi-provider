@@ -1,3 +1,4 @@
+import { DetailHint, detailText } from '../common/DetailHint.tsx'
 import React, { useCallback, useEffect, useState } from 'react'
 import { AccountPoolSection } from '../common/AccountPoolSection.tsx'
 import { ModelChecklist } from '../common/ModelChecklist.tsx'
@@ -167,14 +168,13 @@ export function OllamaSection(props: Props): React.ReactElement {
   const models = status?.models ?? []
 
   return (
-    <div>
-      <div className="dsha-group">
+    <div className="dsha-page">
+      <div className="dsha-group" data-hub-detail-category="accounts">
         <div className="dsha-grouphead">
-          <h3>{t.title}</h3>
+          <h3>{t.title}</h3><DetailHint>{detailText(t.pageDesc, t.limitsSection, t.limitsHint, t.limitNoStateful, t.limitNoWebSearch, t.limitNoToolReplay, t.limitUsage)}</DetailHint>
         </div>
-        <p className="dsha-notice">{t.pageDesc}</p>
         {error !== null && (
-          <p className="dsha-notice" style={{ color: 'var(--dsha-danger, #c0392b)' }}>
+          <p className="dsha-error" role="alert">
             {t.error.replace('{detail}', error)}
           </p>
         )}
@@ -220,7 +220,7 @@ export function OllamaSection(props: Props): React.ReactElement {
         >
           {showKeyForm && (
             <div className="dsha-pref-row" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8 }}>
-              <label className="dsha-label" htmlFor="ollama-key">{t.keySection}</label>
+              <label className="dsha-label" htmlFor="ollama-key">{t.keySection} <DetailHint>{t.keyHint}</DetailHint></label>
               <input
                 id="ollama-key"
                 className="dsha-input"
@@ -230,7 +230,7 @@ export function OllamaSection(props: Props): React.ReactElement {
                 autoComplete="off"
                 onChange={(event) => setKey(event.target.value)}
               />
-              <label className="dsha-label" htmlFor="ollama-alias">{t.keyAliasLabel}</label>
+              <label className="dsha-label" htmlFor="ollama-alias">{t.keyAliasLabel} <DetailHint>{t.keyAliasHint}</DetailHint></label>
               <input
                 id="ollama-alias"
                 className="dsha-input"
@@ -238,8 +238,6 @@ export function OllamaSection(props: Props): React.ReactElement {
                 placeholder={t.keyAliasPlaceholder}
                 onChange={(event) => setAlias(event.target.value)}
               />
-              <p className="dsha-muted" style={{ fontSize: 12 }}>{t.keyHint}</p>
-              <p className="dsha-muted" style={{ fontSize: 12 }}>{t.keyAliasHint}</p>
               <div style={{ display: 'flex', gap: 8 }}>
                 <button
                   className="dsha-btn dsha-btn-primary"
@@ -249,7 +247,7 @@ export function OllamaSection(props: Props): React.ReactElement {
                   {busy === 'add' ? t.keySaving : t.keySave}
                 </button>
                 <button className="dsha-btn" disabled={busy !== null} onClick={() => setShowKeyForm(false)}>
-                  {zh.deleteAccount}
+                  {t.cancel}
                 </button>
               </div>
             </div>
@@ -257,15 +255,13 @@ export function OllamaSection(props: Props): React.ReactElement {
         </AccountPoolSection>
       )}
 
-      <div className="dsha-group">
+      <div className="dsha-group" data-hub-detail-category="models">
         <div className="dsha-grouphead">
-          <h3>{t.modelsSection}</h3>
+          <h3>{t.modelsSection}</h3><DetailHint className="dsha-models-hint">{[t.modelsHint, t.wireNote].join('\n\n')}</DetailHint>
           <button className="dsha-btn" disabled={busy !== null} onClick={syncCatalog}>
             {busy === 'catalog' ? t.catalogSyncing : t.catalogSync}
           </button>
         </div>
-        <p className="dsha-muted dsha-models-hint" style={{ fontSize: 12 }}>{t.modelsHint}</p>
-        <p className="dsha-muted" style={{ fontSize: 12 }}>{t.wireNote}</p>
         {status !== null && models.length === 0 && (
           <div className="dsha-empty">
             {status.catalogSynced ? t.catalogEmpty : t.catalogNeverSynced}
@@ -301,7 +297,7 @@ export function OllamaSection(props: Props): React.ReactElement {
         <div className="dsha-pref-row">
           <div>
             <strong>{t.defaultReasoningEffort}</strong>
-            <p className="dsha-muted">{t.defaultReasoningEffortHint}</p>
+            <DetailHint>{t.defaultReasoningEffortHint}</DetailHint>
           </div>
           {/* Read through the nullish coalesce on purpose. A host that
               predates this field answers without it, and an undefined value on
@@ -321,19 +317,6 @@ export function OllamaSection(props: Props): React.ReactElement {
             ))}
           </select>
         </div>
-      </div>
-
-      <div className="dsha-group">
-        <div className="dsha-grouphead">
-          <h3>{t.limitsSection}</h3>
-        </div>
-        <p className="dsha-muted" style={{ fontSize: 12 }}>{t.limitsHint}</p>
-        <ul className="dsha-notice" style={{ paddingLeft: 18 }}>
-          <li>{t.limitNoStateful}</li>
-          <li>{t.limitNoWebSearch}</li>
-          <li>{t.limitNoToolReplay}</li>
-          <li>{t.limitUsage}</li>
-        </ul>
       </div>
 
       <LineProxySection line="ollama" />

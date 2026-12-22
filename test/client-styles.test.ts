@@ -93,15 +93,15 @@ describe('provider hub overview styles', () => {
     expect(css).toContain('.dsh-hub-detail-main{')
     expect(css).toContain('.dsh-hub-backbar{')
     expect(css).toContain('.dsh-hub-back{')
-    expect(css).toContain('.dsh-hub-detail-body input[type=checkbox]:not([role=switch]){')
+    expect(css).toContain(':is(.dsh-hub-detail-body,.dsh-wb-modal) input[type=checkbox]:not([role=switch]){')
     expect(css).toContain('border-radius:var(--dsw-radius-xs,4px)')
     expect(css).toContain(':checked::after{')
     expect(css).toContain('M2.25 8.5L5.49732 11.7473')
-    expect(css).toContain('.dsh-hub-detail-body :is(.dsha-pref-row,.dsh-codex-check) [data-dsh-info-hint],.dsh-hub-detail-body :is(.dsha-models-hint,.dsha-setting-hint)[data-dsh-info-hint]{')
-    expect(css).toContain('content:attr(data-dsh-info-hint)')
-    expect(css).toContain('[data-dsh-info-hint]:hover::after')
-    expect(css).toContain('M8 7V11M8 4.5V5.5')
-    expect(css).toContain('.dsha-grouphead:has(> :is(.dsha-models-hint,.dsha-setting-hint)[data-dsh-info-hint]){gap:4px;justify-content:flex-start}')
+    expect(ruleBody(css, ':is(.dsha-page,.dsh-wb-modal) .dsha-setting-hint')).toContain('cursor:help')
+    expect(ruleBody(css, '.dsha-help-bubble')).toContain('position:fixed')
+    expect(ruleBody(css, '.dsha-help-bubble')).toContain('var(--dsw-alias-tooltip-bg)')
+    expect(css).not.toContain('content:attr(data-dsh-info-hint)')
+    expect(css).toContain('@container provider-detail')
     // A disabled line's directory name reads as secondary.
     expect(css).toContain('[data-enabled=false]')
   })
@@ -153,6 +153,18 @@ describe('provider hub overview styles', () => {
     }
   })
 
+  it('centers context states beside model marks and aligns all account protocols at the end', () => {
+    installKimiCodeStyles()
+    installPoolStyles()
+    installHubStyles()
+    expect(ruleBody(sheetText(KIMI_SELECTOR), '.dsha-context-identity')).toContain('align-items:center')
+    expect(ruleBody(sheetText(KIMI_SELECTOR), '.dsha-context-state')).toContain('white-space:nowrap')
+    const protocol = ruleBody(sheetText(POOL_SELECTOR), '.dsha-account-protocol')
+    expect(protocol).toContain('order:1')
+    expect(protocol).toContain('margin-left:auto')
+    expect(ruleBody(sheetText(HUB_SELECTOR), '.dsha-page .dsha-account-protocol')).toContain('margin-left:0')
+  })
+
   it('ships the shared model checklist rows in their own sheet', () => {
     installModelChecklistStyles()
     const css = document.querySelector<HTMLStyleElement>(CHECKLIST_SELECTOR)?.textContent ?? ''
@@ -175,7 +187,7 @@ describe('provider hub overview styles', () => {
     for (const selector of [KIMI_SELECTOR]) {
       const css = document.querySelector<HTMLStyleElement>(selector)?.textContent ?? ''
       expect(css).not.toContain('.dsha-models{')
-      expect(css).toContain('.dsha-models-hint{')
+      expect(css).toContain('.dsha-context-editor{')
     }
   })
 
@@ -193,9 +205,21 @@ describe('provider hub overview styles', () => {
       expect(ruleBody(css, '.dsha-btn:hover:not(:disabled)')).toBeUndefined()
       const hover = ruleBody(css, '.dsha-btn:hover:not(:disabled):not(.dsha-btn-primary)')
       expect(hover).toBeDefined()
-      // The fill the hover must not overwrite is still the info colour.
-      expect(ruleBody(css, '.dsha-btn-primary')).toContain('var(--dsw-alias-button-info-fill')
+      expect(ruleBody(css, '.dsha-btn-primary')).toContain('var(--dsw-alias-button-primary-fill')
+      expect(ruleBody(css, '.dsha-btn-primary:hover:not(:disabled)')).toContain('var(--dsw-alias-button-primary-hover')
     }
+  })
+
+  it('uses the DSH menu surface with a trailing check instead of a system highlight', () => {
+    installKimiCodeStyles()
+    const css = sheetText(KIMI_SELECTOR)
+    expect(css).toContain('appearance:base-select')
+    const picker = ruleBody(css, '.dsha-page select.dsha-select::picker(select)')
+    expect(picker).toContain('var(--dsw-menu-surface-fill')
+    expect(picker).toContain('border-radius:var(--dsw-radius-lg)')
+    expect(ruleBody(css, '.dsha-page select.dsha-select option')).toContain('min-height:34px')
+    expect(ruleBody(css, '.dsha-page select.dsha-select option::after')).toContain('margin-inline-start:auto')
+    expect(ruleBody(css, '.dsha-page select.dsha-select option:checked::after')).toContain('background:currentColor')
   })
 
   it('leaves the login row its own hierarchy instead of repainting every button', () => {
@@ -226,9 +250,9 @@ describe('provider hub overview styles', () => {
     expect(input).toContain('border:0.5px solid var(--dsw-alias-border-l4)')
     expect(input).toContain('border-radius:var(--dsw-radius-md)')
     expect(ruleBody(css, '.dsh-hub-detail-body .dsh-wb-transfer-control>.dsha-select:focus')).toContain('border-color:var(--dsw-alias-state-business-primary)')
-    expect(ruleBody(css, '.dsh-hub-detail-body .dsh-wb-transfer-control>.dsha-select::placeholder')).toContain('color:var(--dsw-alias-label-secondary)')
-    expect(ruleBody(css, '.dsh-wb-transfer-modal-root')).toContain('position:fixed')
-    expect(ruleBody(css, '.dsh-wb-transfer-modal')).toContain('max-height:calc(100vh - 48px)')
+    expect(ruleBody(css, '.dsh-hub-detail-body .dsh-wb-transfer-control>.dsha-select::placeholder')).toContain('color:var(--dsw-alias-label-tertiary)')
+    expect(ruleBody(css, '.dsh-wb-modal-root')).toContain('position:fixed')
+    expect(ruleBody(css, '.dsh-wb-modal')).toContain('max-height:100%')
   })
 })
 

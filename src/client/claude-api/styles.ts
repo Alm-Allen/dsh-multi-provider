@@ -11,9 +11,6 @@ export function installClaudeApiStyles(): void {
 .dshca-endpoint-control{align-items:center;display:flex;flex:1 1 auto;gap:8px;justify-content:flex-end;min-width:0}
 .dshca-endpoint-control input{flex:1 1 auto;max-width:340px;min-width:0}
 .dshca-version{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.dshca-details{border-top:0.5px solid var(--dsw-alias-border-l2);margin-top:8px;padding:10px 0 2px;color:var(--dsw-alias-label-secondary,#888);font-size:12px}
-.dshca-details>summary{cursor:pointer;list-style:none}
-.dshca-details p{margin:9px 0 0;line-height:1.55}
 @media(max-width:640px){
 .dshca-key-row{grid-template-columns:minmax(0,1fr)}
 .dshca-key-row .dsha-btn{width:100%}

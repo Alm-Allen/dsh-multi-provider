@@ -17,10 +17,9 @@
  *      单位），缺桶不画；缓存只有读入/写入/样本，没数据就是占位符；单价未公开，
  *      整页不出现任何金额。
  *
- * 版面纪律（全卡适用）：**每个分组标题下最多留一行说明**，其余原句收进 .dshq-details
- * 折叠区（moreNotes 辅助函数），阅读顺序因此固定为「标题 → 一句话 → 控件 → 折叠的补充
- * 说明」。
+ * 补充说明收在对应标题或字段的提示图标里。
  */
+import { DetailHint, detailText } from '../common/DetailHint.tsx'
 import React from 'react'
 import {
   QODER_REGIONS,
@@ -84,29 +83,11 @@ const EFFORT_LABEL_KEYS: Record<QoderReasoningEffort, QoderLocaleKey> = {
 }
 
 /**
- * 一组补充说明的折叠区。
- *
- * 版面纪律是「标题 → 一句话 → 控件 → 折叠的补充说明」，所以每组只把真正必要的那一句
- * 留在正文，其余**原句**收进这里。折叠不是删除：每一句仍然渲染进 DOM，仍然在
- * textContent 里，只是默认不占版面。空段落先滤掉，全空的组干脆不画这个折叠区。
- */
-function moreNotes(summary: string, paragraphs: ReadonlyArray<string | null>): React.JSX.Element | null {
-  const kept = paragraphs.filter((line): line is string => line !== null && line !== '')
-  if (kept.length === 0) return null
-  return (
-    <details className="dshq-details">
-      <summary>{summary}</summary>
-      {kept.map((line, index) => <p key={'note:' + index}>{line}</p>)}
-    </details>
-  )
-}
-
-/**
  * 一行模型的能力摘要：`1M · text+image · 档位 low/high/max · 输出 131k`。
  *
  * 全部取自契约字段（窗口、`supportsImages`、`reasoningEfforts`、
  * `defaultMaxTokens`），客户端不按模型名推断任何一项。与 OpenDesign 卡同一写法：
- * 数据一行，散文进折叠区。
+ * 数据一行，说明进提示。
  */
 export function qoderModelRowHint(model: QoderModelOption, t: typeof zh = zh): string {
   const capacity = formatTokenCount(model.contextWindow)
@@ -221,18 +202,17 @@ export function QoderSection({ onModelChange }: QoderSectionProps = {}): React.J
 
   return (
     <div className="dsha-page">
-      <p className="dsha-muted">{t.pageDesc}</p>
 
-      <section className="dsha-group">
+      <section className="dsha-group" data-hub-detail-category="accounts">
         <div className="dsha-grouphead">
-          <h3>{t.title}</h3>
+          <h3>{t.title}</h3><DetailHint>{t.pageDesc}</DetailHint>
         </div>
         {/* 线路总开关不在本页：它挂在 hub 卡片上。这里只保留下一次登录落在哪一区——
             它是本页所有登录入口共同的那一个参数。 */}
         <div className="dsha-pref-row">
           <div>
             <strong>{t.region}</strong>
-            <p className="dsha-muted">{t.regionHint}</p>
+            <DetailHint>{detailText(t.regionHint, t.regionHintExtra)}</DetailHint>
           </div>
           <select
             className="dsha-select"
@@ -248,7 +228,6 @@ export function QoderSection({ onModelChange }: QoderSectionProps = {}): React.J
             ))}
           </select>
         </div>
-        {moreNotes(t.moreNotes, [t.regionHintExtra])}
       </section>
 
       <AccountPoolSection
@@ -310,11 +289,6 @@ export function QoderSection({ onModelChange }: QoderSectionProps = {}): React.J
                   <>
                     <span className="dsha-label">{t.authorizeUrl}</span>
                     <code className="dshq-flow-url">{login.authorizeUrl}</code>
-                    <div className="dsha-actions">
-                      <a className="dsha-btn" href={login.authorizeUrl} target="_blank" rel="noreferrer noopener">
-                        {t.openAuthorizeUrl}
-                      </a>
-                    </div>
                   </>
                 )}
                 {login.progress !== undefined && login.progress !== '' && (
@@ -363,6 +337,9 @@ export function QoderSection({ onModelChange }: QoderSectionProps = {}): React.J
 
             {login.status === 'pending' && (
               <div className="dsha-actions">
+                {login.authorizeUrl && (
+                  <a className="dsha-btn" href={login.authorizeUrl} target="_blank" rel="noreferrer noopener">{t.openAuthorizeUrl}</a>
+                )}
                 <button className="dsha-btn" disabled={busy !== null} onClick={() => void cancelLogin()}>
                   {busy === 'login:cancel' ? t.cancelLoginBusy : t.cancelLogin}
                 </button>
@@ -406,7 +383,7 @@ export function QoderSection({ onModelChange }: QoderSectionProps = {}): React.J
           </button>
           {pasteOpen && (
             <div className="dshq-paste-body" id="dshq-paste-body">
-              <p className="dsha-muted">{t.manualPasteHint}</p>
+              <DetailHint>{t.manualPasteHint}</DetailHint>
               <div className="dshq-paste-row">
                 <input
                   type="password"
@@ -437,13 +414,12 @@ export function QoderSection({ onModelChange }: QoderSectionProps = {}): React.J
 
       <section className="dsha-group">
         <div className="dsha-grouphead">
-          <h3>{t.connection}</h3>
+          <h3>{t.connection}</h3>{!(status?.serving === false && status.conflict) && <DetailHint>{t.routeOwned}</DetailHint>}
+          <button className="dsha-btn" disabled={busy !== null || !authenticated} onClick={() => void testConnection()}>
+            {busy === 'connection' ? t.testingConnection : t.testConnection}
+          </button>
         </div>
-        <p className="dsha-notice">
-          {status?.serving === false && status.conflict
-            ? t.routeConflict.replace('{detail}', status.conflict)
-            : t.routeOwned}
-        </p>
+        {status?.serving === false && status.conflict && <p className="dsha-notice" role="alert">{t.routeConflict.replace('{detail}', status.conflict)}</p>}
         {connection !== null && (
           <p className={connection.connected ? 'dsha-muted' : 'dsha-notice'}>
             {connection.connected
@@ -456,19 +432,13 @@ export function QoderSection({ onModelChange }: QoderSectionProps = {}): React.J
               : t.testFailedDetail.replace('{detail}', connection.error ?? '—')}
           </p>
         )}
-        <div className="dsha-actions">
-          <button className="dsha-btn" disabled={busy !== null || !authenticated} onClick={() => void testConnection()}>
-            {busy === 'connection' ? t.testingConnection : t.testConnection}
-          </button>
-        </div>
       </section>
 
       {/* 缓存：只画 token 维度，缺数据一律画占位；整页没有金额（订阅单价未公开）。 */}
       <section className="dsha-group">
         <div className="dsha-grouphead">
-          <h3>{t.cacheSection}</h3>
+          <h3>{t.cacheSection}</h3><DetailHint>{detailText(t.cacheStatScope, t.cacheDesc)}</DetailHint>
         </div>
-        <p className="dsha-muted">{t.cacheStatScope}</p>
         {cache === null ? (
           <div className="dsha-empty">{t.cacheEmpty}</div>
         ) : (
@@ -494,17 +464,15 @@ export function QoderSection({ onModelChange }: QoderSectionProps = {}): React.J
             </div>
           </div>
         )}
-        {moreNotes(t.moreNotes, [t.cacheDesc])}
       </section>
 
-      <section className="dsha-group">
+      <section className="dsha-group" data-hub-detail-category="models">
         <div className="dsha-grouphead">
-          <h3>{t.modelsSection}</h3>
+          <h3>{t.modelsSection}</h3><DetailHint className="dsha-models-hint">{detailText(t.modelsHint, t.enabledModelIdsSemantics, t.modelsHintExtra)}</DetailHint>
           <button className="dsha-btn" disabled={busy !== null} onClick={() => void refreshCatalog()}>
             {busy === 'catalog' ? t.refreshingCatalog : t.refreshCatalog}
           </button>
         </div>
-        <p className="dsha-muted dsha-models-hint">{t.modelsHint}</p>
         <QoderSwitchRow
           title={t.sotaModelsRequireCredits}
           hint={t.sotaModelsRequireCreditsHint}
@@ -543,11 +511,8 @@ export function QoderSection({ onModelChange }: QoderSectionProps = {}): React.J
                 list: t.modelsSection,
               }}
             />
-            {/* 选择语义必须写在按钮旁边：清空勾选 = 全部模型都不可用（三态里的 []）。 */}
-            <p className="dsha-muted">{t.enabledModelIdsSemantics}</p>
           </>
         )}
-        {moreNotes(t.moreNotes, [t.modelsHintExtra])}
       </section>
 
       <section className="dsha-group">
@@ -557,7 +522,7 @@ export function QoderSection({ onModelChange }: QoderSectionProps = {}): React.J
         <div className="dsha-pref-row">
           <div>
             <strong>{t.defaultEffort}</strong>
-            <p className="dsha-muted">{t.defaultEffortHint}</p>
+            <DetailHint>{detailText(t.defaultEffortHint, t.defaultEffortHintExtra)}</DetailHint>
           </div>
           <select
             className="dsha-select"
@@ -575,12 +540,11 @@ export function QoderSection({ onModelChange }: QoderSectionProps = {}): React.J
             ))}
           </select>
         </div>
-        {moreNotes(t.moreNotes, [t.defaultEffortHintExtra])}
       </section>
 
-      <section className="dsha-group dsha-context-group">
+      <section className="dsha-group dsha-context-group" data-hub-detail-category="models">
 
-        <ContextWindowEditor title={t.contextWindowSection} hint={t.contextWindowHint}
+        <ContextWindowEditor title={t.contextWindowSection} hint={detailText(t.contextWindowHint, t.contextWindowHintExtra)}
           rows={contextModels.map((model: QoderModelOption) => ({
             id: model.id,
             name: model.name, defaultContextWindow: model.defaultContextWindow, contextWindow: status?.contextWindowOverrides[model.id] ?? model.defaultContextWindow,
@@ -606,19 +570,16 @@ export function QoderSection({ onModelChange }: QoderSectionProps = {}): React.J
           onReset={(id) => void resetContextWindow(id)}
           onResetAll={() => void resetAllContextWindows()}
         />
-        {moreNotes(t.moreNotes, [t.contextWindowHintExtra])}
       </section>
 
       {/* 额度：三只桶分开渲染，绝不揉成一份「看起来一样」的进度条。 */}
-      <section className="dsha-group">
+      <section className="dsha-group" data-hub-detail-category="accounts">
         <div className="dsha-grouphead">
-          <h3>{t.quotaSection}</h3>
+          <h3>{t.quotaSection}</h3><DetailHint>{detailText(poolLabels.quotaFactsScope, t.quotaDesc)}</DetailHint>
           <button className="dsha-btn" disabled={busy !== null || !authenticated} onClick={() => void refreshQuota()}>
             {busy === 'quota' ? t.quotaRefreshing : t.quotaRefresh}
           </button>
         </div>
-        {/* 标题下只留这一句：额度数字跟着账号卡片走。 */}
-        <p className="dsha-muted">{poolLabels.quotaFactsScope}</p>
         {status?.quotaRefreshing === true && <p className="dsha-notice">{t.quotaRefreshingNote}</p>}
         {status?.quotaError !== undefined && status.quotaError !== null && status.quotaError !== '' && (
           <p className="dsha-notice">{t.quotaErrorLabel + ': ' + status.quotaError}</p>
@@ -634,10 +595,9 @@ export function QoderSection({ onModelChange }: QoderSectionProps = {}): React.J
                 （桶的数字全是 0 时「看起来还有额度」，而请求其实会被拒）。 */}
             {quota.quotaExceeded && (
               <div className="dshq-quota-exhausted">
-                <div className="dshq-quota-exhausted-title">{t.quotaExceeded}</div>
-                <div className="dshq-quota-exhausted-hint">{t.quotaExceededHint}</div>
+                <div className="dshq-quota-exhausted-title">{t.quotaExceeded} <DetailHint>{t.quotaExceededHint}</DetailHint></div>
                 {quota.upgradeUrl !== null && (
-                  <a href={quota.upgradeUrl} target="_blank" rel="noreferrer noopener">{t.quotaUpgradeLink}</a>
+                  <a className="dsha-btn" href={quota.upgradeUrl} target="_blank" rel="noreferrer noopener">{t.quotaUpgradeLink}</a>
                 )}
               </div>
             )}
@@ -683,7 +643,6 @@ export function QoderSection({ onModelChange }: QoderSectionProps = {}): React.J
             )}
           </div>
         )}
-        {moreNotes(t.moreNotes, [t.quotaDesc])}
       </section>
 
       <QoderCheckin

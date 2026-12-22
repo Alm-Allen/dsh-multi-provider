@@ -906,8 +906,6 @@ export function apply(ctx: Context, pluginConfig: Config = {}): void {
     })
     const workBuddyCheckin = new WorkBuddyCheckinService(workBuddyStore, {
       fetchFn: proxyFetchFor('workbuddy-subscription'),
-      settings: () => workBuddyPreferences.status().checkin,
-      ready: () => workBuddyPreferences.ready(),
       logger: ctx.logger,
     })
     const workBuddyCheckinTick = (): void => {

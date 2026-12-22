@@ -17,7 +17,7 @@
  *   only chance to sign in. Once everyone is settled, a tick sends no requests.
  * - **Bounded.** A failing account is retried at most {@link CHECKIN_ATTEMPT_CAP}
  *   times a day, so a broken account cannot turn the ten-minute tick into a
- *   request loop. A manual run ignores the cap and the window, like the
+ *   request loop. A manual run ignores the cap and the recheck delay, like the
  *   reference script's `--now`, and is queued behind an in-flight run rather
  *   than dropped into it (a click must actually mean "try again now").
  *
@@ -36,7 +36,7 @@ import {
   type WorkBuddyCredentials,
 } from './token-store.ts'
 import type {
-  WorkBuddyCheckinSettings,
+  WorkBuddyCheckinState,
   WorkBuddyCheckinSummary,
 } from '../../shared/workbuddy-contracts.ts'
 
@@ -196,16 +196,6 @@ export interface WorkBuddyCheckinServiceOptions {
   fetchFn?: typeof fetch
   /** State document path; tests redirect it, production uses {@link checkinStatePath}. */
   statePath?: string
-  /** Live preferences, re-read on every tick so the toggle applies at once. */
-  settings: () => WorkBuddyCheckinSettings
-  /**
-   * Resolves once the preference store has read its stored document.
-   *
-   * Optional for callers whose settings are already in memory; the host passes
-   * the preference store's own warmup so the startup pass cannot act on a
-   * default that the stored document is about to overwrite.
-   */
-  ready?: () => Promise<void>
   /** Clock injection for tests. */
   now?: () => number
   /** Wait between two accounts in one pass; injected so tests run without delays. */
@@ -230,19 +220,17 @@ export class WorkBuddyCheckinService {
   private readonly random: () => number
   private readonly logger: WorkBuddyCheckinServiceOptions['logger']
   private state: Record<string, CheckinAccountState> = {}
-  private loaded = false
+  private stateLoad: Promise<void> | undefined
   /** Passes waiting to run, in order; `true` marks a manual pass. */
   private readonly queue: boolean[] = []
   /** The drain loop currently working the queue, if any. */
   private draining: Promise<void> | null = null
 
   private lastRunAt: number | null = null
-  /** Memoized preference warmup, so it is awaited once however many passes run. */
-  private readyWait: Promise<void> | null = null
 
   constructor(
     private readonly store: FileCredentialStore,
-    private readonly options: WorkBuddyCheckinServiceOptions,
+    options: WorkBuddyCheckinServiceOptions,
   ) {
     this.fetchFn = options.fetchFn ?? fetch
     this.statePath = options.statePath ?? checkinStatePath()
@@ -253,13 +241,12 @@ export class WorkBuddyCheckinService {
   }
 
   /**
-   * One scheduler pass. Automatic passes honour the toggle and the retry cap;
-   * a manual pass (`manual: true`, the card's "check in now") ignores both
-   * but still respects an account already signed in today.
+   * The scheduler always runs. Manual passes bypass the retry cap and the
+   * inactive recheck delay, but never repeat a confirmed check-in.
    *
    * A manual pass that lands while a run is already in flight is *queued*, not
    * absorbed: joining the running pass would silently discard the one thing the
-   * button promises, that the retry cap and the toggle are bypassed now.
+   * button promises, that a failed account can retry now.
    */
   async tick(manual = false): Promise<void> {
     // An automatic tick is already-running-or-pending work: another would only
@@ -304,13 +291,6 @@ export class WorkBuddyCheckinService {
   }
 
   private async run(manual: boolean): Promise<void> {
-    // The preference store warms up asynchronously on harnesses without the
-    // register seam (0.1.7's SettingsForms). Reading `settings()` before that
-    // read settles answers from shipped defaults, which is how a user who had
-    // turned check-in off still got signed in once on every restart.
-    await this.ready()
-    const settings = this.options.settings()
-    if (!manual && !settings.enabled) return
     await this.load()
     const nowMs = this.now()
     const today = localDateString(nowMs)
@@ -346,14 +326,6 @@ export class WorkBuddyCheckinService {
     // real "last run" instead of resetting to "never" on each restart.
     this.lastRunAt = nowMs
     await this.save()
-  }
-
-  /** Wait for the preference store's warmup read, once. */
-  private async ready(): Promise<void> {
-    if (this.readyWait === null) {
-      this.readyWait = Promise.resolve(this.options.ready?.()).catch(() => undefined)
-    }
-    await this.readyWait
   }
 
   /** Check one account in, recording the outcome in its today's entry. */
@@ -448,39 +420,41 @@ export class WorkBuddyCheckinService {
    * account list; it never spends a network request.
    */
   async summary(): Promise<WorkBuddyCheckinSummary> {
-    // Same warmup as a pass: the card must not render the shipped default while
-    // the stored document — the user's actual choice — is still being read.
-    await this.ready()
     await this.load()
-    const settings = this.options.settings()
     const accounts = (await this.store.list().catch(() => [] as WorkBuddyCredentials[]))
       .filter((credentials) => !isIntlDomain(credentials.domain))
     const today = localDateString(this.now())
-    let doneToday = 0
-    let skippedToday = 0
-    let failedToday = 0
+    const byAccount: Record<string, WorkBuddyCheckinState> = {}
+    const counts = { pending: 0, done: 0, inactive: 0, failed: 0 }
     for (const credentials of accounts) {
-      const entry = this.state[workBuddyAccountId(credentials)]
-      if (entry?.date !== today) continue
-      // An active entry can carry stale `inactive` bookkeeping from an earlier
-      // pass the same day, so the terminal sign-in is checked first.
-      if (entry.done) doneToday += 1
-      else if (entry.inactive === true) skippedToday += 1
-      else if (entry.attempts >= CHECKIN_ATTEMPT_CAP) failedToday += 1
+      const id = workBuddyAccountId(credentials)
+      const entry = this.state[id]
+      let result: WorkBuddyCheckinState = 'pending'
+      if (entry?.date === today) {
+        if (entry.done) result = 'done'
+        else if (entry.inactive) result = 'inactive'
+        else if (entry.attempts >= CHECKIN_ATTEMPT_CAP) result = 'failed'
+      }
+      byAccount[id] = result
+      counts[result] += 1
     }
     return {
-      enabled: settings.enabled,
+      enabled: true,
+      byAccount,
       totalAccounts: accounts.length,
-      doneToday,
-      skippedToday,
-      failedToday,
+      doneToday: counts.done,
+      skippedToday: counts.inactive,
+      failedToday: counts.failed,
       lastRunAt: this.lastRunAt,
     }
   }
 
-  private async load(): Promise<void> {
-    if (this.loaded) return
-    this.loaded = true
+  // The startup tick and the first settings read must see the same saved day.
+  private load(): Promise<void> {
+    return this.stateLoad ??= this.readState()
+  }
+
+  private async readState(): Promise<void> {
     try {
       const parsed = JSON.parse(await fs.readFile(this.statePath, 'utf8')) as unknown
       if (isRecord(parsed)) {

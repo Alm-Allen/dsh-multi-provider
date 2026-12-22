@@ -1,3 +1,4 @@
+import { DetailHint } from './DetailHint.tsx'
 import React from 'react'
 
 export interface ProtocolSelectOption { value: string; label: string }
@@ -18,7 +19,7 @@ export function LineProtocolSection({ heading, label, hint, autoLabel, value, op
   return <section className="dsha-group">
     <div className="dsha-grouphead"><h3>{heading}</h3></div>
     <div className="dsha-pref-row">
-      <div><strong>{label}</strong><p className="dsha-muted">{hint}</p></div>
+      <div><strong>{label}</strong><DetailHint>{hint}</DetailHint></div>
       <select className="dsha-select" aria-label={label} value={value} disabled={disabled} onChange={event => onChange(event.currentTarget.value)}>
         <option value="auto">{autoLabel}</option>
         {options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}

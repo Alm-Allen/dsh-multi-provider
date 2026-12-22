@@ -1,3 +1,4 @@
+import { DetailHint } from '../common/DetailHint.tsx'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { AccountPoolSection } from '../common/AccountPoolSection.tsx'
 import { ContextWindowEditor, contextDraftsFor } from '../common/ContextWindowEditor.tsx'
@@ -129,7 +130,12 @@ export function OpenCodeGoSection({ onModelChange, loadModelDirectory }: Props):
       busy={busy}
       labels={t}
       onLogin={() => { setApiKeyTarget(null); setApiKeyOpen(value => !value) }}
-      renderLoginActions={() => <button className="dsha-btn dsha-btn-primary" disabled={busy !== null} aria-expanded={apiKeyOpen} onClick={() => { setApiKeyTarget(null); setApiKeyOpen(value => !value) }}>{t.apiKeyLogin}</button>}
+      renderLoginActions={() => (
+        <div className="dsha-account-add-actions">
+          <button className="dsha-btn dsha-btn-primary" disabled={busy !== null} aria-expanded={apiKeyOpen} onClick={() => { setApiKeyTarget(null); setApiKeyOpen(value => !value) }}>{t.apiKeyLogin}</button>
+          <button className="dsha-btn" disabled={busy !== null || !status?.authenticated} onClick={() => void commit('quota', requestQuota, false)}>{busy === 'quota' ? t.refreshingQuota : t.refreshQuota}</button>
+        </div>
+      )}
       renderDetails={(account) => <>
         <span>{t.authMethod}: {t.authMethodApiKey}</span>
         <AccountProtocolSelect lineLabel={t.accountProtocol} accountLabel={account.alias} inheritLabel={t.protocolInherit} autoLabel={t.protocolAuto} value={status?.accountProtocols[account.id] ?? 'inherit'} options={protocolOptions} disabled={busy !== null} onChange={value => { void saveSettings({ accountProtocols: { [account.id]: value as AccountProtocolMode<OpenCodeGoProtocol> } }) }} />
@@ -142,39 +148,37 @@ export function OpenCodeGoSection({ onModelChange, loadModelDirectory }: Props):
       onSetStrategy={(strategy: AccountRotationStrategy) => void accountAction('strategy', undefined, { strategy })}
       showQuota
       accountCardClassName="dsha-account-card--kimi dshoc-account"
-      omitDetails={['lastUsed', 'expires']}
+      omitDetails={['lastUsed']}
       renderQuota={(account) => <OpenCodeGoQuotaCard quota={account.quota} planName={account.planName} lastUsedAt={account.lastUsedAt} labels={t} />}
     >
       {apiKeyOpen && <div className="dshoc-apikey" id="dshoc-apikey-body">
-        <p className="dsha-muted">{apiKeyTargetAlias === null ? t.apiKeyHint : t.apiKeyReplaceHint.replace('{alias}', apiKeyTargetAlias)}</p>
+        <DetailHint>{apiKeyTargetAlias === null ? t.apiKeyHint : t.apiKeyReplaceHint.replace('{alias}', apiKeyTargetAlias)}</DetailHint>
         <div className="dshoc-apikey-row"><input type="password" className="dsha-select" autoComplete="off" spellCheck={false} aria-label={t.apiKeyLogin} placeholder={t.apiKeyPlaceholder} value={apiKeyValue} disabled={busy !== null} onChange={event => setApiKeyValue(event.currentTarget.value)} onKeyDown={event => { if (event.key === 'Enter') void submitKey() }} /><button className="dsha-btn dsha-btn-primary" disabled={busy !== null || apiKeyValue.trim() === ''} onClick={() => void submitKey()}>{busy === 'login' ? t.apiKeySubmitting : t.apiKeySubmit}</button></div>
       </div>}
       {status?.quotaError != null && <p className="dsha-notice">{status.quotaError}</p>}
-      <div className="dsha-actions"><button className="dsha-btn" disabled={busy !== null || !status?.authenticated} onClick={() => void commit('quota', requestQuota, false)}>{busy === 'quota' ? t.refreshingQuota : t.refreshQuota}</button></div>
     </AccountPoolSection>
 
     <LineProtocolSection heading={t.apiProtocol} label={t.lineProtocol} hint={t.apiProtocolHint} autoLabel={t.protocolAuto} value={status?.protocol ?? 'auto'} options={protocolOptions} disabled={busy !== null} onChange={value => { void saveSettings({ protocol: value as ProtocolMode<OpenCodeGoProtocol> }) }} />
 
-    <section className="dsha-group"><div className="dsha-grouphead"><h3>{t.connection}</h3></div>
-      <p className="dsha-notice">{status?.serving === false && status.conflict ? t.routeConflict.replace('{detail}', status.conflict) : t.routeOwned}</p>
-      {status?.connection !== null && status?.connection !== undefined && <p className="dsha-muted">{status.connection.connected ? t.testSuccess : t.testFailed}{status.connection.model === null ? '' : ' · ' + formatModelDisplayName(status.connection.model)}{status.connection.error === undefined ? '' : ' · ' + status.connection.error}</p>}
-      <div className="dsha-actions"><button className="dsha-btn" disabled={busy !== null || !status?.authenticated} onClick={async () => {
+    <section className="dsha-group"><div className="dsha-grouphead"><h3>{t.connection}</h3>{!(status?.serving === false && status.conflict) && <DetailHint>{t.routeOwned}</DetailHint>}  <button className="dsha-btn" disabled={busy !== null || !status?.authenticated} onClick={async () => {
         try { setBusy('connection'); setError(null); const result = await api.post<OpenCodeGoWebStatus['connection']>('/connection/test'); setStatus(current => current === null ? current : { ...current, connection: result }) }
         catch (err) { setError(err instanceof Error ? err.message : String(err)) } finally { setBusy(null) }
-      }}>{busy === 'connection' ? t.testingConnection : t.testConnection}</button></div>
+      }}>{busy === 'connection' ? t.testingConnection : t.testConnection}</button>
+      </div>
+      {status?.serving === false && status.conflict && <p className="dsha-notice" role="alert">{t.routeConflict.replace('{detail}', status.conflict)}</p>}
+      {status?.connection !== null && status?.connection !== undefined && <p className="dsha-muted">{status.connection.connected ? t.testSuccess : t.testFailed}{status.connection.model === null ? '' : ' · ' + formatModelDisplayName(status.connection.model)}{status.connection.error === undefined ? '' : ' · ' + status.connection.error}</p>}
     </section>
 
-    <section className="dsha-group"><div className="dsha-grouphead"><h3>{t.modelsSection}</h3><button className="dsha-btn" disabled={busy !== null || !status?.authenticated} onClick={() => void commit('catalog', () => api.post<OpenCodeGoWebStatus>('/models/refresh'))}>{busy === 'catalog' ? t.refreshingCatalog : t.refreshCatalog}</button></div>
-      <p className="dsha-muted dsha-models-hint">{t.modelsHint}</p>
+    <section className="dsha-group" data-hub-detail-category="models"><div className="dsha-grouphead"><h3>{t.modelsSection}</h3><DetailHint className="dsha-models-hint">{t.modelsHint}</DetailHint><button className="dsha-btn" disabled={busy !== null || !status?.authenticated} onClick={() => void commit('catalog', () => api.post<OpenCodeGoWebStatus>('/models/refresh'))}>{busy === 'catalog' ? t.refreshingCatalog : t.refreshCatalog}</button></div>
       <ModelChecklist items={models.map(model => ({ id: model.id, name: model.name, hint: model.hint, enabled: model.enabled }))} busy={busy !== null} onToggle={(id, enabled) => setModelEnabled(id, enabled)} onToggleAll={setAllModels} labels={{ selectAll: t.selectAll, clearAll: t.unselectAll, list: t.modelsSection }} />
     </section>
 
     <section className="dsha-group"><div className="dsha-grouphead"><h3>{t.enhanced}</h3></div>
-      <div className="dsha-pref-row"><div><strong>{t.defaultReasoningEffort}</strong><p className="dsha-muted">{t.defaultReasoningEffortHint}</p></div><select className="dsha-select" aria-label={t.defaultReasoningEffort} value={status?.defaultReasoningEffort ?? ''} disabled={busy !== null} onChange={event => { const value = event.currentTarget.value; void saveSettings({ defaultReasoningEffort: value === '' ? null : value as OpenCodeGoReasoningEffort }) }}><option value="">{t.defaultEffortAuto}</option>{offeredEfforts.map(effort => <option key={effort} value={effort}>{effortLabel(effort)}</option>)}</select></div>
+      <div className="dsha-pref-row"><div><strong>{t.defaultReasoningEffort}</strong><DetailHint>{t.defaultReasoningEffortHint}</DetailHint></div><select className="dsha-select" aria-label={t.defaultReasoningEffort} value={status?.defaultReasoningEffort ?? ''} disabled={busy !== null} onChange={event => { const value = event.currentTarget.value; void saveSettings({ defaultReasoningEffort: value === '' ? null : value as OpenCodeGoReasoningEffort }) }}><option value="">{t.defaultEffortAuto}</option>{offeredEfforts.map(effort => <option key={effort} value={effort}>{effortLabel(effort)}</option>)}</select></div>
 
     </section>
 
-    <section className="dsha-group dsha-context-group">
+    <section className="dsha-group dsha-context-group" data-hub-detail-category="models">
       <ContextWindowEditor title={t.contextWindowSection} hint={t.contextWindowHint}
         rows={enabledModels.map(model => ({ id: model.id, name: model.name, defaultContextWindow: model.defaultContextWindow, contextWindow: status?.contextWindowOverrides[model.id] ?? model.defaultContextWindow, draft: contextDrafts[model.id] ?? formatCapacity(model.defaultContextWindow), meta: model.contextWindow > model.defaultContextWindow ? formatCapacity(model.contextWindow) : undefined, inputLabel: model.name, hasOverride: status?.contextWindowOverrides[model.id] !== undefined, saving: savingModel === model.id }))}
         labels={{ tokens: t.tokens, save: t.save, saving: t.saving, reset: t.contextWindowReset, resetAll: t.contextWindowResetAll, empty: t.contextWindowNoneEnabled }}

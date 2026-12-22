@@ -267,13 +267,12 @@ describe('ClinePassSection', () => {
     expect(headings).not.toContain(zh.loginTitle)
   })
 
-  it('states the capability boundaries inside a collapsed details block', async () => {
+  it('keeps capability boundaries in the account heading help', async () => {
     const el = await render()
-    const details = el.querySelector('details.dshcp-details')
-    expect(details).not.toBeNull()
-    expect(el.textContent).toContain(zh.limitKey)
-    expect(el.textContent).toContain(zh.limitGateway)
-    expect(el.textContent).toContain(zh.limitQuota)
+    expect(el.querySelector('details.dshcp-details')).toBeNull()
+    const help = el.querySelector<HTMLElement>('.dsha-grouphead [role=tooltip]')!
+    expect(help.hidden).toBe(true)
+    for (const limit of [zh.limitKey, zh.limitGateway, zh.limitRoute, zh.limitQuota]) expect(help.textContent).toContain(limit)
   })
 
   it('never renders a stored key, only the alias', async () => {

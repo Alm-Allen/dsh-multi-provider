@@ -1,3 +1,5 @@
+import { DetailHint } from './common/DetailHint.tsx'
+import type { DetailCategory } from './hub/detail-categories.ts'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import type { CodexClientVersionSource, CodexReasoningSummary, DeviceLoginDto, PluginStatusDto, PoolStorageDto, PoolStorageMode, QuotaBucketDto, QuotaWindowDto, SearchProviderPreference, SubscriptionPreferencesUpdateDto } from '../shared/contracts.ts'
@@ -431,6 +433,10 @@ export function CodexSubscriptionSection({ t }: Props): React.JSX.Element {
     cooldownLeft: t('cooldownLeft'),
     cooldownRemaining: t('cooldownRemaining'),
     cooldownRemainingSeconds: t('cooldownRemainingSeconds'),
+    cooldownDays: t('cooldownDays'),
+    cooldownDaysHours: t('cooldownDaysHours'),
+    cooldownHours: t('cooldownHours'),
+    cooldownHoursMinutes: t('cooldownHoursMinutes'),
     clearCooldown: t('clearCooldown'),
     needsRelogin: t('needsRelogin'),
     relogin: t('relogin'),
@@ -585,24 +591,15 @@ export function CodexSubscriptionSection({ t }: Props): React.JSX.Element {
   const imageBudgetValue = imageBudgetDraft ?? formatImageBudgetMb(effectiveImageBytes)
   const imageBudgetDirty = imageBudgetDraft !== null
     && imageBudgetDraft.trim() !== formatImageBudgetMb(effectiveImageBytes)
-  return <section className="dsha-page" aria-labelledby="dsh-codex-title">
-    <header>
-      <h2 id="dsh-codex-title" className="dsh-codex-title">{t('title')}</h2>
-      <p className="dsh-codex-intro">{t('intro')}</p>
-    </header>
-    {status?.clientVersion !== undefined ? <div className="dsha-row">
-      <span className="dsha-label">{t('clientVersion')}</span>
-      <span className="dsha-value">{status.clientVersion.value + ' · ' + t(VERSION_SOURCE_KEYS[status.clientVersion.source])
-        + (status.clientVersion.pending !== null ? ' · ' + t('versionPending').replace('{version}', status.clientVersion.pending) : '')}</span>
-    </div> : null}
-
-    {error !== null ? <div className="dsh-codex-errorbar" role="alert">
+  return <section className="dsha-page" aria-label={t('title')}>
+        {error !== null ? <div className="dsh-codex-errorbar" role="alert">
       <span>{error}</span>
       {status === null ? <Button disabled={busy !== null} onClick={() => load()}>{t('retry')}</Button> : null}
     </div> : null}
 
     {status === null && error === null ? <Skeleton label={t('loading')} /> : <>
       <AccountPoolSection
+        description={t('intro')}
         accounts={status?.accounts ?? []}
         activeAccountId={status?.activeAccountId}
         rotationStrategy={status?.rotationStrategy ?? 'sequential'}
@@ -686,7 +683,7 @@ export function CodexSubscriptionSection({ t }: Props): React.JSX.Element {
         {login?.active && deviceLogin === null ? <p className="dsha-muted" role="status">{t('pending')}</p> : null}
         {deviceLogin !== null ? (
           <div className="dsh-codex-device" role="group" aria-label={t('deviceCodeLogin')}>
-            <p className="dsha-muted">{t('deviceCodeHint')}</p>
+            <DetailHint>{t('deviceCodeHint')}</DetailHint>
             <div className="dsh-codex-device-row">
               <span className="dsh-codex-device-value">
                 <code className="dsh-codex-device-code" aria-label={t('deviceCodeLabel')}>{deviceLogin.login.userCode}</code>
@@ -697,7 +694,7 @@ export function CodexSubscriptionSection({ t }: Props): React.JSX.Element {
                 />
               </span>
               <span className="dsh-codex-device-value">
-                <a className="dsh-codex-link" href={deviceLogin.login.verificationUrl} target="_blank" rel="noreferrer">{t('deviceCodeOpen')}</a>
+                <a className="dsha-btn" href={deviceLogin.login.verificationUrl} target="_blank" rel="noreferrer">{t('deviceCodeOpen')}</a>
                 <CopyButton
                   copied={copiedField === 'link'}
                   label={t('deviceCodeCopy')}
@@ -715,19 +712,12 @@ export function CodexSubscriptionSection({ t }: Props): React.JSX.Element {
           </div>
         ) : null}
         {popupBlocked ? <p className="dsh-codex-error">{t('popupBlocked')}</p> : null}
-        {authUrl !== null ? <a className="dsh-codex-link" href={authUrl} target="_blank" rel="noreferrer">{t('continueLogin')}</a> : null}
         <div className="dsha-actions">
+          {authUrl !== null ? <a className="dsha-btn" href={authUrl} target="_blank" rel="noreferrer">{t('continueLogin')}</a> : null}
           {login?.active ? <Button disabled={busy !== null} onClick={cancelLogin}>{t('cancel')}</Button> : null}
           {status?.authenticated ? <Button disabled={busy !== null} onClick={refreshToken}>{t('refreshToken')}</Button> : null}
-        </div>
-        {/* The imported rows have no Delete (the shared card hides it for a
-            borrowed credential), so without the import button above this would be
-            a one-way door. Rendered once, below the list, and its label says "all":
-            the route it calls forgets every snapshot at once. */}
-        {importedAccounts.length > 0 ? (
-          <>
-            <p className="dsha-muted">{formatPoolLabel(t('stopImportingHint'), { count: importedAccounts.length })}</p>
-            <div className="dsha-actions">
+          {importedAccounts.length > 0 ? (
+            <>
               <button
                 className="dsha-btn"
                 type="button"
@@ -735,9 +725,10 @@ export function CodexSubscriptionSection({ t }: Props): React.JSX.Element {
                 aria-label={formatPoolLabel(t('stopImportingLabel'), { count: importedAccounts.length })}
                 onClick={() => void stopImporting()}
               >{busy === 'adopt-disable' ? t('stopImportingBusy') : t('stopImporting')}</button>
-            </div>
-          </>
-        ) : null}
+              <DetailHint>{formatPoolLabel(t('stopImportingHint'), { count: importedAccounts.length })}</DetailHint>
+            </>
+          ) : null}
+        </div>
         {/* Where the pool is kept — and the one control in this card that can fix
             the failure a user cannot diagnose from it: the token exchange succeeds,
             the write does not, and the store the pool tried is the answer.
@@ -752,9 +743,7 @@ export function CodexSubscriptionSection({ t }: Props): React.JSX.Element {
             <div className="dsha-pref-row">
               <div>
                 <strong>{t('poolStorageTitle')}</strong>
-                <p className="dsha-muted">
-                  {status.poolStorage.mode === 'keyring' ? t('poolStorageKeyringHint') : t('poolStorageCredentialsHint')}
-                </p>
+                <DetailHint>{[status.poolStorage.mode === 'keyring' ? t('poolStorageKeyringHint') : t('poolStorageCredentialsHint'), t('poolStorageSwitchWarning')].join('\n\n')}</DetailHint>
               </div>
               <select
                 className="dsha-select"
@@ -773,14 +762,11 @@ export function CodexSubscriptionSection({ t }: Props): React.JSX.Element {
             {poolStorageUnavailable === null ? null : (
               <p className="dsh-codex-error" role="status">{poolStorageUnavailable}</p>
             )}
-            <p className="dsha-muted">{t('poolStorageSwitchWarning')}</p>
           </div>
         ) : null}
       </AccountPoolSection>
 
-      <Section title={t('connection')}>
-        {connection !== null ? <InfoRow label={t('latency')} value={`${connection.latencyMs} ms · ${formatDate(connection.checkedAt)}`} /> : null}
-        <p className="dsha-muted dsha-models-hint">{t('modelsHint')}</p>
+      <Section title={t('models')} category="models" hint={t('modelsHint')}>
         <ModelChecklist
           items={CODEX_MODEL_CATALOG.map((model) => ({
             id: model.id,
@@ -793,106 +779,8 @@ export function CodexSubscriptionSection({ t }: Props): React.JSX.Element {
           onToggleAll={(enabled) => void setAllVisibleModels(enabled)}
           labels={{ selectAll: t('selectAll'), clearAll: t('unselectAll'), countTemplate: t('modelChecklistCount'), list: t('models') }}
         />
-        <div className="dsha-actions">
-          <Button disabled={!status?.authenticated || busy !== null} onClick={testConnection}>{busy === 'test' ? t('testing') : t('testConnection')}</Button>
-        </div>
       </Section>
-
-      {/* The ChatGPT line's own proxy choice. The shared setting this card used
-          to own is gone: every line now carries its own, and the bypass list is
-          the one piece that stays global (the card says so). */}
-      <LineProxySection
-        line="codex-chatgpt"
-        idPrefix="codex-chatgpt"
-        snapshot={proxySnapshot}
-        onSave={async (patch) => { await updatePreferences(patch) }}
-      />
-
-
-      <Section title={t('enhancements')}>
-        <div className="dsha-pref-row">
-          <div>
-            <strong>{t('searchProvider')}</strong>
-            <p className="dsha-muted">{t('searchProviderHint')}</p>
-          </div>
-          <div className="dsh-codex-segments" role="group" aria-label={t('searchProvider')}>
-            <button
-              type="button"
-              className={preferences?.searchProvider === 'dsh' ? 'active' : ''}
-              aria-pressed={preferences?.searchProvider === 'dsh'}
-              disabled={busy !== null}
-              onClick={() => selectSearchProvider('dsh')}
-            >
-              {t('searchProviderDsh')}
-            </button>
-            <button
-              type="button"
-              className={preferences?.searchProvider === 'codex' ? 'active' : ''}
-              aria-pressed={preferences?.searchProvider === 'codex'}
-              disabled={busy !== null}
-              onClick={() => selectSearchProvider('codex')}
-            >
-              {t('searchProviderCodex')}
-            </button>
-          </div>
-        </div>
-        <FetchProviderStatusCard status={status} t={t} />
-        <div className="dsha-pref-row">
-          <div>
-            <strong>{t('outputVerbosity')}</strong>
-            <p className="dsha-muted">{t('outputVerbosityHint')}</p>
-          </div>
-          <select className="dsha-select" aria-label={t('outputVerbosity')} value={preferences?.outputVerbosity ?? ''} disabled={busy !== null} onChange={(event) => {
-            const value = event.currentTarget.value
-            void updatePreferences({ outputVerbosity: value === '' ? null : value as 'low' | 'medium' | 'high' })
-          }}>
-            <option value="">{t('providerDefault')}</option>
-            <option value="low">{t('verbosityLow')}</option>
-            <option value="medium">{t('verbosityMedium')}</option>
-            <option value="high">{t('verbosityHigh')}</option>
-          </select>
-        </div>
-        <div className="dsha-pref-row">
-          <div>
-            <strong>{t('reasoningSummary')}</strong>
-            <p className="dsha-muted">{t('reasoningSummaryHint')}</p>
-          </div>
-          <select className="dsha-select" aria-label={t('reasoningSummary')} value={preferences?.reasoningSummary ?? ''} disabled={busy !== null} onChange={(event) => {
-            const value = event.currentTarget.value
-            void updatePreferences({ reasoningSummary: value === '' ? null : value as CodexReasoningSummary })
-          }}>
-            <option value="">{t('providerDefault')}</option>
-            <option value="auto">{t('summaryAuto')}</option>
-            <option value="concise">{t('summaryConcise')}</option>
-            <option value="detailed">{t('summaryDetailed')}</option>
-            <option value="none">{t('summaryNone')}</option>
-          </select>
-        </div>
-        <div className="dsha-pref-row">
-          <div>
-            <strong>{t('imageBudget')}</strong>
-            <p className="dsha-muted">{t('imageBudgetHint').replace('{default}', formatImageBudgetMb(DEFAULT_CODEX_MAX_IMAGE_BYTES))}</p>
-          </div>
-          <span className="dsha-capacity-control">
-            <input
-              id="dsh-codex-image-budget"
-              type="text"
-              inputMode="decimal"
-              value={imageBudgetValue}
-              disabled={busy !== null}
-              aria-label={t('imageBudget')}
-              onChange={(event) => setImageBudgetDraft(event.currentTarget.value)}
-              onKeyDown={(event) => {
-                if (event.key !== 'Enter' || !imageBudgetDirty) return
-                event.preventDefault()
-                void updateImageBudget()
-              }}
-            />
-            <small>{t('imageBudgetUnit')}</small>
-            <button className="dsha-context-save" type="button" aria-label={t('imageBudget') + ' ' + t('save')} disabled={busy !== null || !imageBudgetDirty} onClick={() => void updateImageBudget()}>{t('save')}</button>
-            <button className="dsha-context-save dsha-context-reset" type="button" aria-label={t('imageBudget') + ' ' + t('contextWindowReset')} disabled={busy !== null || preferences?.maxImageBytes == null} onClick={() => void resetImageBudget()}>{t('contextWindowReset')}</button>
-          </span>
-        </div>
+      <section className="dsha-group dsha-context-group" data-hub-detail-category="models">
         <ContextWindowEditor
           title={t('contextWindows')}
           hint={t('contextWindowsHint')}
@@ -926,30 +814,135 @@ export function CodexSubscriptionSection({ t }: Props): React.JSX.Element {
           onReset={(id) => resetContextWindow(id as CodexModelId)}
           onResetAll={() => resetAllContextWindows()}
         />
+      </section>
+      <Section title={t('connection')} aside={
+        <Button disabled={!status?.authenticated || busy !== null} onClick={testConnection}>{busy === 'test' ? t('testing') : t('testConnection')}</Button>
+      }>
+        {status?.clientVersion !== undefined ? <div className="dsha-row">
+          <span className="dsha-label">{t('clientVersion')}</span>
+          <span className="dsha-value">{status.clientVersion.value + ' · ' + t(VERSION_SOURCE_KEYS[status.clientVersion.source])
+            + (status.clientVersion.pending !== null ? ' · ' + t('versionPending').replace('{version}', status.clientVersion.pending) : '')}</span>
+        </div> : null}
+        {connection !== null ? <InfoRow label={t('latency')} value={`${connection.latencyMs} ms · ${formatDate(connection.checkedAt)}`} /> : null}
+      </Section>
+
+      {/* The ChatGPT line's own proxy choice. The shared setting this card used
+          to own is gone: every line now carries its own, and the bypass list is
+          the one piece that stays global (the card says so). */}
+      <LineProxySection
+        line="codex-chatgpt"
+        idPrefix="codex-chatgpt"
+        snapshot={proxySnapshot}
+        onSave={async (patch) => { await updatePreferences(patch) }}
+      />
+
+
+      <Section title={t('enhancements')}>
+        <div className="dsha-pref-row">
+          <div>
+            <strong>{t('searchProvider')}</strong>
+            <DetailHint>{t('searchProviderHint')}</DetailHint>
+          </div>
+          <div className="dsh-codex-segments" role="group" aria-label={t('searchProvider')}>
+            <button
+              type="button"
+              className={preferences?.searchProvider === 'dsh' ? 'active' : ''}
+              aria-pressed={preferences?.searchProvider === 'dsh'}
+              disabled={busy !== null}
+              onClick={() => selectSearchProvider('dsh')}
+            >
+              {t('searchProviderDsh')}
+            </button>
+            <button
+              type="button"
+              className={preferences?.searchProvider === 'codex' ? 'active' : ''}
+              aria-pressed={preferences?.searchProvider === 'codex'}
+              disabled={busy !== null}
+              onClick={() => selectSearchProvider('codex')}
+            >
+              {t('searchProviderCodex')}
+            </button>
+          </div>
+        </div>
+        <FetchProviderStatusCard status={status} t={t} />
+        <div className="dsha-pref-row">
+          <div>
+            <strong>{t('outputVerbosity')}</strong>
+            <DetailHint>{t('outputVerbosityHint')}</DetailHint>
+          </div>
+          <select className="dsha-select" aria-label={t('outputVerbosity')} value={preferences?.outputVerbosity ?? ''} disabled={busy !== null} onChange={(event) => {
+            const value = event.currentTarget.value
+            void updatePreferences({ outputVerbosity: value === '' ? null : value as 'low' | 'medium' | 'high' })
+          }}>
+            <option value="">{t('providerDefault')}</option>
+            <option value="low">{t('verbosityLow')}</option>
+            <option value="medium">{t('verbosityMedium')}</option>
+            <option value="high">{t('verbosityHigh')}</option>
+          </select>
+        </div>
+        <div className="dsha-pref-row">
+          <div>
+            <strong>{t('reasoningSummary')}</strong>
+            <DetailHint>{t('reasoningSummaryHint')}</DetailHint>
+          </div>
+          <select className="dsha-select" aria-label={t('reasoningSummary')} value={preferences?.reasoningSummary ?? ''} disabled={busy !== null} onChange={(event) => {
+            const value = event.currentTarget.value
+            void updatePreferences({ reasoningSummary: value === '' ? null : value as CodexReasoningSummary })
+          }}>
+            <option value="">{t('providerDefault')}</option>
+            <option value="auto">{t('summaryAuto')}</option>
+            <option value="concise">{t('summaryConcise')}</option>
+            <option value="detailed">{t('summaryDetailed')}</option>
+            <option value="none">{t('summaryNone')}</option>
+          </select>
+        </div>
+        <div className="dsha-pref-row">
+          <div>
+            <strong>{t('imageBudget')}</strong>
+            <DetailHint>{t('imageBudgetHint').replace('{default}', formatImageBudgetMb(DEFAULT_CODEX_MAX_IMAGE_BYTES))}</DetailHint>
+          </div>
+          <span className="dsha-capacity-control">
+            <input
+              id="dsh-codex-image-budget"
+              type="text"
+              inputMode="decimal"
+              value={imageBudgetValue}
+              disabled={busy !== null}
+              aria-label={t('imageBudget')}
+              onChange={(event) => setImageBudgetDraft(event.currentTarget.value)}
+              onKeyDown={(event) => {
+                if (event.key !== 'Enter' || !imageBudgetDirty) return
+                event.preventDefault()
+                void updateImageBudget()
+              }}
+            />
+            <small>{t('imageBudgetUnit')}</small>
+            <button className="dsha-context-save" type="button" aria-label={t('imageBudget') + ' ' + t('save')} disabled={busy !== null || !imageBudgetDirty} onClick={() => void updateImageBudget()}>{t('save')}</button>
+            <button className="dsha-context-save dsha-context-reset" type="button" aria-label={t('imageBudget') + ' ' + t('contextWindowReset')} disabled={busy !== null || preferences?.maxImageBytes == null} onClick={() => void resetImageBudget()}>{t('contextWindowReset')}</button>
+          </span>
+        </div>
         <label className="dsh-codex-check">
-          <input type="checkbox" checked={preferences?.fastMode === true} disabled={busy !== null} onChange={(event) => updatePreferences({ fastMode: event.currentTarget.checked })} />
+          <input type="checkbox" role="switch" className="dsha-switch" checked={preferences?.fastMode === true} disabled={busy !== null} onChange={(event) => updatePreferences({ fastMode: event.currentTarget.checked })} />
           <span>
             <strong>{t('fastMode')}</strong>
-            <small>{t('fastModeHint')}</small>
+            <DetailHint>{t('fastModeHint')}</DetailHint>
           </span>
         </label>
         <label className="dsh-codex-check">
-          <input type="checkbox" checked={preferences?.responsesWebSocket !== false} disabled={busy !== null} onChange={(event) => updatePreferences({ responsesWebSocket: event.currentTarget.checked })} />
+          <input type="checkbox" role="switch" className="dsha-switch" checked={preferences?.responsesWebSocket !== false} disabled={busy !== null} onChange={(event) => updatePreferences({ responsesWebSocket: event.currentTarget.checked })} />
           <span>
             <strong>{t('responsesWebSocket')}</strong>
-            <small>{t('responsesWebSocketHint')}</small>
+            <DetailHint>{t('responsesWebSocketHint')}</DetailHint>
           </span>
         </label>
       </Section>
 
-      <Section title={t('quota')} aside={<Button disabled={!status?.authenticated || busy !== null} onClick={refreshQuota}>{busy === 'quota' ? t('refreshing') : t('refreshQuota')}</Button>}>
-        <p className="dsha-muted">{t('quotaIntro')}</p>
+      <Section category="accounts" title={t('quota')} hint={[t('quotaIntro'), poolLabels.quotaFactsScope].join('\n\n')} aside={<Button disabled={!status?.authenticated || busy !== null} onClick={refreshQuota}>{busy === 'quota' ? t('refreshing') : t('refreshQuota')}</Button>}>
         {/* The progress bars moved into each account card: quota follows the
             account, so a bar here could only ever describe whichever account
             happened to be active when the snapshot was read. What stays is what
             has no per-account bar to live in — the plan, the credits, the
             monthly spend, the reset cards and the freshness of this reading. */}
-        <p className="dsha-muted">{poolLabels.quotaFactsScope}</p>
         {quota?.state === 'signed-out' || !status?.authenticated ? <p className="dsh-codex-empty">{t('quotaSignedOut')}</p> : null}
         {quota?.buckets?.map((bucket) => <QuotaFact key={bucket.id} label={bucket.name} value={bucket.planType ?? '—'} />)}
         {quota?.credits !== null && quota?.credits !== undefined ? <QuotaFact label={t('credits')} value={quota.credits.unlimited ? t('unlimited') : quota.credits.balance ?? (quota.credits.hasCredits ? t('available') : t('unavailable'))} /> : null}
@@ -968,9 +961,9 @@ export function CodexSubscriptionSection({ t }: Props): React.JSX.Element {
   </section>
 }
 
-function Section({ title, aside, children }: { title: string; aside?: React.ReactNode; children: React.ReactNode }): React.JSX.Element {
-  return <section className="dsha-group">
-    <div className="dsha-grouphead"><h3>{title}</h3>{aside}</div>
+function Section({ title, aside, children, category, hint }: { title: string; aside?: React.ReactNode; children: React.ReactNode; category?: DetailCategory; hint?: string }): React.JSX.Element {
+  return <section className="dsha-group" data-hub-detail-category={category}>
+    <div className="dsha-grouphead"><h3>{title}</h3>{hint && <DetailHint className={category === 'models' ? 'dsha-models-hint' : ''}>{hint}</DetailHint>}{aside}</div>
     {children}
   </section>
 }
@@ -1026,7 +1019,7 @@ export function FetchProviderStatusCard({ status, t }: { status: PluginStatusDto
   return <div className="dsha-context-settings" data-fetch-status={state ?? 'none'}>
     <div>
       <strong>{t('fetchStatus')}</strong>
-      <p className="dsha-muted">{t('fetchStatusHint')}</p>
+      <DetailHint>{t('fetchStatusHint')}</DetailHint>
     </div>
     {switcher !== null && switcher !== undefined ? <InfoRow
       label={t('fetchConfiguredProvider')}
@@ -1037,7 +1030,7 @@ export function FetchProviderStatusCard({ status, t }: { status: PluginStatusDto
     {maxBodyChars !== null ? <InfoRow label={t('fetchMaxBodyChars')} value={`${maxBodyChars} ${t('characters')}`} /> : null}
     {maxResponseBytes !== null ? <InfoRow label={t('fetchMaxResponseBytes')} value={`${maxResponseBytes} ${t('bytes')}`} /> : null}
     {mode !== undefined && mode !== 'plugin' ? <p className="dsha-muted">{t('fetchLimitsInactive')}</p> : null}
-    <p className="dsha-muted">{t('fetchConfigSource')}</p>
+    <DetailHint>{t('fetchConfigSource')}</DetailHint>
   </div>
 }
 

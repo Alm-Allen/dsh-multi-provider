@@ -102,13 +102,21 @@ async function mount(): Promise<HTMLElement> {
 }
 
 describe('Kimi Code API-key sign-in', () => {
-  it('offers exactly two entries in the heading, with the key field closed', async () => {
+  it('keeps the two sign-in choices and quota refresh together, with the key field closed', async () => {
     const node = await mount()
     const buttons = [...accountHead(node).querySelectorAll('button')].map((button) => button.textContent)
-    expect(buttons).toEqual([zh.addAccount, zh.apiKeyLogin])
+    expect(buttons).toEqual([zh.addAccount, zh.apiKeyLogin, zh.refreshQuota])
     expect(node.querySelector('#dshkc-apikey-body')).toBeNull()
     // The row says how it signs in.
     expect(node.textContent).toContain(`${zh.authMethod}: ${zh.authMethodApiKey}`)
+  })
+
+  it('shows only the sign-in choices when there is no account to refresh', async () => {
+    const signedOut = status({ authenticated: false, hasCredentials: false, accounts: [], activeAccountId: undefined })
+    vi.mocked(globalThis.fetch).mockImplementation(async () => Response.json({ ok: true, value: signedOut }))
+    const node = await mount()
+    const buttons = [...accountHead(node).querySelectorAll('button')].map(button => button.textContent)
+    expect(buttons).toEqual([zh.addAccount, zh.apiKeyLogin])
   })
 
   it('posts the pasted key and clears it from the page', async () => {

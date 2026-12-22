@@ -164,26 +164,13 @@ export interface WorkBuddyModelOption {
   description?: string
 }
 
-/**
- * Daily check-in preference for the CN-region billing activity.
- *
- * The activity is CN-only: the international deployment answers no check-in
- * surface, so the scheduler skips those accounts outright. There is no window
- * to configure: the first tick after the host starts is the daily run.
- */
-export interface WorkBuddyCheckinSettings {
-  /** Whether the in-process scheduler signs eligible accounts in. */
-  enabled: boolean
-}
+export type WorkBuddyCheckinState = 'pending' | 'done' | 'inactive' | 'failed'
 
-/**
- * Aggregate check-in state the settings card renders.
- *
- * Deliberately account-less: the card shows one line ("checked in x/y today"),
- * not a per-account breakdown, so no account identity crosses here either.
- */
+/** Today’s local check-in results. Older hosts may only report totals. */
 export interface WorkBuddyCheckinSummary {
+  /** Read-only compatibility flag. The scheduler is always active. */
   enabled: boolean
+  byAccount?: Record<string, WorkBuddyCheckinState>
   /** CN-region accounts eligible for the check-in activity. */
   totalAccounts: number
   /** Accounts confirmed signed in today (already signed, or signed by a run). */
@@ -396,7 +383,7 @@ export interface WorkBuddyWebStatus extends Partial<AccountPoolStatusDto> {
   conflict: string | null
   /** Pool summaries the shared account card renders; empty without a pool. */
   accounts?: WorkBuddyAccountSummaryDto[]
-  /** Aggregate daily check-in state; absent when the host predates check-in. */
+  /** Daily check-in state; absent when the host predates check-in. */
   checkin?: WorkBuddyCheckinSummary | null
   /** Which client identity chat requests present. */
   outboundIdentity?: WorkBuddyOutboundSetting
@@ -468,8 +455,6 @@ export interface WorkBuddySettingsUpdateDto {
   contextWindowOverrides?: Record<string, number | null>
   defaultReasoningEffort?: WorkBuddyReasoningEffort | null
   selectedAccountId?: string | null
-  /** Partial check-in update; omitted fields keep their stored value. */
-  checkin?: Partial<WorkBuddyCheckinSettings>
   /** Which client identity chat requests present. */
   outboundIdentity?: WorkBuddyOutboundSetting
   /** Line-wide API protocol preference; omitted keeps the stored value. */

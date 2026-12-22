@@ -567,10 +567,10 @@ describe('Claude API settings section', () => {
     await click(compaction)
     expect(settingsBodies(calls)).toEqual(['{"cacheTtl":"1h"}', '{"fastMode":true}', '{"serverCompaction":false}'])
     expect(cacheSelect!.value).toBe('1h')
-    expect(options.querySelectorAll(':scope > p.dsha-muted')).toHaveLength(1)
-    const details = options.querySelector<HTMLDetailsElement>('details.dshca-details')!
-    expect(details.open).toBe(false)
-    expect([...details.querySelectorAll('p')].map(note => note.textContent)).toEqual([zh.cacheTtlNote, zh.fastModeNote, zh.serverCompactionNote])
+    expect(options.querySelector(':scope > .dsha-grouphead .dsha-setting-hint')?.getAttribute('data-dsh-info-hint')).toBe(zh.optionsHint)
+    expect(options.querySelector('details')).toBeNull()
+    const hints = [...options.querySelectorAll('.dsha-pref-row [role=tooltip]')].map(note => note.textContent)
+    expect(hints).toEqual(expect.arrayContaining([zh.cacheTtlNote, zh.fastModeNote, zh.serverCompactionNote]))
   })
   it('offers the subagent cache tier as its own two-option select', async () => {
     const calls = mockFetch(status({ subagentCacheTtl: '5m' }))

@@ -11,10 +11,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { AccountRotationStrategy } from '../../shared/account-pool-contracts.ts'
 import type {
   WorkBuddyAccount,
-  WorkBuddyAccountQuota,
   WorkBuddyAccountSummaryDto,
   WorkBuddyAutomationTaskSnapshot,
-  WorkBuddyCheckinSettings,
   WorkBuddyCredentialExportDto,
   WorkBuddyCredentialImportPreviewDto,
   WorkBuddyCredentialImportResultDto,
@@ -33,7 +31,6 @@ import { contextDraftsFor } from '../common/ContextWindowEditor.tsx'
 import { formatCapacity, parsePositiveCapacity } from '../common/format.ts'
 import { createLineApi } from '../common/line-api.ts'
 import { useLineDict } from '../common/line-locale.ts'
-import { createQuotaFollowUp, type QuotaFollowUp } from '../common/quota-follow-up.ts'
 import { notifyWorkBuddyAccountChanged } from './account-change.ts'
 import { NS_WORKBUDDY, zh } from './locales.ts'
 
@@ -201,8 +198,6 @@ export interface WorkBuddySectionView {
     contextModels: WorkBuddyModelOption[]
     /** How many stored overrides exist, whether or not a row still shows them. */
     overrideCount: number
-    /** The displayed account's quota snapshot, when the host has one. */
-    quota: WorkBuddyAccountQuota | null | undefined
     /** Whether a credential is signed in; every authenticated control reads it. */
     authenticated: boolean
     /**
@@ -237,11 +232,8 @@ export interface WorkBuddySectionView {
     deleteAccount(accountId: string): Promise<void>
     setStrategy(strategy: AccountRotationStrategy): Promise<void>
     testConnection(): Promise<void>
-    refreshQuota(): Promise<void>
     /** Run the daily check-in for every eligible account, now. */
     checkinNow(): Promise<void>
-    /** Patch the check-in preference; omitted fields keep their stored value. */
-    updateCheckin(checkin: Partial<WorkBuddyCheckinSettings>): Promise<void>
     toggleModel(modelId: string, enabled: boolean): Promise<void>
     setAllModels(enabled: boolean): Promise<void>
     updateEffort(effort: WorkBuddyReasoningEffort | null): Promise<void>
@@ -288,8 +280,6 @@ export function useWorkBuddySection({ onModelChange, loadModelDirectory }: WorkB
   const [loginProgress, setLoginProgress] = useState<string | null>(null)
   const loginIntervalRef = useRef<number | null>(null)
   const loginTimeoutRef = useRef<number | null>(null)
-  /** Follow-up poll owed while the host refreshes the quota behind an answer. */
-  const quotaFollowUp = useRef<QuotaFollowUp | null>(null)
   const [contextDrafts, setContextDrafts] = useState<Record<string, string>>({})
   const [savingModel, setSavingModel] = useState<string | null>(null)
   const [taskSnapshot, setTaskSnapshot] = useState<WorkBuddyAutomationTaskSnapshot | null>(null)
@@ -331,10 +321,6 @@ export function useWorkBuddySection({ onModelChange, loadModelDirectory }: WorkB
       setStatus(normalized)
       setStatusFailed(false)
       setContextDrafts(contextDraftsFor(normalized))
-      // An answer that refreshed the quota behind itself is followed up shortly,
-      // so the fresh numbers land without waiting for the next poll.
-      quotaFollowUp.current ??= createQuotaFollowUp()
-      quotaFollowUp.current.observe(data.quotaRefreshing === true, () => { void loadStatus(true) })
     } catch (err) {
       setStatusFailed(true)
       if (!quiet) setError(err instanceof Error ? err.message : String(err))
@@ -358,7 +344,6 @@ export function useWorkBuddySection({ onModelChange, loadModelDirectory }: WorkB
     return () => {
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', refreshWhenVisible)
-      quotaFollowUp.current?.cancel()
       if (loginIntervalRef.current !== null) window.clearInterval(loginIntervalRef.current)
       if (loginTimeoutRef.current !== null) window.clearTimeout(loginTimeoutRef.current)
     }
@@ -492,21 +477,9 @@ export function useWorkBuddySection({ onModelChange, loadModelDirectory }: WorkB
   const testConnection = async () => {
     try {
       setBusy('connection')
+      setConnection(null)
       setError(null)
       setConnection(await api.request<ConnectionPayload>('/connection/test', { method: 'POST' }))
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
-    } finally {
-      setBusy(null)
-    }
-  }
-
-  const refreshQuota = async () => {
-    try {
-      setBusy('quota')
-      setError(null)
-      const updated = await api.request<WorkBuddyWebStatus>('/quota', { method: 'POST' })
-      setStatus(updated)
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
@@ -519,22 +492,6 @@ export function useWorkBuddySection({ onModelChange, loadModelDirectory }: WorkB
       setBusy('checkin')
       setError(null)
       const updated = await api.request<WorkBuddyWebStatus>('/checkin/now', { method: 'POST' })
-      setStatus(normalizeStatus(updated))
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
-    } finally {
-      setBusy(null)
-    }
-  }
-
-  const updateCheckin = async (checkin: Partial<WorkBuddyCheckinSettings>) => {
-    try {
-      setBusy('checkin')
-      setError(null)
-      const updated = await api.request<WorkBuddyWebStatus>('/settings', {
-        method: 'POST',
-        body: JSON.stringify({ checkin }),
-      })
       setStatus(normalizeStatus(updated))
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
@@ -916,7 +873,6 @@ export function useWorkBuddySection({ onModelChange, loadModelDirectory }: WorkB
   // stored override, including one left behind by a model the user unchecked.
   const contextModels = status?.models.filter((model) => model.enabled) ?? []
   const overrideCount = Object.keys(status?.contextWindowOverrides ?? {}).length
-  const quota = status?.quota
   const authenticated = status?.authenticated === true
   // A failed status read is not "no credential": showing the credential hint
   // here would send the user chasing a problem that does not exist.
@@ -943,7 +899,6 @@ export function useWorkBuddySection({ onModelChange, loadModelDirectory }: WorkB
       strayEffort,
       contextModels,
       overrideCount,
-      quota,
       authenticated,
       unreachable,
       poolLabels: accountPoolLabels(t),
@@ -955,9 +910,7 @@ export function useWorkBuddySection({ onModelChange, loadModelDirectory }: WorkB
       deleteAccount,
       setStrategy,
       testConnection,
-      refreshQuota,
       checkinNow,
-      updateCheckin,
       toggleModel,
       setAllModels,
       updateEffort,

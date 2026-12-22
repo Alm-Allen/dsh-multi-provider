@@ -1,3 +1,4 @@
+import { DetailHint, accountHelp } from '../common/DetailHint.tsx'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AccountPoolSection, formatAccountDate } from '../common/AccountPoolSection.tsx'
 import { ContextWindowEditor } from '../common/ContextWindowEditor.tsx'
@@ -651,28 +652,14 @@ const refreshUsage = useCallback(() => {
 
   return (
     <div className="dsha-page">
-      <p className="dsha-muted">{t.pageDesc}</p>
 
-      <section className="dsha-group">
+      <section className="dsha-group" data-hub-detail-category="accounts">
         <div className="dsha-grouphead">
-          <h3>{t.title}</h3>
+          <h3>{t.title}</h3><DetailHint>{accountHelp(t, status, false, t.limitsSection, t.limitKey, t.limitGateway, t.limitRoute, t.limitQuota)}</DetailHint>
         </div>
-        <p className="dsha-muted" style={{ fontSize: 12 }}>
-          {status?.serving === false && status.conflict !== null
-            ? t.routeConflict.replace('{detail}', status.conflict)
-            : t.routeOwned}
-        </p>
-        {error !== null && <p className="dsha-notice" style={{ color: 'var(--dsha-danger, #c0392b)' }}>{errorPrefix}{error}</p>}
+        {status?.serving === false && status.conflict !== null && <p className="dsha-notice" role="alert">{t.routeConflict.replace('{detail}', status.conflict)}</p>}
+        {error !== null && <p className="dsha-error" role="alert">{errorPrefix}{error}</p>}
         {notice !== null && notice !== '' && <p className="dsha-notice">{notice}</p>}
-        <details className="dshod-details">
-          <summary>{t.limitsSection}</summary>
-          <ul>
-            <li>{t.limitKey}</li>
-            <li>{t.limitGateway}</li>
-            <li>{t.limitRoute}</li>
-            <li>{t.limitQuota}</li>
-          </ul>
-        </details>
       </section>
 
       {pool !== undefined && (
@@ -734,9 +721,9 @@ const refreshUsage = useCallback(() => {
             <div className="dshod-flow">
               {loginFlow.status === 'pending' && (
                 <>
-                  <p className="dsha-muted" style={{ fontSize: 12 }}>{t.loginHint}</p>
                   <div className="dshod-login-row">
                     <span className="dshod-login-code" aria-label={t.loginCode}>{loginFlow.userCode}</span>
+                    <DetailHint>{t.loginHint}</DetailHint>
                     <a className="dsha-btn" href={loginFlow.verificationUri} target="_blank" rel="noreferrer">{t.loginOpen}</a>
                     <button className="dsha-btn" disabled={busyAny} onClick={cancelLogin}>{t.loginCancel}</button>
                   </div>
@@ -766,7 +753,7 @@ const refreshUsage = useCallback(() => {
           )}
           {showKeyForm && (
             <div className="dshod-keyform">
-              <label className="dsha-label" htmlFor="opendesign-key">{t.keySection}</label>
+              <label className="dsha-label" htmlFor="opendesign-key">{t.keySection} <DetailHint>{t.keyHint}</DetailHint></label>
               <input
                 id="opendesign-key"
                 className="dshod-input"
@@ -776,7 +763,7 @@ const refreshUsage = useCallback(() => {
                 autoComplete="off"
                 onChange={(event) => setKey(event.target.value)}
               />
-              <label className="dsha-label" htmlFor="opendesign-alias">{t.keyAliasLabel}</label>
+              <label className="dsha-label" htmlFor="opendesign-alias">{t.keyAliasLabel} <DetailHint>{t.keyAliasHint}</DetailHint></label>
               <input
                 id="opendesign-alias"
                 className="dshod-input"
@@ -784,7 +771,6 @@ const refreshUsage = useCallback(() => {
                 placeholder={t.keyAliasPlaceholder}
                 onChange={(event) => setAlias(event.target.value)}
               />
-              <p className="dsha-muted" style={{ fontSize: 12 }}>{t.keyAliasHint}</p>
               <label className="dsha-label" htmlFor="opendesign-baseurl">{t.keyBaseUrlLabel}</label>
               <input
                 id="opendesign-baseurl"
@@ -793,11 +779,8 @@ const refreshUsage = useCallback(() => {
                 placeholder={t.keyBaseUrlPlaceholder}
                 onChange={(event) => setKeyBaseURL(event.target.value)}
               />
-              <p className="dsha-muted" style={{ fontSize: 12 }}>
-                {t.keyHint}{' '}
-                <a className="dshod-link" href={OPENDESIGN_CONSOLE_URL} target="_blank" rel="noreferrer">{t.keyConsoleLink}</a>
-              </p>
               <div className="dshod-keyrow">
+                <a className="dsha-btn dshod-link" href={OPENDESIGN_CONSOLE_URL} target="_blank" rel="noreferrer">{t.keyConsoleLink}</a>
                 <button
                   className="dsha-btn dsha-btn-primary"
                   disabled={busyAny || key.trim() === ''}
@@ -817,29 +800,26 @@ const refreshUsage = useCallback(() => {
         </AccountPoolSection>
       )}
 
-      <section className="dsha-group">
+      <section className="dsha-group" data-hub-detail-category="accounts">
         <div className="dsha-grouphead">
-          <h3>{t.usageSection}</h3>
+          <h3>{t.usageSection}</h3><DetailHint>{t.usageHint}</DetailHint>
           <button className="dsha-btn" disabled={busyAny} onClick={refreshUsage}>
             {busy === 'usage' ? t.usageRefreshing : t.usageRefresh}
           </button>
         </div>
-        <p className="dsha-muted" style={{ fontSize: 12 }}>{t.usageHint}</p>
         {(status?.usage === null || status?.usage === undefined) && <div className="dsha-empty">{t.usageEmpty}</div>}
         {(status?.usage?.accounts ?? []).map((entry) => (
           <UsageCard key={entry.accountId} entry={entry} labels={t} />
         ))}
       </section>
 
-      <section className="dsha-group">
+      <section className="dsha-group" data-hub-detail-category="models">
         <div className="dsha-grouphead">
-          <h3>{t.modelsSection}</h3>
+          <h3>{t.modelsSection}</h3><DetailHint className="dsha-models-hint">{[t.modelsHint, models.some(unserved) && t.unservedHint, anyPricing && t.pricingNote].filter(Boolean).join('\n\n')}</DetailHint>
           <button className="dsha-btn" disabled={busyAny} onClick={refreshCatalog}>
             {busy === 'catalog' ? t.catalogSyncing : t.catalogSync}
           </button>
         </div>
-        <p className="dsha-muted dsha-models-hint" style={{ fontSize: 12 }}>{t.modelsHint}</p>
-        {models.some(unserved) && <p className="dsha-muted" style={{ fontSize: 12 }}>{t.unservedHint}</p>}
         {status !== null && models.length === 0 && (
           <div className="dsha-empty">{t.noModels}</div>
         )}
@@ -866,12 +846,11 @@ const refreshUsage = useCallback(() => {
               labels={{ selectAll: t.selectAll, clearAll: t.unselectAll, countTemplate: t.modelChecklistCount, list: t.modelsSection }}
             />
             {enabledCount === 0 && <p className="dsha-muted" style={{ fontSize: 12 }}>{t.noModels}</p>}
-            {anyPricing && <p className="dsha-muted" style={{ fontSize: 12 }}>{t.pricingNote}</p>}
           </>
         )}
       </section>
 
-      <section className="dsha-group dsha-context-group">
+      <section className="dsha-group dsha-context-group" data-hub-detail-category="models">
 
         <ContextWindowEditor title={t.contextSection} hint={t.contextHint}
           rows={enabledModels.map((model) => ({
@@ -903,6 +882,9 @@ const refreshUsage = useCallback(() => {
         <section className="dsha-group">
           <div className="dsha-grouphead">
             <h3>{t.advancedSection}</h3>
+            <button className="dsha-btn dsha-btn-primary" disabled={busyAny} onClick={saveSettings}>
+              {busy === 'settings' ? t.savingSettings : t.saveSettings}
+            </button>
           </div>
           <div className="dsha-row">
             <label className="dsha-label" htmlFor="opendesign-baseurl-setting">{t.baseURL}</label>
@@ -948,11 +930,6 @@ const refreshUsage = useCallback(() => {
               value={settingsForm.streamIdleTimeoutMs}
               onChange={(event) => setSettingsForm({ ...settingsForm, streamIdleTimeoutMs: event.target.value })}
             />
-          </div>
-          <div className="dsha-actions">
-            <button className="dsha-btn dsha-btn-primary" disabled={busyAny} onClick={saveSettings}>
-              {busy === 'settings' ? t.savingSettings : t.saveSettings}
-            </button>
           </div>
       <LineProxySection line="opendesign" />
 

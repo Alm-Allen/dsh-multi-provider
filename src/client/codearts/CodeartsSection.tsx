@@ -1,3 +1,4 @@
+import { DetailHint } from '../common/DetailHint.tsx'
 import React from 'react'
 import type { CodeartsAccountSummaryDto } from '../../shared/codearts-contracts.ts'
 import { formatModelDisplayName } from '../../shared/model-display-name.ts'
@@ -23,9 +24,9 @@ export function CodeartsSection({ onModelChange }: CodeartsSectionProps = {}): R
   ].filter((line): line is string => line !== null)
 
   return <div className="dsha-page">
-    <p className="dsha-muted">{t.pageDesc}</p>
 
     <AccountPoolSection<CodeartsAccountSummaryDto>
+      description={t.pageDesc}
       accounts={view.accounts}
       activeAccountId={status?.activeAccountId}
       rotationStrategy={status?.rotationStrategy ?? 'sequential'}
@@ -39,9 +40,14 @@ export function CodeartsSection({ onModelChange }: CodeartsSectionProps = {}): R
       onRelogin={(accountId) => void view.accountAction('relogin', accountId)}
       onSetStrategy={(strategy) => void view.setStrategy(strategy)}
       renderLoginActions={() => (
-        <button className="dsha-btn dsha-btn-primary" disabled={busy !== null} onClick={() => void view.startLogin()}>
-          {busy === 'login:start' ? t.signingIn : t.addAccount}
-        </button>
+        <div className="dsha-account-add-actions">
+          <button className="dsha-btn dsha-btn-primary" disabled={busy !== null} onClick={() => void view.startLogin()}>
+            {busy === 'login:start' ? t.signingIn : t.addAccount}
+          </button>
+          <button className="dsha-btn" disabled={busy !== null || !view.authenticated} onClick={() => void view.refreshQuota()}>
+            {busy === 'quota' ? t.quotaRefreshing : t.quotaRefresh}
+          </button>
+        </div>
       )}
       renderDetails={(account) => <>
         {account.userName !== undefined && account.userName !== '' ? <span>{account.userName}</span> : null}
@@ -56,19 +62,18 @@ export function CodeartsSection({ onModelChange }: CodeartsSectionProps = {}): R
           {login.authorizeUrl !== undefined && login.authorizeUrl !== '' && <>
             <span className="dsha-label">{t.authorizeUrl}</span>
             <code className="dshcodearts-flow-url">{login.authorizeUrl}</code>
-            <div className="dsha-actions">
-              <a className="dsha-btn" href={login.authorizeUrl} target="_blank" rel="noreferrer noopener">{t.openAuthorizeUrl}</a>
-            </div>
           </>}
           {login.expiresAt !== undefined && <p className="dsha-muted">{t.loginExpiresAt.replace('{time}', formatDate(login.expiresAt))}</p>}
           <div className="dsha-actions">
+            {login.authorizeUrl && (
+              <a className="dsha-btn" href={login.authorizeUrl} target="_blank" rel="noreferrer noopener">{t.openAuthorizeUrl}</a>
+            )}
             <button className="dsha-btn" disabled={busy !== null} onClick={() => void view.cancelLogin()}>
               {busy === 'login:cancel' ? t.cancelLoginBusy : t.cancelLogin}
             </button>
           </div>
           <details className="dshcodearts-callback">
-            <summary>{t.manualCallback}</summary>
-            <p className="dsha-muted">{t.manualCallbackHint}</p>
+            <summary>{t.manualCallback} <DetailHint>{t.manualCallbackHint}</DetailHint></summary>
             <div className="dshcodearts-callback-row">
               <input
                 type="text"
@@ -98,23 +103,17 @@ export function CodeartsSection({ onModelChange }: CodeartsSectionProps = {}): R
           <div>{login.retryable === true ? t.loginRetryable : t.loginNotRetryable}</div>
         </div>}
       </div>}
-      <div className="dsha-actions">
-        <button className="dsha-btn" disabled={busy !== null || !view.authenticated} onClick={() => void view.refreshQuota()}>
-          {busy === 'quota' ? t.quotaRefreshing : t.quotaRefresh}
-        </button>
-      </div>
     </AccountPoolSection>
 
     {diagnostics.length > 0 && <p className="dsha-muted dshcodearts-diagnostics">{t.diagnostics}: {diagnostics.join(' · ')}</p>}
 
-    <section className="dsha-group">
+    <section className="dsha-group" data-hub-detail-category="models">
       <div className="dsha-grouphead">
-        <h3>{t.modelsSection}</h3>
+        <h3>{t.modelsSection}</h3><DetailHint className="dsha-models-hint">{t.modelsHint}</DetailHint>
         <button className="dsha-btn" disabled={busy !== null} onClick={() => void view.refreshCatalog()}>
           {busy === 'catalog' ? t.refreshingCatalog : t.refreshCatalog}
         </button>
       </div>
-      <p className="dsha-muted dsha-models-hint">{t.modelsHint}</p>
       {view.models.length === 0
         ? <div className="dsha-empty">{t.modelsUnavailable}</div>
         : <ModelChecklist
@@ -133,7 +132,7 @@ export function CodeartsSection({ onModelChange }: CodeartsSectionProps = {}): R
           />}
     </section>
 
-    <section className="dsha-group dsha-context-group">
+    <section className="dsha-group dsha-context-group" data-hub-detail-category="models">
 
       <ContextWindowEditor title={t.contextWindowSection} hint={t.contextWindowHint}
         rows={view.contextModels.map((model) => ({
@@ -160,21 +159,17 @@ export function CodeartsSection({ onModelChange }: CodeartsSectionProps = {}): R
     </section>
 
     <section className="dsha-group">
-      <div className="dsha-grouphead"><h3>{t.connection}</h3></div>
-      <p className="dsha-notice">
-        {status?.serving === false && status.conflict !== null ? t.routeConflict.replace('{detail}', status.conflict) : t.routeOwned}
-      </p>
+      <div className="dsha-grouphead"><h3>{t.connection}</h3>{!(status?.serving === false && status.conflict !== null) && <DetailHint>{t.routeOwned}</DetailHint>}  <button className="dsha-btn" disabled={busy !== null || !view.authenticated} onClick={() => void view.testConnection()}>
+          {busy === 'connection' ? t.testingConnection : t.testConnection}
+        </button>
+      </div>
+      {status?.serving === false && status.conflict !== null && <p className="dsha-notice" role="alert">{t.routeConflict.replace('{detail}', status.conflict)}</p>}
       {connection !== null && <p className={connection.connected ? 'dsha-muted' : 'dsha-notice'}>
         {connection.connected
           ? [t.connectionOk, t.connectionLatency.replace('{ms}', String(connection.latencyMs)), connection.model ? formatModelDisplayName(connection.model) : null]
               .filter((part): part is string => part !== null && part !== '').join(' · ')
           : t.connectionFailed.replace('{detail}', connection.error ?? '—')}
       </p>}
-      <div className="dsha-actions">
-        <button className="dsha-btn" disabled={busy !== null || !view.authenticated} onClick={() => void view.testConnection()}>
-          {busy === 'connection' ? t.testingConnection : t.testConnection}
-        </button>
-      </div>
     </section>
 
     <LineProxySection line="codearts" />

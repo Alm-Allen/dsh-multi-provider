@@ -71,6 +71,16 @@ describe('ModelChecklist', () => {
     expect(onToggle).toHaveBeenCalledWith(id, true)
   })
 
+  it('opens extra information without changing the model selection', async () => {
+    const { onToggle } = await render({ items: [{ id: 'k3', name: 'K3', enabled: true, details: 'Model notes' }] })
+    const info = container.querySelector<HTMLElement>('.dsh-mcl-with-details .dsha-setting-hint')!
+    await act(async () => info.click())
+    expect(info.querySelector<HTMLElement>('[role=tooltip]')?.hidden).toBe(false)
+    expect(onToggle).not.toHaveBeenCalled()
+    await act(async () => rows()[0]!.click())
+    expect(onToggle).toHaveBeenCalledWith('k3', false)
+  })
+
   it('draws a vendor mark for ids a rule claims and none for the rest', async () => {
     await render()
     expect(rows()[0]!.querySelector('svg')).not.toBeNull() // gpt → openai

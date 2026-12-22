@@ -21,7 +21,7 @@
 ```text
 .
 ├── src/
-│   ├── index.ts                  # 唯一宿主入口：Config schema、29 条线路接线、公开类型再导出
+│   ├── index.ts                  # 唯一宿主入口：Config schema、30 条线路接线、公开类型再导出
 │   ├── compat.ts                 # 跨层常量：ROUTE_PREFIX、PLUGIN_VERSION、Codex 的 OAuth 与上游端点
 │   ├── host/                     # Node.js 宿主侧实现
 │   │   ├── common/               # 共享内核（号池、存储、代理、看门狗、图片预算、思考档位记忆、i18n 等）
@@ -139,10 +139,11 @@
 
 客户端入口 `src/client/index.tsx` 挂载以下界面能力：
 
-- **主导航的「代理」栏目（`sidebar.panellist` + `main` keyed `dsh-multi-provider`）**：`ProviderHubPage` 提供主列页面外壳、页头和滚动，`ProviderHubSection` 以总览页为首页，一卡一条线路，展示启用开关、账号数与额度；点开卡片进入该线路的设置卡（`src/client/hub/providers.tsx` 是唯一的线路注册表，加线路只改这张表）。旧 `plugins.bundle.config` 注册已移除。
-- **共享号池 UI（`src/client/common/AccountPoolSection.tsx`）**：轮转策略、主账号、别名、冷却清理与存储后端切换在各线路卡片里复用同一份实现。
+- **主导航「代理」**：`sidebar.panellist` 和 `main` 共用 `dsh-multi-provider`。`ProviderPanelIcon` 绘制单色链路图标，`ProviderHubPage` 提供主列外壳与滚动，`ProviderHubSection` 根据 `src/client/hub/providers.tsx` 的注册表显示总览和详情。总览保留品牌、名称和启用操作，账号与模型摘要在详情侧栏。
+- **共享号池 UI**：`AccountPoolSection` 区分首选账号与当前使用账号，按线路能力提供轮换、设为主账号、清除冷却等操作。账号与模型冷却共用时间格式；账号协议选择器在信息行末尾。
+- **详情控件**：`ModelChecklist` 与 `ContextWindowEditor` 共用模型品牌映射。`DetailHint` 显式渲染帮助图标，不在渲染后移动 DOM 节点。重要错误保留在原操作旁。
 - **全栈三语国际化（`zh` / `en` / `ru`）**：
-  - 客户端共 30 个强类型 `LocaleNamespaceMap` 命名空间（一个主命名空间加 29 条线路的命名空间）；
+  - 客户端以 `LocaleNamespaceMap` 为主界面、共享模型清单及线路注册强类型文案；
   - 客户端通过 `installHostLocaleMirror` 把当前激活语言同步到宿主 `POST /api/dsh-multi-provider/i18n/locale`，使宿主侧的线路显示名、号池报错、登录引导与限流文案同步支持三种语言。
 
 ---

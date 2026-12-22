@@ -82,13 +82,15 @@ afterEach(async () => {
   vi.useRealTimers()
 })
 
-async function openDetails(testId: string): Promise<HTMLDetailsElement> {
-  const details = container.querySelector<HTMLDetailsElement>(`details[data-testid="${testId}"]`)!
-  await act(async () => {
-    details.open = true
-    details.dispatchEvent(new Event('toggle'))
-  })
-  return details
+function taskTrigger(): HTMLButtonElement {
+  return [...container.querySelectorAll('button')].find(button => button.textContent === zh.taskProgress)!
+}
+
+async function openTasks(): Promise<HTMLElement> {
+  const trigger = taskTrigger()
+  trigger.focus()
+  await act(async () => trigger.click())
+  return document.querySelector<HTMLElement>('[role=dialog]')!
 }
 
 describe('WorkBuddy account operations UI', () => {
@@ -99,7 +101,7 @@ describe('WorkBuddy account operations UI', () => {
     expect(card).not.toBeNull()
     const password = card.querySelector<HTMLInputElement>('input[type="password"]')!
     const button = (label: string) => [...card.querySelectorAll('button')].find(candidate => candidate.textContent === label)!
-    const dialog = () => document.querySelector<HTMLElement>('.dsh-wb-transfer-modal')
+    const dialog = () => document.querySelector<HTMLElement>('.dsh-wb-modal')
     const dialogButton = (label: string) => [...(dialog()?.querySelectorAll('button') ?? [])].find(candidate => candidate.textContent === label)!
     const chooseFile = async () => {
       await act(async () => {
@@ -200,72 +202,66 @@ describe('WorkBuddy account operations UI', () => {
     }
     vi.mocked(globalThis.fetch).mockResolvedValueOnce(Response.json({ ok: true, value: preview }))
     await chooseFile()
-    const cancel = [...document.querySelectorAll<HTMLButtonElement>('.dsh-wb-transfer-modal button')].find((node) => node.textContent === zh.credentialImportCancel)!
+    const cancel = [...document.querySelectorAll<HTMLButtonElement>('.dsh-wb-modal button')].find((node) => node.textContent === zh.credentialImportCancel)!
     expect(cancel).toBeDefined()
     await act(async () => cancel.click())
-    expect(document.querySelector('.dsh-wb-transfer-modal')).toBeNull()
+    expect(document.querySelector('.dsh-wb-modal')).toBeNull()
     vi.mocked(globalThis.fetch).mockResolvedValueOnce(Response.json({ ok: true, value: preview }))
     await chooseFile()
-    expect(document.querySelector('.dsh-wb-transfer-modal')).not.toBeNull()
+    expect(document.querySelector('.dsh-wb-modal')).not.toBeNull()
     await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })) })
-    expect(document.querySelector('.dsh-wb-transfer-modal')).toBeNull()
+    expect(document.querySelector('.dsh-wb-modal')).toBeNull()
     expect(vi.mocked(globalThis.fetch).mock.calls.some((call) => String(call[0]).endsWith('/accounts/import'))).toBe(false)
   })
-  it('loads tasks only on expansion and reports refresh failures inline', async () => {
-    await render()
-    expect(requests.filter((request) => request.url.includes('/automation/tasks'))).toHaveLength(0)
-    const details = container.querySelector<HTMLDetailsElement>('details[data-testid="workbuddy-task-progress"]')!
-    expect(details.open).toBe(false)
 
-    await openDetails('workbuddy-task-progress')
-    expect(requests.filter((request) => request.url.endsWith('/automation/tasks')).map((request) => request.method)).toEqual(['GET'])
-    expect(details.textContent).toContain('Chat 5')
-    expect(details.textContent).toContain('1/5')
+  it('loads task cards only on opening the dialog and keeps the last data on refresh failures', async () => {
+    await render()
+    expect(requests.filter(request => request.url.includes('/automation/tasks'))).toHaveLength(0)
+    expect(document.querySelector('[role=dialog]')).toBeNull()
+    expect(taskTrigger().closest('.dsha-grouphead')?.textContent).toContain(zh.checkinNow)
+    const dialog = await openTasks()
+    expect(requests.filter(request => request.url.endsWith('/automation/tasks')).map(request => request.method)).toEqual(['GET'])
+    expect(container.contains(dialog)).toBe(false)
+    expect(dialog.getAttribute('aria-modal')).toBe('true')
+    expect(dialog.querySelector('h2')?.textContent).toBe(zh.taskProgress)
+    expect(dialog.querySelector('.dsh-wb-task-account-head')?.textContent).toContain('main')
+    expect(dialog.textContent).toContain('Chat 5')
+    expect(dialog.textContent).toContain('1/5')
 
     taskFails = true
-    const refresh = [...details.querySelectorAll('button')].find((button) => button.textContent === zh.taskRefresh)!
+    const refresh = [...dialog.querySelectorAll('button')].find(button => button.textContent === zh.taskRefresh)!
     await act(async () => refresh.click())
-    expect(requests.some((request) => request.url.endsWith('/automation/tasks/refresh') && request.method === 'POST')).toBe(true)
-    expect(details.textContent).toContain('scan failed')
+    expect(requests.some(request => request.url.endsWith('/automation/tasks/refresh') && request.method === 'POST')).toBe(true)
+    expect(dialog.querySelector('[role=alert]')?.textContent).toContain('scan failed')
+    expect(dialog.textContent).toContain('1/5')
   })
 
-  it('shows every credit expiry with UTC+8 totals inside the account card', async () => {
-    await render({ accounts: [{ ...ACCOUNT, creditExpiries: [
-      { expiresAt: NOW + 60_000, remainingCredits: 5 },
-      { expiresAt: NOW + 2 * 86_400_000, remainingCredits: 7 },
-    ] }] })
-    const details = await openDetails('workbuddy-credit-expiries')
-    expect(details.textContent).toContain('2026-12-01')
-    expect(details.textContent).toContain('2026-12-03')
-    expect(details.textContent).toContain('5.00 credits')
-    expect(details.textContent).toContain('12.00 credits')
+  it('keeps keyboard focus in the task dialog and returns to the trigger on dismissal', async () => {
+    await render()
+    const dialog = await openTasks()
+    expect(document.activeElement).toBe(dialog)
+    const close = dialog.querySelector<HTMLButtonElement>('.dsh-wb-modal-close')!
+    expect(close.getAttribute('aria-label')).toBe(zh.taskClose)
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true })) })
+    expect(document.activeElement).toBe(close)
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })) })
+    expect(dialog.isConnected).toBe(false)
+    expect(document.activeElement).toBe(taskTrigger())
+    await openTasks()
+    expect(requests.filter(request => request.url.endsWith('/automation/tasks'))).toHaveLength(1)
+    await act(async () => document.querySelector<HTMLElement>('.dsh-wb-modal-mask')!.click())
+    expect(document.querySelector('[role=dialog]')).toBeNull()
   })
 
-  it('drops expired credit batches and refreshes the day totals when the next expiry arrives', async () => {
-    await render({ accounts: [{ ...ACCOUNT, creditExpiries: [
-      { expiresAt: NOW - 1, remainingCredits: 50 },
-      { expiresAt: NOW + 60_000, remainingCredits: 5 },
-      { expiresAt: NOW + 24 * 60 * 60 * 1000, remainingCredits: 7 },
-    ] }] })
-    const details = await openDetails('workbuddy-credit-expiries')
-    expect(details.textContent).not.toContain('50.00 credits')
-    expect(details.textContent).toContain(zh.creditExpiryToday.replace('{credits}', '5.00'))
-    expect(details.textContent).toContain(zh.creditExpiryNext7.replace('{credits}', '12.00'))
-
-    await act(async () => { vi.advanceTimersByTime(120_000) })
-    expect(details.textContent).not.toContain('5.00 credits')
-    expect(details.textContent).toContain(zh.creditExpiryToday.replace('{credits}', '0.00'))
-    expect(details.textContent).toContain(zh.creditExpiryNext7.replace('{credits}', '7.00'))
-  })
-
-  it('includes batches entering the seven-day window at UTC+8 midnight', async () => {
-    const expiry = NOW + 6 * 24 * 60 * 60 * 1000 + 13 * 60 * 60 * 1000
-    await render({ accounts: [{ ...ACCOUNT, creditExpiries: [{ expiresAt: expiry, remainingCredits: 7 }] }] })
-    const details = await openDetails('workbuddy-credit-expiries')
-    expect(details.textContent).toContain(zh.creditExpiryNext7.replace('{credits}', '0.00'))
-
-    await act(async () => { vi.advanceTimersByTime(12 * 60 * 60 * 1000 + 1_000) })
-    expect(details.textContent).toContain(zh.creditExpiryNext7.replace('{credits}', '7.00'))
+  it('leaves credits, usage and expiring batches to the composer instead of the details page', async () => {
+    const expiry = { expiresAt: NOW + 60_000, remainingCredits: 5 }
+    await render({
+      accounts: [{ ...ACCOUNT, quota: { fetchedAt: NOW, windows: [] }, nextCreditExpiry: expiry, creditExpiries: [expiry] }],
+      quota: { remainingCredits: 321, meters: [], nextCreditExpiry: expiry, fetchedAt: NOW },
+    })
+    expect(container.querySelector('.dsha-account-quota, .dsha-quota-card, [data-testid=workbuddy-credit-expiries]')).toBeNull()
+    expect(container.textContent).not.toContain(zh.quotaSection)
+    expect(container.textContent).not.toContain(zh.quotaCreditExpiry)
   })
 
   it('hides removed preference, guardrail and at-rest controls and cards the transfer help copy', async () => {
@@ -288,11 +284,12 @@ describe('WorkBuddy account operations UI', () => {
     await render()
     let resolveTasks!: (value: Response) => void
     taskPending = new Promise<Response>((resolve) => { resolveTasks = resolve })
-    await openDetails('workbuddy-task-progress')
-    const toggle = [...container.querySelectorAll<HTMLInputElement>('input[type=checkbox]')]
-      .find((input) => input.closest('.dsha-row')?.textContent?.includes(zh.checkinAuto))!
-    await act(async () => toggle.click())
-    expect(requests.some((request) => request.url === '/workbuddy/api/settings' && request.body?.checkin?.enabled === false)).toBe(true)
+    const dialog = await openTasks()
+    expect(dialog.textContent).toContain(zh.taskRefreshing)
+    await act(async () => dialog.querySelector<HTMLButtonElement>('.dsh-wb-modal-close')!.click())
+    const checkin = [...container.querySelectorAll('button')].find(button => button.textContent === zh.checkinNow)!
+    await act(async () => checkin.click())
+    expect(requests.some(request => request.url.endsWith('/checkin/now') && request.method === 'POST')).toBe(true)
     await act(async () => resolveTasks(Response.json({ ok: true, value: TASK_SNAPSHOT })))
   })
   it('no longer renders the account model rules settings', async () => {

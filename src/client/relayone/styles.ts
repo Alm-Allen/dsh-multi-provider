@@ -6,10 +6,6 @@ export function installRelayOneStyles(): void {
 .dshro-key-row{align-items:stretch;display:grid;gap:8px;grid-template-columns:minmax(0,1fr) auto auto;margin-top:10px;width:100%}
 .dshro-key-row input{box-sizing:border-box;display:block;height:32px;max-width:none;min-width:0;width:100%}
 .dshro-key-row .dsha-btn{align-items:center;display:inline-flex;height:32px;justify-content:center;min-width:80px;white-space:nowrap}
-.dshro-details{border-top:0.5px solid var(--dsw-alias-border-l2);margin-top:8px;padding:10px 0 2px;color:var(--dsw-alias-label-secondary,#888);font-size:12px}
-.dshro-details>summary{cursor:pointer;list-style:none}
-.dshro-details p{margin:9px 0 0;line-height:1.55}
-.dshro-details a{margin-right:12px}
 .dshro-media-row .dsha-select{min-width:180px;max-width:320px}
 .dshro-model-meta{color:var(--dsw-alias-label-tertiary);font-size:11px;margin-left:6px}
 .dshro-quota{display:inline-flex;align-items:center;flex:none;gap:6px;max-width:100%;box-sizing:border-box;padding:1px 8px;border:none;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-tertiary);font:inherit;font-size:calc(var(--dsh-content-font-size-secondary,13px) - 1px);font-weight:400;font-variant-numeric:tabular-nums;line-height:calc(20px + var(--dsh-content-font-delta-secondary,0px));white-space:nowrap;cursor:pointer}

@@ -7,6 +7,7 @@
  * a request body, or the service answers 401 "Your model id does not exist".
  */
 
+import { KIMI_CODE_MODEL_DESCRIPTIONS } from '../../shared/kimi-code-contracts.ts'
 import type { KimiCodeReasoningEffort, KimiCodeThinkingType } from '../../shared/kimi-code-contracts.ts'
 import { MAX_MESSAGE_BODY_BYTES } from '../common/request-images.ts'
 
@@ -135,7 +136,7 @@ export const KIMI_CODE_MODELS: readonly KimiCodeCatalogModel[] = [
     defaultReasoningEffort: 'high',
     minimumPlan: 'Moderato',
     contextPlan: 'Allegretto',
-    description: 'The most capable flagship coding model: 2.8T parameters, 1M context window. The 1M context consumes about twice the quota of k3-256k.',
+    description: KIMI_CODE_MODEL_DESCRIPTIONS.modelK3Desc,
     supportsDynamicTools: true,
     quotaMultiplier: 2,
     speed: 'regular',
@@ -154,7 +155,7 @@ export const KIMI_CODE_MODELS: readonly KimiCodeCatalogModel[] = [
     defaultReasoningEffort: 'high',
     minimumPlan: 'Moderato',
     contextPlan: null,
-    description: 'The 256K context version of K3, available to every Moderato member and above. Costs about half the quota of k3 with 1M context, and does not accept video input.',
+    description: KIMI_CODE_MODEL_DESCRIPTIONS.modelK3ShortDesc,
     supportsDynamicTools: true,
     quotaMultiplier: 1,
     speed: 'regular',
@@ -174,7 +175,7 @@ export const KIMI_CODE_MODELS: readonly KimiCodeCatalogModel[] = [
     defaultReasoningEffort: 'max',
     minimumPlan: null,
     contextPlan: null,
-    description: 'Performance close to K3 with more efficient thinking, and up to 1M context on every plan. Good at code completion and routine development tasks.',
+    description: KIMI_CODE_MODEL_DESCRIPTIONS.modelCodingDesc,
     supportsDynamicTools: true,
     quotaMultiplier: 1,
     speed: 'regular',
@@ -196,7 +197,7 @@ export const KIMI_CODE_MODELS: readonly KimiCodeCatalogModel[] = [
     defaultReasoningEffort: 'high',
     minimumPlan: 'Allegretto',
     contextPlan: null,
-    description: 'The high-speed version of K2.7 Code with the same coding ability and roughly 5-6x faster output, at 3x quota usage. Requires the Allegretto plan or above.',
+    description: KIMI_CODE_MODEL_DESCRIPTIONS.modelCodingFastDesc,
     supportsDynamicTools: false,
     quotaMultiplier: 3,
     speed: 'highspeed',
@@ -231,7 +232,7 @@ export const KIMI_CODE_MODELS: readonly KimiCodeCatalogModel[] = [
     thinkingType: 'only',
     minimumPlan: 'Moderato',
     contextPlan: 'Allegretto',
-    description: 'The K3.1 Pro flagship: 2.8T parameters, a 256K context window on Plus/Moderato and 1M on Pro/Allegretto and above. Thinking runs at low/high/max, defaults to high, and cannot be disabled.',
+    description: KIMI_CODE_MODEL_DESCRIPTIONS.modelK31ProDesc,
     supportsDynamicTools: true,
     // The official pages state no figure for this id. Recorded as 2 by decision:
     // the regular version is treated as consuming what K3 consumes, which the
@@ -261,7 +262,7 @@ export const KIMI_CODE_MODELS: readonly KimiCodeCatalogModel[] = [
     thinkingType: 'only',
     minimumPlan: 'Allegretto',
     contextPlan: null,
-    description: 'The high-speed K3.1 Pro with a 1M context window and faster output, at about twice the quota of the regular version. Requires the Pro/Allegretto plan or above.',
+    description: KIMI_CODE_MODEL_DESCRIPTIONS.modelK31FastDesc,
     supportsDynamicTools: true,
     // The only official statement is "消耗约为普速版两倍" — a comparison inside
     // the K3.1 pair. With the regular version recorded as 2, the multiplier

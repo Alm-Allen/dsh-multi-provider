@@ -15,10 +15,10 @@ let commits: string[]
 let resets: string[]
 let resetAlls: number
 
-function Harness(): React.JSX.Element {
+function Harness({ models = MODELS }: { models?: Model[] }): React.JSX.Element {
   const [contexts, setContexts] = useState<Record<string, number>>({})
   const [drafts, setDrafts] = useState<Record<string, string>>({ a: '1M', b: '1M' })
-  const rows: ContextWindowRow[] = MODELS.map((model) => ({
+  const rows: ContextWindowRow[] = models.map((model) => ({
     id: model.id, name: model.name, draft: drafts[model.id] ?? formatCapacity(model.def),
     contextWindow: contexts[model.id] ?? model.def, defaultContextWindow: model.def, inputLabel: model.name + ' 上下文窗口',
     hasOverride: contexts[model.id] !== undefined, saving: false,
@@ -75,6 +75,18 @@ describe('ContextWindowEditor DSH editing card', () => {
     expect(container.querySelectorAll('.dsha-context-reset')).toHaveLength(0)
     const footer = [...container.querySelectorAll<HTMLButtonElement>('.dsha-context-footer-button')]
     expect(footer.map((button) => button.disabled)).toEqual([true, true])
+  })
+
+  it('places a known model’s logo to the left of its name and leaves unknowns unbranded', async () => {
+    await act(async () => root.render(createElement(Harness, { models: [
+      { id: 'hy4-flash', name: 'Hy4 Flash', def: 262144 },
+      { id: 'deepseek-v4.1-flash', name: 'DeepSeek-V4.1-Flash', def: 262144 },
+      { id: 'a', name: 'Alpha', def: 262144 },
+    ] })))
+    const rows = [...container.querySelectorAll('.dsha-context-model')]
+    expect(rows.map(row => row.firstElementChild?.tagName)).toEqual(['svg', 'svg', 'SPAN'])
+    expect(rows[0]!.firstElementChild?.getAttribute('aria-hidden')).toBe('true')
+    expect(rows[0]!.firstElementChild?.innerHTML).not.toBe(rows[1]!.firstElementChild?.innerHTML)
   })
 
   it('marks drafts dirty, lets undo restore them, and saves the dirty models in catalog order', async () => {

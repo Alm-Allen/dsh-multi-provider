@@ -8,14 +8,11 @@ import {
   CHECKIN_STATUS_PATH,
   WorkBuddyCheckinService,
 } from '../src/host/workbuddy/checkin.ts'
-import type { WorkBuddyCheckinSettings } from '../src/shared/workbuddy-contracts.ts'
 import { FileModelSettingsStore, registerWorkBuddyPreferenceStore } from '../src/host/workbuddy/token-store.ts'
 import { registerWorkBuddyRoutes } from '../src/host/workbuddy/routes.ts'
 import { createWorkBuddyStore } from './support/workbuddy-fixtures.ts'
 
 const temporaryDirs: string[] = []
-
-const SETTINGS: WorkBuddyCheckinSettings = { enabled: true }
 
 async function makeAuthDir(options: { domain?: string; expiresAt?: number; fileName?: string; uid?: string } = {}): Promise<string> {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'wb-checkin-'))
@@ -67,13 +64,11 @@ function makeFetch(behavior: {
 
 function makeService(dir: string, options: {
   fetch: FetchLog
-  settings?: () => WorkBuddyCheckinSettings
   store?: ReturnType<typeof createWorkBuddyStore>
 }): WorkBuddyCheckinService {
   const store = options.store ?? createWorkBuddyStore(dir)
   return new WorkBuddyCheckinService(store, {
     fetchFn: options.fetch.fetchFn,
-    settings: options.settings ?? (() => ({ ...SETTINGS })),
     statePath: path.join(dir, 'checkin-state.json'),
   })
 }
@@ -108,16 +103,16 @@ describe('WorkBuddy check-in service', () => {
     expect(fetchLog.urls.length).toBe(callsAfterFirst)
   })
 
-  it('does nothing while the toggle is off, but a manual run still signs in', async () => {
+  it('reports pending until the first pass and never repeats a confirmed check-in', async () => {
     const dir = await makeAuthDir()
     const fetchLog = makeFetch({})
-    const service = makeService(dir, { fetch: fetchLog, settings: () => ({ enabled: false }) })
-
-    await service.tick()
+    const service = makeService(dir, { fetch: fetchLog })
+    expect(Object.values((await service.summary()).byAccount!)).toEqual(['pending'])
     expect(fetchLog.urls).toHaveLength(0)
-
+    await service.tick()
     await service.tick(true)
-    expect(fetchLog.urls.filter((url) => url.includes(CHECKIN_PATH))).toHaveLength(1)
+    expect(Object.values((await service.summary()).byAccount!)).toEqual(['done'])
+    expect(fetchLog.urls.filter(url => url.includes(CHECKIN_PATH))).toHaveLength(1)
   })
 
   it('skips international accounts outright', async () => {
@@ -128,6 +123,7 @@ describe('WorkBuddy check-in service', () => {
     expect(fetchLog.urls).toHaveLength(0)
     const summary = await service.summary()
     expect(summary.totalAccounts).toBe(0)
+    expect(summary.byAccount).toEqual({})
   })
 
   it('records an already-signed account without posting a check-in', async () => {
@@ -160,6 +156,7 @@ describe('WorkBuddy check-in service', () => {
     expect(fetchLog.urls.filter((url) => url.includes(CHECKIN_PATH))).toHaveLength(CHECKIN_ATTEMPT_CAP)
     const summary = await service.summary()
     expect(summary.failedToday).toBe(1)
+    expect(Object.values(summary.byAccount!)).toEqual(['failed'])
     expect(summary.doneToday).toBe(0)
 
     // Manual re-sign ignores the cap, like the reference script's --now.
@@ -204,10 +201,11 @@ describe('WorkBuddy check-in service', () => {
     expect(fetchLog.urls.filter((url) => url.includes(CHECKIN_PATH))).toHaveLength(2)
     const summary = await service.summary()
     expect(summary).toMatchObject({ totalAccounts: 2, doneToday: 2 })
+    expect(summary.byAccount).toEqual({ 'cn:uid-1': 'done', 'cn:uid-2': 'done' })
   })
 })
 
-/** A settings file in a private directory; the scheduler preferences live in it. */
+/** A settings file in a private directory. */
 async function makeSettings(): Promise<FileModelSettingsStore> {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'wb-checkin-set-'))
   temporaryDirs.push(dir)
@@ -224,15 +222,15 @@ describe('WorkBuddy check-in settings', () => {
       checkin: { enabled: false, startHour: 8, endHour: 12 },
     }), 'utf8')
     const stored = await settings.read()
-    expect(stored.checkin).toEqual({ enabled: false })
+    expect(stored).not.toHaveProperty('checkin')
+    expect(stored.enabled).toBe(true)
   })
 
-  it('exposes check-in defaults through the preference store without a settings service', async () => {
+  it('does not expose a check-in toggle through the preference store', async () => {
     const settings = await makeSettings()
     const preferences = registerWorkBuddyPreferenceStore(undefined, settings)
-    expect(preferences.status().checkin).toEqual({ enabled: true })
-    await preferences.update({ checkin: { enabled: false } })
-    expect(preferences.status().checkin).toEqual({ enabled: false })
+    await preferences.ready()
+    expect(preferences.status()).not.toHaveProperty('checkin')
   })
 })
 
@@ -312,7 +310,7 @@ describe('WorkBuddy check-in routes', () => {
     expect(JSON.parse(allowed.captured.body).value.checkin).toMatchObject({ totalAccounts: 2 })
   })
 
-  it('persists the check-in toggle through the settings route', async () => {
+  it('ignores attempts by older clients to turn off check-in', async () => {
     const dir = await makeAuthDir()
     const handlers: any[] = []
     const fetchFn = (async () => { throw new Error('offline') }) as unknown as typeof fetch
@@ -323,6 +321,7 @@ describe('WorkBuddy check-in routes', () => {
     const res = makeResponse()
     await handlers[0]!.handler(makeRequest('POST', '/workbuddy/api/settings', { checkin: { enabled: false } }, 'http://127.0.0.1:43120'), res)
     expect(res.captured.status).toBe(200)
-    expect((await settings.read()).checkin).toEqual({ enabled: false })
+    expect(await settings.read()).not.toHaveProperty('checkin')
+    expect(JSON.parse(res.captured.body).value.checkin.enabled).toBe(true)
   })
 })

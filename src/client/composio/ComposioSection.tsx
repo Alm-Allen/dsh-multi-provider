@@ -1,3 +1,4 @@
+import { DetailHint } from '../common/DetailHint.tsx'
 import React from 'react'
 import { AccountPoolSection } from '../common/AccountPoolSection.tsx'
 import { ApiKeyLineSection } from '../common/ApiKeyLineSection.tsx'
@@ -41,8 +42,7 @@ export function ComposioSection(props: ComposioSectionProps = {}): React.JSX.Ele
       sectionOrder="models-first"
       afterAccount={
         <section className="dsha-group dshcso-limits-group">
-          <div className="dsha-grouphead"><h3>{t.limitsSection}</h3></div>
-          <p className="dsha-muted">{t.limitsText}</p>
+          <div className="dsha-grouphead"><h3>{t.limitsSection}</h3><DetailHint>{t.limitsText}</DetailHint></div>
         </section>
       }
       thinking={{

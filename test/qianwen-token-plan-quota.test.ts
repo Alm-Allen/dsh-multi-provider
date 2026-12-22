@@ -94,10 +94,9 @@ describe('Qwen built-in OAuth quota parsing', () => {
   })
 
   it('reads the built-in OAuth source: exchange, then subscription/quota-config/usage; never touches a Cookie', async () => {
-    const { store } = await makeStore({ apiKey: 'sk-sp-test', authenticatedAt: 1, consoleCookie: 'login_secret=never-public' })
     const oauth = await makeOAuthStore(OAUTH)
     const { fetchFn, calls } = oauthQuotaFetch()
-    const result = await readQianwenQuota(store, 'cli', { fetchFn, oauthStore: oauth.store, now: () => 123 })
+    const result = await readQianwenQuota({ fetchFn, oauthStore: oauth.store, now: () => 123 })
     expect(result).toMatchObject({
       ok: true, source: 'cli', checkedAt: 123, planName: 'Standard', status: 'active',
       totalCredits: '45000', remainingCredits: '39375', usedPercent: 12.5, resetsAt: 1798761600000,
@@ -107,93 +106,36 @@ describe('Qwen built-in OAuth quota parsing', () => {
     expect(new Headers(calls[0]?.init?.headers).get('authorization')).toBe('Bearer oauth-access-token')
     expect(calls.length).toBe(4)
     expect(calls.slice(1).every(call => new Headers(call.init?.headers).get('authorization') === 'Bearer derived-cli-token')).toBe(true)
-    expect(JSON.stringify(result)).not.toContain('login_secret')
+    expect(calls.every(call => !new Headers(call.init?.headers).has('cookie'))).toBe(true)
   })
 
   it('reports unauthenticated when the built-in OAuth grant is missing or expired, without any network call', async () => {
-    const { store } = await makeStore({ apiKey: 'sk-sp-test', authenticatedAt: 1 })
     const empty = await makeOAuthStore(null)
     const fetchFn = vi.fn<typeof fetch>()
-    expect(await readQianwenQuota(store, 'cli', { fetchFn, oauthStore: empty.store, now: () => 1 })).toEqual({ ok: false, source: 'cli', checkedAt: 1, code: 'cli-unauthenticated' })
+    expect(await readQianwenQuota({ fetchFn, oauthStore: empty.store, now: () => 1 })).toEqual({ ok: false, source: 'cli', checkedAt: 1, code: 'cli-unauthenticated' })
     const expired = await makeOAuthStore({ accessToken: 'old', expiresAt: 1 })
-    expect(await readQianwenQuota(store, 'cli', { fetchFn, oauthStore: expired.store, now: () => 2 })).toEqual({ ok: false, source: 'cli', checkedAt: 2, code: 'cli-unauthenticated' })
+    expect(await readQianwenQuota({ fetchFn, oauthStore: expired.store, now: () => 2 })).toEqual({ ok: false, source: 'cli', checkedAt: 2, code: 'cli-unauthenticated' })
     expect(fetchFn).not.toHaveBeenCalled()
   })
 
   it('maps a rejected token exchange to cli-unauthenticated', async () => {
-    const { store } = await makeStore({ apiKey: 'sk-sp-test', authenticatedAt: 1 })
     const oauth = await makeOAuthStore(OAUTH)
     const { fetchFn } = oauthQuotaFetch({ exchange: () => new Response('unauthorized', { status: 401 }) })
-    const result = await readQianwenQuota(store, 'cli', { fetchFn, oauthStore: oauth.store, now: () => 123 })
+    const result = await readQianwenQuota({ fetchFn, oauthStore: oauth.store, now: () => 123 })
     expect(result).toEqual({ ok: false, source: 'cli', checkedAt: 123, code: 'cli-unauthenticated' })
   })
 
-  it('treats a missing subscription as cli-no-quota, without falling back to a configured Cookie', async () => {
-    const { store } = await makeStore({ apiKey: 'sk-sp-test', authenticatedAt: 1, consoleCookie: 'login_secret=never-public' })
+  it('treats a missing subscription as cli-no-quota, without fallback', async () => {
     const oauth = await makeOAuthStore(OAUTH)
     const { fetchFn } = oauthQuotaFetch({ subscription: undefined })
-    const result = await readQianwenQuota(store, 'cli', { fetchFn, oauthStore: oauth.store, now: () => 1 })
+    const result = await readQianwenQuota({ fetchFn, oauthStore: oauth.store, now: () => 1 })
     expect(result).toEqual({ ok: false, source: 'cli', checkedAt: 1, code: 'cli-no-quota' })
     expect(fetchFn).toHaveBeenCalled()
   })
 
-  it('reads only the selected Cookie source and never calls the OAuth flow', async () => {
-    const { store } = await makeStore({ apiKey: 'sk-sp-test', authenticatedAt: 1, consoleCookie: 'login_secret=never-public; cna=anon' })
-    const oauth = await makeOAuthStore(OAUTH)
-    const gateway = gatewayFetch()
-    const result = await readQianwenQuota(store, 'cookie', { fetchFn: gateway.fetchFn, oauthStore: oauth.store, now: () => 456 })
-    expect(result).toMatchObject({
-      ok: true, source: 'cookie', checkedAt: 456, planName: 'Standard', status: 'VALID',
-      totalCredits: '47000', remainingCredits: '41125', usedPercent: 12.5, resetsAt: 1798761600000,
-    })
-    expect(gateway.values.length).toBe(4)
-  })
-
-  it('reports a missing Cookie without consulting OAuth', async () => {
-    const { store } = await makeStore({ apiKey: 'sk-sp-test', authenticatedAt: 1 })
-    const fetchFn = vi.fn<typeof fetch>()
-    const result = await readQianwenQuota(store, 'cookie', { fetchFn, now: () => 9 })
-    expect(result).toEqual({ ok: false, source: 'cookie', checkedAt: 9, code: 'cookie-missing' })
-    expect(fetchFn).not.toHaveBeenCalled()
-  })
-
-  it('marks an expired/unusable Cookie as a coded failure without trying OAuth', async () => {
-    const { store } = await makeStore({ apiKey: 'sk-sp-test', authenticatedAt: 1, consoleCookie: 'expired=secret' })
-    const fetchFn = vi.fn(async () => Response.json({ data: {} })) as unknown as typeof fetch
-    const result = await readQianwenQuota(store, 'cookie', { fetchFn, now: () => 9 })
-    expect(result).toEqual({ ok: false, source: 'cookie', checkedAt: 9, code: 'cookie-failed' })
-  })
 })
 
-function envelope(payload: unknown): unknown {
-  return { data: { DataV2: { data: payload } } }
-}
-
-function gatewayFetch(): { fetchFn: typeof fetch; calls: { url: string; init?: RequestInit }[]; values: Record<string, unknown>[] } {
-  const calls: { url: string; init?: RequestInit }[] = []
-  const values: Record<string, unknown>[] = []
-  const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = String(input)
-    calls.push({ url, ...(init === undefined ? {} : { init }) })
-    if (url === 'https://platform-home.qianwenai.com/tool/user/info.json') {
-      return Response.json({ data: { secToken: 'sec-token-value' } })
-    }
-    if (url.startsWith('https://cs-data.qianwenai.com/data/api.json?')) {
-      const body = new URLSearchParams(String(init?.body))
-      values.push(Object.fromEntries(body))
-      const params = JSON.parse(body.get('params') ?? '{}') as { Api?: string }
-      const api = params.Api ?? ''
-      if (api.endsWith('/usage')) return Response.json(envelope({ per1MonthPercentage: 0.125, per1MonthResetTime: 1798761600000 }))
-      if (api.endsWith('/quota-config')) return Response.json(envelope({ standard: { monthly: 45000 }, lite: { monthly: 10000 } }))
-      if (api.endsWith('/subscription')) return Response.json(envelope({ specCode: 'standard', status: 'VALID' }))
-      if (api.endsWith('/addon/list')) return Response.json(envelope({ items: [{ quota: 2000 }], total: 1 }))
-    }
-    throw new Error('unexpected fetch ' + url)
-  }) as unknown as typeof fetch
-  return { fetchFn, calls, values }
-}
-
-describe('Qwen quota and console Cookie routes', () => {
+describe('Qwen plan balance routes', () => {
   async function setup(initial: QianwenCredentials | null = null, fetchFn?: typeof fetch, withOAuth = true) {
     const { backend, store } = await makeStore(initial)
     const oauth = await makeOAuthStore(withOAuth ? OAUTH : null)
@@ -230,50 +172,21 @@ describe('Qwen quota and console Cookie routes', () => {
     expect(JSON.stringify(status.body)).not.toContain('oauth-access-token')
   })
 
-  it('switches to the Cookie source only after the user chooses it', async () => {
-    const gateway = gatewayFetch()
-    const { invoke } = await setup({ apiKey: 'sk-sp-test', authenticatedAt: 1, consoleCookie: 'login_secret=never-public' }, gateway.fetchFn)
-    const chosen = await invoke('POST', 'settings', { quotaSource: 'cookie' })
-    expect(chosen.status).toBe(200)
-    expect(chosen.body.value.quotaSource).toBe('cookie')
-    const result = await invoke('GET', 'quota')
-    expect(result.body.value).toMatchObject({ ok: true, source: 'cookie', remainingCredits: '41125' })
-    expect(gateway.calls.length).toBeGreaterThan(0)
+  it('ignores a saved legacy source and reads the plan through the official account', async () => {
+    const { fetchFn } = oauthQuotaFetch()
+    const { invoke, settings } = await setup(null, fetchFn)
+    await fs.writeFile(settings.path(), JSON.stringify({ quotaSource: 'cookie', cacheTtl: '1h' }))
+    const status = (await invoke('GET', 'status')).body.value
+    expect(status).not.toHaveProperty('quotaSource')
+    expect(status).not.toHaveProperty('consoleCookieConfigured')
+    expect(status.cacheTtl).toBe('1h')
+    expect((await invoke('GET', 'quota')).body.value).toMatchObject({ ok: true, source: 'cli' })
   })
 
-  it('rejects an unknown quota source without changing the setting', async () => {
-    const { invoke, settings } = await setup({ apiKey: 'sk-sp-test', authenticatedAt: 1 }, oauthQuotaFetch().fetchFn)
-    const result = await invoke('POST', 'settings', { quotaSource: 'magic' })
-    expect(result.status).toBe(400)
-    expect((await settings.read()).quotaSource).toBe('cli')
-  })
-
-  it('saves and deletes the console Cookie behind same-origin checks without echoing it in status', async () => {
-    const { backend, invoke } = await setup({ apiKey: 'sk-sp-test', authenticatedAt: 1 }, oauthQuotaFetch().fetchFn)
-    const cookie = 'login_aliyunid_pk=secret-user; session=very-secret'
-    expect((await invoke('PUT', 'console-cookie', { cookie }, 'https://attacker.example')).status).toBe(403)
-    expect(backend.value?.consoleCookie).toBeUndefined()
-    const saved = await invoke('PUT', 'console-cookie', { cookie })
-    expect(saved.status).toBe(200)
-    expect(saved.body.value.consoleCookieConfigured).toBe(true)
-    expect(JSON.stringify(saved.body)).not.toContain('very-secret')
-    expect(backend.value?.consoleCookie).toBe(cookie)
-    const removed = await invoke('DELETE', 'console-cookie')
-    expect(removed.body.value.consoleCookieConfigured).toBe(false)
-    expect(backend.value?.consoleCookie).toBeUndefined()
-  })
-
-  it('rejects a newline in the Cookie and keeps the old Cookie untouched', async () => {
-    const { backend, invoke } = await setup({ apiKey: 'sk-sp-test', authenticatedAt: 1, consoleCookie: 'old=1' }, oauthQuotaFetch().fetchFn)
-    const result = await invoke('PUT', 'console-cookie', { cookie: 'bad=1\r\nX-Injected: yes' })
-    expect(result.status).toBe(400)
-    expect(backend.value?.consoleCookie).toBe('old=1')
-  })
-
-  it('preserves the console Cookie when a new API key is saved', async () => {
-    const { backend, invoke } = await setup({ apiKey: 'sk-sp-old', authenticatedAt: 1, consoleCookie: 'keep=1' }, oauthQuotaFetch().fetchFn)
-    const result = await invoke('PUT', 'credentials', { apiKey: 'sk-sp-new' })
-    expect(result.status).toBe(200)
-    expect(backend.value).toMatchObject({ apiKey: 'sk-sp-new', consoleCookie: 'keep=1' })
+  it('rejects removed quota sources and no longer exposes a console credential route', async () => {
+    const { invoke, backend } = await setup({ apiKey: 'sk-sp-old', authenticatedAt: 1 })
+    expect((await invoke('POST', 'settings', { quotaSource: 'cookie' })).status).toBe(400)
+    expect((await invoke('PUT', 'console-cookie', {})).status).toBe(404)
+    expect(backend.value).toEqual({ apiKey: 'sk-sp-old', authenticatedAt: 1 })
   })
 })

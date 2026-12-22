@@ -1,3 +1,4 @@
+import { DetailHint } from '../common/DetailHint.tsx'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import type {
   KimiCodeLoginFlowStatus,
@@ -16,8 +17,7 @@ import { formatCapacity, formatDate, parsePositiveCapacity } from '../common/for
 import type { AccountRotationStrategy } from '../../shared/account-pool-contracts.ts'
 import { formatModelDisplayName } from '../../shared/model-display-name.ts'
 import { zh, NS_KIMI_CODE } from './locales.ts'
-import { effortLabel, effortOptions, thinkingOnlyModels, wireLabel } from './labels.ts'
-import { KimiModelCapabilities } from './KimiModelCapabilities.tsx'
+import { effortLabel, effortOptions, kimiChecklistItem, thinkingOnlyModels } from './labels.ts'
 import { KimiQuotaCard } from './KimiQuotaCard.tsx'
 import { useLineDict } from '../common/line-locale.ts'
 import { LineProxySection } from '../common/LineProxySection.tsx'
@@ -116,7 +116,12 @@ function KimiLatestRequestRows(input: {
             <span className="dsha-value">{tokenCount(usage.outputTokens, t)}</span>
           </div>
           <div className="dsha-row">
-            <span className="dsha-label">{t.cacheLastReasoning}</span>
+            <span className="dsha-label">
+              {t.cacheLastReasoning}
+              {reasoning != null && reasoning >= 1_000 && reasoningRatio !== null && reasoningRatio >= 0.5 && (
+                <DetailHint>{t.cacheReasoningCost}</DetailHint>
+              )}
+            </span>
             <span className="dsha-value">
               {reasoning == null
                 ? t.metricNotReported
@@ -127,9 +132,6 @@ function KimiLatestRequestRows(input: {
                       .replace('{ratio}', `${(reasoningRatio * 100).toFixed(1)}%`)}
             </span>
           </div>
-          {reasoning != null && reasoning >= 1_000 && reasoningRatio !== null && reasoningRatio >= 0.5 && (
-            <p className="dsha-notice">{t.cacheReasoningCost}</p>
-          )}
         </>
       )}
     </>
@@ -602,6 +604,11 @@ export function KimiCodeSection({ onModelChange, loadModelDirectory }: Props): R
             >
               {t.apiKeyLogin}
             </button>
+            {status?.authenticated && (
+              <button className="dsha-btn" disabled={busy !== null} onClick={() => void handleRefreshQuota()}>
+                {busy === 'quota' ? t.refreshingQuota : t.refreshQuota}
+              </button>
+            )}
           </div>
         )}
         renderDetails={(entry) => (entry.authKind === 'api-key'
@@ -614,7 +621,7 @@ export function KimiCodeSection({ onModelChange, loadModelDirectory }: Props): R
         onSetStrategy={(strategy) => void handleSetStrategy(strategy)}
         showQuota
         accountCardClassName="dsha-account-card--kimi"
-        omitDetails={['lastUsed', 'expires']}
+        omitDetails={['lastUsed']}
         renderQuota={(entry, _index, now) => (
           <KimiQuotaCard
             quota={entry.quota}
@@ -622,7 +629,6 @@ export function KimiCodeSection({ onModelChange, loadModelDirectory }: Props): R
             // 往线路级快照与凭据里退一级，字标才不至于空着。
             planName={entry.planName ?? entry.planLabel ?? quota?.planName ?? status?.account?.planName ?? null}
             lastUsedAt={entry.lastUsedAt}
-            expiresAt={entry.expiresAt}
             now={now}
             labels={t}
           />
@@ -631,7 +637,7 @@ export function KimiCodeSection({ onModelChange, loadModelDirectory }: Props): R
         {loginPending && (
           <div className="dsha-device-box">
             <strong>{t.deviceCodeSection}</strong>
-            <p className="dsha-muted">{t.deviceCodeHint}</p>
+            <DetailHint>{t.deviceCodeHint}</DetailHint>
             {flow?.userCode && (
               <div className="dsha-code-row">
                 <span className="dsha-code">{flow.userCode}</span>
@@ -639,16 +645,6 @@ export function KimiCodeSection({ onModelChange, loadModelDirectory }: Props): R
                   {copied ? t.copied : t.copyCode}
                 </button>
               </div>
-            )}
-            {flow?.verificationUriComplete && (
-              <a
-                className="dsha-link"
-                href={flow.verificationUriComplete}
-                target="_blank"
-                rel="noreferrer noopener"
-              >
-                {flow.verificationUriComplete}
-              </a>
             )}
             <div className="dsha-row">
               <span className="dsha-label">{t.codeExpires}</span>
@@ -674,9 +670,7 @@ export function KimiCodeSection({ onModelChange, loadModelDirectory }: Props): R
 
         {apiKeyOpen && (
           <div className="dshkc-apikey" id="dshkc-apikey-body">
-            <p className="dsha-muted">
-              {apiKeyTargetAlias === null ? t.apiKeyHint : t.apiKeyReplaceHint.replace('{alias}', apiKeyTargetAlias)}
-            </p>
+            <DetailHint>{apiKeyTargetAlias === null ? t.apiKeyHint : t.apiKeyReplaceHint.replace('{alias}', apiKeyTargetAlias)}</DetailHint>
             <div className="dshkc-apikey-row">
               <input
                 type="password"
@@ -703,24 +697,19 @@ export function KimiCodeSection({ onModelChange, loadModelDirectory }: Props): R
           </div>
         )}
 
-        {/* 用量与额度那一整段已经并进上面的账号卡片：套餐是卡片的字标，窗口是卡片里
-            那一条进度条，读取时间在页脚。这里只剩两样没有别处可放的东西——读失败的原因，
-            和再读一次的手动入口。 */}
         {status?.quotaError != null && <p className="dsha-notice">{status.quotaError}</p>}
-        <div className="dsha-actions">
-          <button
-            className="dsha-btn"
-            disabled={busy !== null || !status?.authenticated}
-            onClick={() => void handleRefreshQuota()}
-          >
-            {busy === 'quota' ? t.refreshingQuota : t.refreshQuota}
-          </button>
-        </div>
       </AccountPoolSection>
 
       <section className="dsha-group">
         <div className="dsha-grouphead">
-          <h3>{t.connection}</h3>
+          <h3>{t.connection}</h3>{!(status?.serving === false && status.conflict) && <DetailHint>{t.routeOwned}</DetailHint>}
+          <button
+            className="dsha-btn"
+            disabled={busy !== null || !status?.authenticated}
+            onClick={() => void handleTestConnection()}
+          >
+            {busy === 'connection' ? t.testingConnection : t.testConnection}
+          </button>
         </div>
         <div className="dsha-row">
           <span className="dsha-label">{t.oauthHost}</span>
@@ -730,28 +719,14 @@ export function KimiCodeSection({ onModelChange, loadModelDirectory }: Props): R
           <span className="dsha-label">{t.codingEndpoint}</span>
           <span className="dsha-value">{status?.codingBaseUrl || '—'}</span>
         </div>
-        <p className="dsha-notice">
-          {status?.serving === false && status.conflict
-            ? t.routeConflict.replace('{detail}', status.conflict)
-            : t.routeOwned}
-        </p>
+        {status?.serving === false && status.conflict && <p className="dsha-notice" role="alert">{t.routeConflict.replace('{detail}', status.conflict)}</p>}
         {connectionNotice && <p className="dsha-muted">{connectionNotice}</p>}
-        <div className="dsha-actions">
-          <button
-            className="dsha-btn"
-            disabled={busy !== null || !status?.authenticated}
-            onClick={() => void handleTestConnection()}
-          >
-            {busy === 'connection' ? t.testingConnection : t.testConnection}
-          </button>
-        </div>
       </section>
 
       <section className="dsha-group">
         <div className="dsha-grouphead">
-          <h3>{t.cacheSection}</h3>
+          <h3>{t.cacheSection}</h3><DetailHint>{t.cacheDesc}</DetailHint>
         </div>
-        <p className="dsha-muted">{t.cacheDesc}</p>
         {status?.cacheHint != null && (
           // Shown above the card rather than inside it: the card is about how
           // well the cache worked, and this says the next turn will not.
@@ -857,32 +832,20 @@ export function KimiCodeSection({ onModelChange, loadModelDirectory }: Props): R
         )}
       </section>
 
-      <section className="dsha-group">
+      <section className="dsha-group" data-hub-detail-category="models">
         <div className="dsha-grouphead">
-          <h3>{t.modelsSection}</h3>
+          <h3>{t.modelsSection}</h3><DetailHint className="dsha-models-hint">{t.modelsHint}</DetailHint>
           <button className="dsha-btn" disabled={busy !== null} onClick={() => void handleRefreshCatalog()}>
             {busy === 'catalog' ? t.refreshingCatalog : t.refreshCatalog}
           </button>
         </div>
-        <p className="dsha-muted dsha-models-hint">{t.modelsHint}</p>
         <ModelChecklist
-          items={models.map((model: KimiCodeModelOption) => ({
-            id: model.id,
-            name: model.name,
-            hint: [
-              wireLabel(model.wire, t),
-              ...(model.thinkingType === 'only' ? [t.capThinkingOnly] : []),
-              ...(model.supportsDynamicTools ? [t.capDynamicTools] : []),
-              ...(model.minimumPlan ? [t.capPlan.replace('{plan}', model.minimumPlan)] : []),
-            ].join(' · '),
-            enabled: model.enabled,
-          }))}
+          items={models.map(model => kimiChecklistItem(model, t))}
           busy={busy !== null}
           onToggle={toggleModel}
           onToggleAll={setAllModels}
           labels={{ selectAll: t.selectAll, clearAll: t.unselectAll, list: t.modelsSection }}
         />
-        {status !== null && models.length > 0 && <KimiModelCapabilities models={models} />}
       </section>
 
       <section className="dsha-group">
@@ -892,7 +855,10 @@ export function KimiCodeSection({ onModelChange, loadModelDirectory }: Props): R
         <div className="dsha-pref-row">
           <div>
             <strong>{t.defaultReasoningEffort}</strong>
-            <p className="dsha-muted">{t.defaultReasoningEffortHint}</p>
+            <DetailHint>{[
+              t.defaultReasoningEffortHint,
+              thinkingOnly.length > 0 && t.effortThinkingOnlyNote.replace('{models}', thinkingOnly.map(model => formatModelDisplayName(model.name)).join(' · ')),
+            ].filter(Boolean).join('\n\n')}</DetailHint>
           </div>
           <select
             className="dsha-select"
@@ -915,23 +881,15 @@ export function KimiCodeSection({ onModelChange, loadModelDirectory }: Props): R
             )}
           </select>
         </div>
-        {thinkingOnly.length > 0 && (
-          // Said on the card rather than left to the missing option: the next
-          // question a user asks is "why is thinking off gone", and the answer
-          // is that the service rejects it with HTTP 400.
-          <p className="dsha-notice">
-            {t.effortThinkingOnlyNote.replace('{models}', thinkingOnly.map((model) => formatModelDisplayName(model.name)).join(' · '))}
-          </p>
-        )}
         <div className="dsha-pref-row">
           <div>
             <strong>{t.cacheNote}</strong>
-            <p className="dsha-muted">{t.cacheNoteHint}</p>
+            <DetailHint>{t.cacheNoteHint}</DetailHint>
           </div>
         </div>
       </section>
 
-      <section className="dsha-group dsha-context-group">
+      <section className="dsha-group dsha-context-group" data-hub-detail-category="models">
 
         <ContextWindowEditor title={t.contextWindowSection} hint={t.contextWindowHint}
           rows={contextModels.map((model: KimiCodeModelOption) => ({

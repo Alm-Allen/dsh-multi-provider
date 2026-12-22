@@ -83,7 +83,7 @@ promptCacheOverrides:
 
 **设计约束**：
 - **不设 `auto` 自动切换**：避免钥匙环锁定时静默切换到另一处存储，造成用户误以为“已登录账号全部丢失”；
-- **不做跨存储自动搬迁**：在「设置」的「订阅服务」里打开 ChatGPT 卡片的「账号存储位置」并切换后端后，立刻写入 `<dshHome>/storages/dsh-chatgpt-subscription-pool-storage.json` 并即时重解析全部号池，原后端中的账号原封不动保留在原处，切回即可恢复；
+- **不做跨存储自动搬迁**：在主导航「代理」中打开 ChatGPT 卡片的「账号存储位置」并切换后端后，立刻写入 `<dshHome>/storages/dsh-chatgpt-subscription-pool-storage.json` 并即时重解析全部号池，原后端中的账号原封不动保留在原处，切回即可恢复；
 - **单凭据文件清理位置**（若卸载前未点击注销需手工清理）：
   - Windows：`%DSH_HOME%\storages\`（默认 `%USERPROFILE%\.dsh\storages\`）下的 `dsh-chatgpt-subscription\oauth.dpapi` 及各线路 `*.dpapi`；
   - macOS：登录钥匙串条目（如 `security delete-generic-password -s dsh-chatgpt-subscription -a oauth`）；
@@ -116,7 +116,7 @@ promptCacheOverrides:
 
 ### 每条线路自己的代理
 
-代理设置**按线路隔离**：在**设置**的**订阅服务**里打开某条线路的卡片，其中的「网络代理」只作用于该线路的对话生成、OAuth 兑换与续期、模型目录同步与额度查询，修改后即时生效。每条线路三选一（未设置时按「系统代理」处理）：
+代理设置**按线路隔离**：在主导航 **代理** 中打开目标线路，选择「设置 → 网络代理」。这里的配置只作用于该线路的对话生成、OAuth 兑换与续期、模型目录同步与额度查询，修改后即时生效。每条线路三选一（未设置时按「系统代理」处理）：
 
 - **系统代理（自动检测）**：Windows 读取注册表 `ProxyEnable` / `ProxyServer`；macOS 读取 `scutil --proxy`；Linux 读取 GNOME `gsettings`（不支持 PAC 脚本）；若均未命中，自动回退读取进程环境变量或 `$DSH_HOME/.env` 中的 `HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY`；
 - **自定义代理**：显式指定代理 URL；

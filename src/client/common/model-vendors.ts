@@ -7,7 +7,7 @@
  * prefix title-cased as its own vendor, and finally the caller's "other" bucket.
  */
 import type { ModelChecklistGroup } from './ModelChecklist.tsx'
-import type { ProviderMarkKey } from '../hub/brand-icons.tsx'
+import { modelBrandMark, type ProviderMarkKey } from '../hub/brand-icons.tsx'
 
 interface VendorSpec {
   key: string
@@ -154,6 +154,11 @@ export function modelVendorGroup(modelId: string, otherLabel: string, options: M
 
   if (prefix !== null) return { key: prefix.toLowerCase(), label: titleCasePrefix(prefix), mark: null }
   return { key: 'other', label: otherLabel, mark: null }
+}
+
+/** Use the model’s own brand first, then its catalog vendor. */
+export function modelRowMark(id: string, name: string, group?: ModelChecklistGroup): ProviderMarkKey | null {
+  return modelBrandMark(id, name) ?? (group ?? modelVendorGroup(id, '')).mark ?? null
 }
 
 /**

@@ -8,10 +8,11 @@
 import { useMemo, useState } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
 import { formatModelDisplayName } from '../../shared/model-display-name.ts'
-import { BrandMark, modelBrandMark, type ProviderMarkKey } from '../hub/brand-icons.tsx'
+import { BrandMark, type ProviderMarkKey } from '../hub/brand-icons.tsx'
 import { useLineDict } from './line-locale.ts'
 import { modelChecklistZh, NS_MODEL_CHECKLIST } from './model-checklist-labels.ts'
-import { modelVendorGroup, type ModelVendorOptions } from './model-vendors.ts'
+import { DetailHint } from './DetailHint.tsx'
+import { modelRowMark, modelVendorGroup, type ModelVendorOptions } from './model-vendors.ts'
 
 export interface ModelChecklistGroup {
   key: string
@@ -24,6 +25,8 @@ export interface ModelChecklistItem {
   name: string
   /** One quiet line under the name (e.g. the context window); omit when none. */
   hint?: string
+  /** Optional long-form facts; opening them must not toggle the model. */
+  details?: string
   /** Short right-aligned value (e.g. a consumption multiplier); omit when none. */
   meta?: string
   enabled: boolean
@@ -101,8 +104,8 @@ function renderOptionRow(
   busy: boolean,
   onToggle: (id: string, enabled: boolean) => void,
 ): React.JSX.Element {
-  const mark = modelBrandMark(item.id, item.name) ?? item.group?.mark ?? null
-  return <button
+  const mark = modelRowMark(item.id, item.name, item.group)
+  const option = <button
     key={item.id}
     type="button"
     role="checkbox"
@@ -121,6 +124,11 @@ function renderOptionRow(
     {item.meta !== undefined ? <span className="dsh-mcl-meta">{item.meta}</span> : null}
     <span className="dsh-mcl-check" aria-hidden="true" dangerouslySetInnerHTML={{ __html: item.enabled ? CHECK_SVG : '' }} />
   </button>
+  if (!item.details) return option
+  return <div key={item.id} className="dsh-mcl-with-details">
+    {option}
+    <DetailHint label={formatModelDisplayName(item.name)}>{item.details}</DetailHint>
+  </div>
 }
 
 export function ModelChecklist({ items: rawItems, busy, onToggle, onToggleAll, onToggleGroup, groupByVendor, labels, footerAction }: Props): React.JSX.Element {

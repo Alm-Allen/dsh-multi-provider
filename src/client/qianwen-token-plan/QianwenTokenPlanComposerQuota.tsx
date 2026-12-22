@@ -18,8 +18,6 @@ const FAILURE_KEYS: Record<QianwenQuotaFailureCode, QianwenLocaleKey> = {
   'cli-timeout': 'quotaCliTimeout',
   'cli-failed': 'quotaCliFailed',
   'cli-no-quota': 'quotaCliNoQuota',
-  'cookie-missing': 'quotaCookieMissing',
-  'cookie-failed': 'quotaCookieFailed',
 }
 
 export interface QianwenComposerBalanceFacts {
@@ -38,7 +36,7 @@ export function selectQianwenComposerBalanceFacts(
   const parts = ['[千问 Token Plan] ' + lookup('composerBalanceLabel') + ' ' + text + ' Credits']
   if (quota.planName !== null) parts.push(lookup('quotaPlan').replace('{plan}', quota.planName))
   if (quota.usedPercent !== null) parts.push(lookup('quotaUsed').replace('{percent}', String(Number(quota.usedPercent.toFixed(2)))))
-  parts.push(quota.source === 'cli' ? lookup('quotaSourceCli') : lookup('quotaSourceCookie'))
+  parts.push(lookup('quotaSourceCli'))
   parts.push(lookup('quotaChecked').replace('{time}', new Date(quota.checkedAt).toLocaleString()))
   parts.push(lookup('composerBalanceRefreshHint'))
   return { text, tooltip: parts.join(' · ') }

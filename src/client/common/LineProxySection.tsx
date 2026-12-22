@@ -21,6 +21,7 @@
  *
  * @module @alm-allen/dsh-multi-provider/client/common/LineProxySection
  */
+import { DetailHint } from './DetailHint.tsx'
 import React, { useCallback, useEffect, useState } from 'react'
 import type {
   ApiEnvelope,
@@ -140,7 +141,7 @@ export function LineProxySection({ line, fetchSnapshot, onSave, idPrefix, snapsh
     <div className="dsha-pref-row">
       <div>
         <strong>{labels.proxyMode}</strong>
-        <p className="dsha-muted">{labels.proxyModeHint}</p>
+        <DetailHint>{labels.proxyModeHint}</DetailHint>
       </div>
       <select
         className="dsha-select"
@@ -162,10 +163,10 @@ export function LineProxySection({ line, fetchSnapshot, onSave, idPrefix, snapsh
       </select>
     </div>
 
-    {mode === 'custom' ? <div className="dsha-context-settings">
+    {mode === 'custom' ? <div className="dsha-pref-row dsha-proxy-field">
       <div>
         <strong>{labels.customProxyUrl}</strong>
-        <p className="dsha-muted">{labels.customProxyUrlHint}</p>
+        <DetailHint>{labels.customProxyUrlHint}</DetailHint>
       </div>
       <div>
         <span className="dsh-codex-proxy-control">
@@ -178,7 +179,7 @@ export function LineProxySection({ line, fetchSnapshot, onSave, idPrefix, snapsh
             aria-label={labels.customProxyUrl}
             onChange={(event) => setCustomDraft(event.currentTarget.value)}
             onKeyDown={(event) => {
-              if (event.key !== 'Enter') return
+              if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
               event.preventDefault()
               saveUrl()
             }}
@@ -200,10 +201,10 @@ export function LineProxySection({ line, fetchSnapshot, onSave, idPrefix, snapsh
       {activeProxy === null ? labels.proxyDirectActive : labels.proxyActiveTemplate.replace('{proxy}', activeProxy)}
     </p>
 
-    <div className="dsha-context-settings" data-proxy-bypass>
+    <div className="dsha-pref-row dsha-proxy-field" data-proxy-bypass>
       <div>
         <strong>{labels.noProxy}</strong>
-        <p className="dsha-muted">{labels.noProxyHint}</p>
+        <DetailHint>{labels.noProxyHint}</DetailHint>
       </div>
       <div>
         <span className="dsh-codex-proxy-control">
@@ -216,7 +217,7 @@ export function LineProxySection({ line, fetchSnapshot, onSave, idPrefix, snapsh
             aria-label={labels.noProxy}
             onChange={(event) => setNoProxyDraft(event.currentTarget.value)}
             onKeyDown={(event) => {
-              if (event.key !== 'Enter') return
+              if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
               event.preventDefault()
               saveBypass()
             }}

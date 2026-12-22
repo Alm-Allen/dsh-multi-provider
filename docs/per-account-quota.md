@@ -11,7 +11,7 @@
 - 账号切换后旧数字仍留在页面上，看起来像新账号的（部分线路的路由里为此专门写了注释并 `clearCachedQuota()`）；
 - 多账号用户最需要的信息——「哪个号快用完了」——根本无法表达。
 
-因此：**每个账号的进度条画在它自己的账号卡片里**，页面级区块只保留没有「按账号进度条」可放的事实。
+因此，支持逐账号额度展示的线路把进度条放在对应账号卡片里。WorkBuddy 自 2.2.0 起不再在详情页展示积分；可在对话输入区查看和刷新当前使用账号的积分余额。
 
 ## 2. 契约
 
@@ -81,7 +81,7 @@ interface PoolAccountQuotaWindowDto {
 - 新增 `src/client/common/account-quota.tsx`：`AccountQuota`（标签 + 进度条 + 百分比 + 重置时刻 + 快照时刻）、`formatQuotaPercent`、`formatQuotaReset`（**一律相对时间**：分钟/小时/天，走 `Intl.RelativeTimeFormat`，共享卡片因此天生双语；早前「近处相对、远处日期」的写法已取消，因为同一列里两种口径会读成两件事）、`quotaWindowLabel`（线路标签 → 长度命名 → 兜底名）、`formatQuotaSnapshot`（非当天才显示日期）。
 - `AccountPoolSection` 在账号详情之后渲染该组件；`showQuota` 由线路声明「本线路是否有配额概念」，`anyQuota`（任一兄弟账号有快照）决定未读账号是否显示占位句。Ollama 不传 `showQuota`，因此不会长出无意义的占位行。
 - 配色与页面级进度条同语言：`data-level` 的 normal/warning(≥80)/danger(≥95)，`role="progressbar"` + `aria-valuenow`，`aria-label` 带「已用」。
-- 页面级配额区块（有配额概念的线路）：**去掉进度条**，保留 credits/月消费/额外用量/重置卡/错误/陈旧/更新时间等事实，并加一行共享说明 `quotaFactsScope`（「以下为当前账号的配额事实；每个账号自己的进度显示在它的账号卡片里」）。claude 的逐窗口事实（已用/剩余/重置倒计时/来源）随其进度条一起移入账号行。
+- 页面级配额区块（有配额概念的线路）：**去掉进度条**，保留 credits/月消费/额外用量/重置卡/错误/陈旧/更新时间等事实，将统计口径收进标题旁的提示图标，复用 `quotaFactsScope`（「以下为当前账号的配额事实；每个账号自己的进度显示在它的账号卡片里」）。claude 的逐窗口事实（已用/剩余/重置倒计时/来源）随其进度条一起移入账号行。
 - 新增共享标签键（`account-pool-labels.ts`，各线路 spread 自动获得）：`accountQuota`、`quotaNone`、`quotaSnapshot`、`quotaResets`、`quotaExhausted`、`quotaWindow`、`quotaUsed`、`quotaFactsScope`、`composerLabel`（composer 徽标的前缀词「额度」，原先各线路写死，现随语言切换）。
 - **共享标签不得被线路本地同名键覆盖。** 各线路的 locale 是 `...accountPoolZh` 展开的，线路自己定义同名键会静默胜出，共享卡片于是拿到「本线路的措辞 + 卡片永远不会填的占位符」——minimax 的 `quotaUsed: '已用 {percent}%'` 就是这样进了账号行进度条的 aria-label（读屏念成「…25% 已用 {percent}%」）。已把该本地键改名为 `quotaUsedShare`，并加了 `test/account-quota-labels.test.ts` 跨 6 条线路（含中英）钉住：共享配额键在每个 tab 里都必须等于共享字典的值。
 - **标签表必须用对象字面量声明**（ChatGPT 与 MiniMax 两处按 key 手工装配）：漏键会变成编译错误，而不是运行时的 `undefined.replace`。

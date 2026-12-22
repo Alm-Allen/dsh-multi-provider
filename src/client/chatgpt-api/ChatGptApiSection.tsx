@@ -1,3 +1,4 @@
+import { DetailHint, accountHelp, detailText } from '../common/DetailHint.tsx'
 import React from 'react'
 import {
   CHATGPT_API_CACHE_TTLS,
@@ -68,9 +69,9 @@ export function ChatGptApiSection(props: ChatGptApiSectionProps = {}): React.JSX
     ? Math.round((cache.cachedTokens / cache.measuredInputTokens) * 100) + '%'
     : t.cacheNoData
   return <div className="dsha-page dshgpt-page" data-provider="chatgpt-api">
-    <p className="dsha-muted">{t.pageDesc}</p>
 
     <AccountPoolSection<ChatGptApiAccountSummaryDto>
+      description={accountHelp(t, status, false, t.keyHint)}
       accounts={accounts}
       activeAccountId={status?.activeAccountId}
       rotationStrategy={status?.rotationStrategy ?? 'sequential'}
@@ -82,7 +83,7 @@ export function ChatGptApiSection(props: ChatGptApiSectionProps = {}): React.JSX
       onClearCooldown={id => void view.accountAction('clear-cooldown', id)}
       onRelogin={id => { const account = accounts.find(entry => entry.id === id); if (account) view.openEditAccount(account) }}
       onSetStrategy={strategy => void view.setStrategy(strategy)}
-      omitDetails={['email', 'expires']}
+      omitDetails={['email']}
       renderDetails={entry => <span>{t.endpoint}: {entry.baseUrl}</span>}
       renderAccountActions={entry => <>
         <button className="dsha-btn" disabled={busy !== null} onClick={() => view.openEditAccount(entry)}>{t.editAccount}</button>
@@ -96,33 +97,29 @@ export function ChatGptApiSection(props: ChatGptApiSectionProps = {}): React.JSX
           <button className="dsha-btn" disabled={busy !== null} onClick={() => view.setEndpointDraft(status?.defaultBaseUrl ?? CHATGPT_API_DEFAULT_BASE_URL)}>{t.restoreEndpoint}</button>
         </div></div>
         {view.endpointError !== null && <p className="dsha-error dshgpt-endpoint-error" role="alert">{t[ENDPOINT_ERROR_KEYS[view.endpointError]]}</p>}
-        <p className="dsha-muted">{t.keyHint}</p>
         <div className="dshgpt-key-row">
           <input className="dsha-select" type="password" autoComplete="off" aria-label={t.keySection} placeholder={view.editingAccountId === null ? t.keyPlaceholder : t.keyKeepPlaceholder} value={view.keyValue} disabled={busy !== null} onChange={event => view.setKeyValue(event.currentTarget.value)} onKeyDown={event => { if (event.key === 'Enter') void view.saveAccount() }} />
           <button className="dsha-btn dsha-btn-primary" disabled={busy !== null || (view.editingAccountId === null && view.keyValue.trim() === '')} onClick={() => void view.saveAccount()}>{busy === 'account' ? t.savingKey : t.saveAccount}</button>
           <button className="dsha-btn" disabled={busy !== null} onClick={view.cancelAccountForm}>{t.cancel}</button>
         </div>
       </div>}
-      <p className="dsha-muted">{status?.serving === false && status.conflict ? t.routeConflict.replace('{detail}', status.conflict) : t.routeOwned}</p>
+      {status?.serving === false && status.conflict && <p className="dsha-notice" role="alert">{t.routeConflict.replace('{detail}', status.conflict)}</p>}
       {view.connection !== null && <p className={view.connection.connected ? 'dsha-muted' : 'dsha-notice'}>{view.connection.connected
         ? t.connectionOk + SEPARATOR + t.latency.replace('{ms}', String(view.connection.latencyMs)) + SEPARATOR + t.modelCount.replace('{count}', String(view.connection.modelCount))
         : t.connectionFailed + ': ' + (view.connection.error ?? DASH)}</p>}
     </AccountPoolSection>
 
-    <section className="dsha-group dshgpt-models">
-      <div className="dsha-grouphead"><h3>{t.modelsSection}</h3><div className="dsha-actions"><button className="dsha-btn" disabled={busy !== null || !status?.authenticated} onClick={() => void view.refreshCatalog()}>{busy === 'catalog' ? t.refreshingCatalog : t.refreshCatalog}</button></div></div>
-      <p className="dsha-muted dsha-models-hint">{t.modelsHint}</p>
+    <section className="dsha-group dshgpt-models" data-hub-detail-category="models">
+      <div className="dsha-grouphead"><h3>{t.modelsSection}</h3><DetailHint className="dsha-models-hint">{[t.modelsHint, t.selectionHint].join('\n\n')}</DetailHint><div className="dsha-actions"><button className="dsha-btn" disabled={busy !== null || !status?.authenticated} onClick={() => void view.refreshCatalog()}>{busy === 'catalog' ? t.refreshingCatalog : t.refreshCatalog}</button></div></div>
       {status?.catalog.error && <p className="dsha-notice">{t.catalogError}: {status.catalog.error}</p>}
       {status?.catalog.state === 'stale' && <p className="dsha-muted">{t.catalogStale}</p>}
       {models.length === 0
         ? <div className="dsha-empty">{status?.authenticated ? t.catalogLoading : t.catalogEmpty}</div>
         : <ModelChecklist items={models.map(model => ({ id: model.id, name: model.name, hint: model.hint, enabled: model.enabled }))} busy={busy !== null} onToggle={view.toggleModel} onToggleAll={view.setAllModels} groupByVendor labels={{ selectAll: t.selectAll, clearAll: t.clearAll, list: t.modelsSection }} />}
-      <p className="dsha-muted">{t.selectionHint}</p>
     </section>
 
     <section className="dsha-group dshgpt-cache">
-      <div className="dsha-grouphead"><h3>{t.cacheSection}</h3></div>
-      <p className="dsha-muted">{t.cacheHint}</p>
+      <div className="dsha-grouphead"><h3>{t.cacheSection}</h3><DetailHint>{t.cacheHint}</DetailHint></div>
       <div className="dsha-row"><span className="dsha-label">{t.cacheHitRate}</span><span className="dsha-value">{cacheHitRate}</span></div>
       <div className="dsha-row"><span className="dsha-label">{t.cacheReadTokens}</span><span className="dsha-value">{cache === undefined ? DASH : formatTokenCount(cache.cachedTokens)}</span></div>
       <div className="dsha-row"><span className="dsha-label">{t.cacheWriteTokens}</span><span className="dsha-value">{cache === undefined ? DASH : formatTokenCount(cache.cacheWriteTokens)}</span></div>
@@ -131,29 +128,27 @@ export function ChatGptApiSection(props: ChatGptApiSectionProps = {}): React.JSX
 
     <section className="dsha-group dshgpt-reasoning">
       <div className="dsha-grouphead"><h3>{t.reasoningSection}</h3></div>
-      <div className="dsha-pref-row"><div><strong>{t.defaultEffort}</strong><p className="dsha-muted">{t.effortHint}</p></div><select className="dsha-select" aria-label={t.defaultEffort} value={status?.defaultReasoningEffort ?? ''} disabled={busy !== null} onChange={event => { const value = event.currentTarget.value; void view.setDefaultEffort(isChatGptApiReasoningEffort(value) ? value : null).catch(() => undefined) }}>
+      <div className="dsha-pref-row"><div><strong>{t.defaultEffort}</strong><DetailHint>{t.effortHint}</DetailHint></div><select className="dsha-select" aria-label={t.defaultEffort} value={status?.defaultReasoningEffort ?? ''} disabled={busy !== null} onChange={event => { const value = event.currentTarget.value; void view.setDefaultEffort(isChatGptApiReasoningEffort(value) ? value : null).catch(() => undefined) }}>
         <option value="">{t.effortDefault}</option>{CHATGPT_API_REASONING_EFFORTS.map(effort => <option key={effort} value={effort}>{t[EFFORT_KEYS[effort]]}</option>)}
       </select></div>
-      <div className="dsha-pref-row"><div><strong>{t.reasoningSummary}</strong><p className="dsha-muted">{t.summaryHint}</p></div><select className="dsha-select" aria-label={t.reasoningSummary} value={status?.reasoningSummary ?? ''} disabled={busy !== null} onChange={event => { const value = event.currentTarget.value; void view.setSummary(isChatGptApiReasoningSummary(value) ? value : null).catch(() => undefined) }}>
+      <div className="dsha-pref-row"><div><strong>{t.reasoningSummary}</strong><DetailHint>{t.summaryHint}</DetailHint></div><select className="dsha-select" aria-label={t.reasoningSummary} value={status?.reasoningSummary ?? ''} disabled={busy !== null} onChange={event => { const value = event.currentTarget.value; void view.setSummary(isChatGptApiReasoningSummary(value) ? value : null).catch(() => undefined) }}>
         <option value="">{t.summaryDefault}</option>{CHATGPT_API_REASONING_SUMMARIES.map(summary => <option key={summary} value={summary}>{t[SUMMARY_KEYS[summary]]}</option>)}
       </select></div>
     </section>
 
     <section className="dsha-group dshgpt-options">
-      <div className="dsha-grouphead"><h3>{t.optionsSection}</h3></div>
-      <p className="dsha-muted">{t.optionsHint}</p>
-      <div className="dsha-pref-row"><div><strong>{t.cacheTtl}</strong><p className="dsha-muted">{t.cacheTtlHint}</p></div><select className="dsha-select" aria-label={t.cacheTtl} value={status?.cacheTtl ?? 'auto'} disabled={busy !== null || status === null} onChange={event => { const value = event.currentTarget.value; if (isChatGptApiCacheTtl(value)) void view.setCacheTtl(value).catch(() => undefined) }}>
+      <div className="dsha-grouphead"><h3>{t.optionsSection}</h3><DetailHint>{t.optionsHint}</DetailHint></div>
+      <div className="dsha-pref-row"><div><strong>{t.cacheTtl}</strong><DetailHint>{t.cacheTtlHint}</DetailHint></div><select className="dsha-select" aria-label={t.cacheTtl} value={status?.cacheTtl ?? 'auto'} disabled={busy !== null || status === null} onChange={event => { const value = event.currentTarget.value; if (isChatGptApiCacheTtl(value)) void view.setCacheTtl(value).catch(() => undefined) }}>
         {CHATGPT_API_CACHE_TTLS.map(ttl => <option key={ttl} value={ttl}>{t[CACHE_TTL_KEYS[ttl]]}</option>)}
       </select></div>
-      <div className="dsha-pref-row"><div><strong>{t.verbosity}</strong><p className="dsha-muted">{t.verbosityHint}</p></div><select className="dsha-select" aria-label={t.verbosity} value={status?.verbosity ?? ''} disabled={busy !== null || status === null} onChange={event => { const value = event.currentTarget.value; void view.setVerbosity(isChatGptApiVerbosity(value) ? value : null).catch(() => undefined) }}>
+      <div className="dsha-pref-row"><div><strong>{t.verbosity}</strong><DetailHint>{t.verbosityHint}</DetailHint></div><select className="dsha-select" aria-label={t.verbosity} value={status?.verbosity ?? ''} disabled={busy !== null || status === null} onChange={event => { const value = event.currentTarget.value; void view.setVerbosity(isChatGptApiVerbosity(value) ? value : null).catch(() => undefined) }}>
         <option value="">{t.verbosityDefault}</option>{CHATGPT_API_VERBOSITIES.map(verbosity => <option key={verbosity} value={verbosity}>{t[VERBOSITY_KEYS[verbosity]]}</option>)}
       </select></div>
-      <div className="dsha-pref-row"><div><strong>{t.fastMode}</strong><p className="dsha-muted">{t.fastModeHint}</p></div><input type="checkbox" aria-label={t.fastMode} checked={status?.fastMode === true} disabled={busy !== null || status === null} onChange={event => void view.setFastMode(event.currentTarget.checked).catch(() => undefined)} /></div>
-      <div className="dsha-pref-row"><div><strong>{t.serverCompaction}</strong><p className="dsha-muted">{t.serverCompactionHint}</p></div><input type="checkbox" aria-label={t.serverCompaction} checked={status?.serverCompaction === true} disabled={busy !== null || status === null} onChange={event => void view.setServerCompaction(event.currentTarget.checked).catch(() => undefined)} /></div>
-      <details className="dshgpt-details"><summary>{t.moreNotes}</summary><p>{t.fastModeNote}</p><p>{t.serverCompactionNote}</p></details>
+      <div className="dsha-pref-row"><div><strong>{t.fastMode}</strong><DetailHint>{detailText(t.fastModeHint, t.fastModeNote)}</DetailHint></div><input type="checkbox" role="switch" className="dsha-switch" aria-label={t.fastMode} checked={status?.fastMode === true} disabled={busy !== null || status === null} onChange={event => void view.setFastMode(event.currentTarget.checked).catch(() => undefined)} /></div>
+      <div className="dsha-pref-row"><div><strong>{t.serverCompaction}</strong><DetailHint>{detailText(t.serverCompactionHint, t.serverCompactionNote)}</DetailHint></div><input type="checkbox" role="switch" className="dsha-switch" aria-label={t.serverCompaction} checked={status?.serverCompaction === true} disabled={busy !== null || status === null} onChange={event => void view.setServerCompaction(event.currentTarget.checked).catch(() => undefined)} /></div>
     </section>
 
-    <section className="dsha-group dshgpt-context dsha-context-group">
+    <section className="dsha-group dshgpt-context dsha-context-group" data-hub-detail-category="models">
 
       <ContextWindowEditor title={t.contextSection} hint={t.contextHint}
         rows={enabledModels.map(model => ({

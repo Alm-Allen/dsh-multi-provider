@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import { NS } from './locales.ts'
 import type { HubProviderSummaryDto } from '../shared/hub-contracts.ts'
@@ -6,7 +6,6 @@ import { formatPoolLabel } from './common/account-pool-labels.ts'
 import { HubOverview, fetchOverview } from './hub/HubOverview.tsx'
 import { hubCardName, hubProviderDescriptor, HUB_PROVIDERS } from './hub/providers.tsx'
 import { BrandTile, type HubProviderId } from './hub/brand-icons.tsx'
-import { installSettingHints } from './hub/setting-hints.ts'
 import { classifyDetailGroups, type DetailCategory } from './hub/detail-categories.ts'
 
 type Props = PropsLocale<typeof NS> & {
@@ -100,36 +99,25 @@ export function ProviderHubSection({ t, onModelChange }: Props): React.JSX.Eleme
     return () => { live = false }
   }, [pane])
 
-  useEffect(() => {
-    if (pane.view !== 'detail' || detailBodyRef.current === null) return
-    return installSettingHints(detailBodyRef.current)
-  }, [pane])
-
-  useEffect(() => {
-    if (pane.view !== 'detail' || detailBodyRef.current === null) {
+  useLayoutEffect(() => {
+    const root = detailBodyRef.current
+    if (pane.view !== 'detail' || root === null) {
       setDetailCategories([])
       setActiveDetailCategory(null)
       return
     }
-    const root = detailBodyRef.current
     const scan = (): void => {
-      const next = classifyDetailGroups(root)
-      setDetailCategories((previous) => previous.length === next.length && previous.every((item, index) => item === next[index]) ? previous : next)
-      setActiveDetailCategory((current) => current !== null && next.includes(current) ? current : (next[0] ?? null))
+      const next = classifyDetailGroups(root, activeDetailCategory)
+      setDetailCategories(previous => previous.length === next.length && previous.every((key, i) => key === next[i]) ? previous : next)
+      if (activeDetailCategory === null || !next.includes(activeDetailCategory)) setActiveDetailCategory(next[0] ?? null)
     }
     scan()
-    const observer = new MutationObserver(scan)
-    observer.observe(root, { childList: true, subtree: true, characterData: true })
-    return () => { observer.disconnect() }
-  }, [pane])
-
-  useEffect(() => {
-    const root = detailBodyRef.current
-    if (pane.view !== 'detail' || root === null || activeDetailCategory === null) return
-    for (const group of root.querySelectorAll<HTMLElement>('.dsha-page > .dsha-group')) {
-      group.hidden = group.dataset.hubDetailCategory !== activeDetailCategory
-    }
-  }, [pane, activeDetailCategory, detailCategories])
+    const observer = new MutationObserver(records => {
+      if (records.some(({ target }) => target === root || (target instanceof Element && target.classList.contains('dsha-page')))) scan()
+    })
+    observer.observe(root, { childList: true, subtree: true })
+    return () => observer.disconnect()
+  }, [pane, activeDetailCategory])
 
   if (pane.view === 'overview') {
     return <section className="dsh-codex-page" aria-label={t('hubTitle')}>
@@ -181,9 +169,8 @@ export function ProviderHubSection({ t, onModelChange }: Props): React.JSX.Eleme
         </nav>
       </aside>
       <div className="dsh-hub-detail-main">
-        <div className="dsh-hub-detail-crumb">{t('hubBack')}<span aria-hidden="true"> / </span>{displayName}</div>
         <div className="dsh-hub-detail-mainhead">
-          <h1 className="dsh-hub-detail-main-title">{displayName}</h1>
+          <h1 className="dsh-hub-detail-main-title">{activeDetailCategory ? t(DETAIL_CATEGORY_LABEL_KEYS[activeDetailCategory]) : displayName}</h1>
           {canToggle && <button type="button" className="dsh-hub-switch" role="switch" aria-checked={detailSummary.enabled} aria-label={formatPoolLabel(t(detailSummary.enabled ? 'hubSwitchOff' : 'hubSwitchOn'), { name: displayName })} onClick={toggleDetail} />}
         </div>
         <div ref={detailBodyRef} className="dsh-hub-detail-body">

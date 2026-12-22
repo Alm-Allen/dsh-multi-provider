@@ -203,7 +203,6 @@ export const zh = {
   'copilot.nothingToSend': '没有可发送给 {provider} 的内容。',
   'qwen.notConfigured': '请先在设置页配置 Qwen Token Plan API Key。',
   'qwen.invalidApiKey': 'Qwen Token Plan API Key 为空或长度无效。',
-  'qwen.invalidConsoleCookie': '控制台 Cookie 为空、过长或包含换行符。',
   'qwen.loginStartFailed': '无法发起官方 Qwen 登录：请检查网络后重试。',
   'qwen.loginFailed': '官方 Qwen 登录未完成，请重新发起。',
   'qwen.responseMissingChoices': '千问上游应答缺少 choices。',

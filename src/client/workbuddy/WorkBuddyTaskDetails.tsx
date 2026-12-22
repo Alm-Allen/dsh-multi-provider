@@ -1,3 +1,5 @@
+import { useState } from 'react'
+import { WorkBuddyDialog } from './WorkBuddyDialog.tsx'
 import type { WorkBuddyAccountSummaryDto, WorkBuddyAutomationTaskSnapshot, WorkBuddyGrowthTaskDto } from '../../shared/workbuddy-contracts.ts'
 import type { zh } from './locales.ts'
 
@@ -20,45 +22,56 @@ function taskStatus(task: WorkBuddyGrowthTaskDto, t: typeof zh): string {
 }
 
 export function WorkBuddyTaskDetails({ snapshot, error, busy, accounts, labels: t, onLoad }: WorkBuddyTaskDetailsProps) {
-  const accountNames = new Map(accounts.map((account) => [account.id, account.alias || account.nickname || account.id]))
+  const [open, setOpen] = useState(false)
+  const accountNames = new Map(accounts.map(account => [account.id, account.alias || account.nickname || account.id]))
+  const showTasks = () => {
+    setOpen(true)
+    if (snapshot === null && !busy) void onLoad(false)
+  }
+
   return (
-    <details
-      className="dsh-wb-details"
-      data-testid="workbuddy-task-progress"
-      onToggle={(event) => {
-        if (event.currentTarget.open && snapshot === null && !busy) void onLoad(false)
-      }}
-    >
-      <summary>{t.taskProgress}</summary>
-      <p className="dsha-muted">{t.taskProgressHint}</p>
-      <div className="dsha-actions">
-        <button className="dsha-btn" disabled={busy} onClick={() => void onLoad(true)}>
-          {busy ? t.taskRefreshing : t.taskRefresh}
-        </button>
-      </div>
-      {error !== null ? <p className="dsha-notice" role="alert">{error}</p> : null}
-      {snapshot === null && busy ? <div className="dsha-empty">{t.taskRefreshing}</div> : null}
-      {snapshot?.accounts.map((account) => (
-        <div className="dsh-wb-task-account" key={account.accountId}>
-          <div className="dsh-wb-task-account-head">
-            <strong>{accountNames.get(account.accountId) ?? account.accountId}</strong>
-            <span className="dsha-muted">{t.taskFetchedAt.replace('{time}', new Date(account.fetchedAt).toLocaleString())}</span>
-          </div>
-          {account.error !== undefined ? <p className="dsha-notice">{account.stale === true ? t.taskStale : ''}{account.error}</p> : null}
-          {account.tasks.length === 0 && account.error === undefined ? <div className="dsha-empty">{t.taskEmpty}</div> : null}
-          {account.tasks.map((task) => (
-            <div className="dsh-wb-task-row" key={task.code}>
-              <div>
-                <strong>{task.name ?? task.code}</strong>{task.name !== null ? <span className="dsha-muted"> · {task.code}</span> : null}
-                <div className="dsha-muted">
-                  {task.current !== null && task.target !== null ? `${task.current}/${task.target} · ` : ''}{taskStatus(task, t)}
-                </div>
-                {task.claimError !== undefined ? <div className="dsha-notice">{task.claimError}</div> : null}
+    <>
+      <button type="button" className="dsha-btn" aria-haspopup="dialog" aria-expanded={open} onClick={showTasks}>
+        {t.taskProgress}
+      </button>
+      {open && (
+        <WorkBuddyDialog
+          title={t.taskProgress}
+          closeLabel={t.taskClose}
+          hint={t.taskProgressHint}
+          onClose={() => setOpen(false)}
+          action={
+            <button type="button" className="dsha-btn" disabled={busy} onClick={() => void onLoad(true)}>
+              {busy ? t.taskRefreshing : t.taskRefresh}
+            </button>
+          }
+        >
+          {snapshot?.accounts.length === 0 && !busy && !error && <div className="dsha-empty">{t.taskEmpty}</div>}
+          {error !== null ? <p className="dsha-notice" role="alert">{error}</p> : null}
+          {snapshot === null && busy ? <div className="dsha-empty">{t.taskRefreshing}</div> : null}
+          {snapshot?.accounts.map((account) => (
+            <div className="dsh-wb-task-account" key={account.accountId}>
+              <div className="dsh-wb-task-account-head">
+                <strong>{accountNames.get(account.accountId) ?? account.accountId}</strong>
+                <span className="dsha-muted">{t.taskFetchedAt.replace('{time}', new Date(account.fetchedAt).toLocaleString())}</span>
               </div>
+              {account.error !== undefined ? <p className="dsha-notice">{account.stale === true ? t.taskStale : ''}{account.error}</p> : null}
+              {account.tasks.length === 0 && account.error === undefined ? <div className="dsha-empty">{t.taskEmpty}</div> : null}
+              {account.tasks.map((task) => (
+                <div className="dsh-wb-task-row" key={task.code}>
+                  <div>
+                    <strong>{task.name ?? task.code}</strong>{task.name !== null ? <span className="dsha-muted"> · {task.code}</span> : null}
+                    <div className="dsha-muted">
+                      {task.current !== null && task.target !== null ? `${task.current}/${task.target} · ` : ''}{taskStatus(task, t)}
+                    </div>
+                    {task.claimError !== undefined ? <div className="dsha-notice">{task.claimError}</div> : null}
+                  </div>
+                </div>
+              ))}
             </div>
           ))}
-        </div>
-      ))}
-    </details>
+        </WorkBuddyDialog>
+      )}
+    </>
   )
 }

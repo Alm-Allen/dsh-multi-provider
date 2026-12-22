@@ -1,16 +1,8 @@
-// @vitest-environment jsdom
-/**
- * Layout tests for the Kimi capability table.
- *
- * The first revision rendered capability prose inline beside each model name,
- * which stretched the name column and misaligned the descriptions. These pin
- * the structure that replaced it: one column per capability, short tags, and a
- * per-model hover carrying the detail.
- */
-import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import type { KimiCodeModelOption } from '../src/shared/kimi-code-contracts.ts'
-import { KimiModelCapabilities } from '../src/client/kimi-code/KimiModelCapabilities.tsx'
+import { kimiChecklistItem } from '../src/client/kimi-code/labels.ts'
+import { KIMI_CODE_MODELS } from '../src/host/kimi-code/model-catalog.ts'
+import { en, zh } from '../src/client/kimi-code/locales.ts'
 
 function model(overrides: Partial<KimiCodeModelOption> = {}): KimiCodeModelOption {
   return {
@@ -33,98 +25,47 @@ function model(overrides: Partial<KimiCodeModelOption> = {}): KimiCodeModelOptio
   }
 }
 
-describe('Kimi capability table', () => {
-  it('renders one row per model with a column for each capability', () => {
-    const html = renderToStaticMarkup(<KimiModelCapabilities models={[
-      model(),
-      model({ id: 'k3-256k', name: 'K3 (256K)', supportsVideo: false }),
-    ]} />)
-    // Four columns: name, multimodal, dynamic tools, notes.
-    expect((html.match(/<th>/g) ?? [])).toHaveLength(4)
-    expect((html.match(/<tr>/g) ?? [])).toHaveLength(3)
+describe('Kimi model checklist capabilities', () => {
+  it.each(KIMI_CODE_MODELS)('localizes the built-in $id description and thinking levels', ({ id, description }) => {
+    const option = model({ id, description, reasoningEfforts: ['low', 'high', 'max'], defaultReasoningEffort: 'high' })
+    const details = kimiChecklistItem(option, zh).details
+    expect(details).toMatch(/^[\u4e00-\u9fffK]/)
+    expect(details).not.toContain(description)
+    expect(details).toContain('思考档位：低 / 高 / 最高')
+    expect(details).toContain('默认思考档位：高')
+    expect(kimiChecklistItem(option, en).details).toContain(description)
   })
 
-  it('uses short tags and no explanatory prose anywhere', () => {
-    const html = renderToStaticMarkup(<KimiModelCapabilities models={[model()]} />)
-    expect(html).toContain('dsha-cap-on')
-    // The table explains itself through its columns; a paragraph of prose here
-    // was removed on request, and long text must not creep back into a cell.
-    expect(html).not.toContain('dsha-cap-hint')
-    expect(html).not.toContain('前缀缓存')
-    expect(html).not.toContain('dynamically_loaded_tools')
+  it('keeps comparable facts in the hint, and prose and input caps in details', () => {
+    const item = kimiChecklistItem(model({ maxInputTokens: 200000 }), zh)
+    expect(item.hint).toContain('仅图片')
+    expect(item.hint).toContain('动态工具')
+    expect(item.hint).toContain('额度倍率 2x')
+    expect(item.hint).toContain('Moderato')
+    expect(item.hint).not.toContain('Flagship model')
+    expect(item.details).toContain('Flagship model')
+    expect(item.details).toContain('200000')
   })
 
-  it('states the media tag on every row and the dynamic-tool tag only where declared', () => {
-    const html = renderToStaticMarkup(<KimiModelCapabilities models={[
-      model({ id: 'highspeed', name: 'HighSpeed', supportsVideo: true, supportsDynamicTools: false }),
-      model({ id: 'k3-256k', name: 'K3 (256K)', supportsVideo: false, supportsDynamicTools: true }),
-    ]} />)
-    // Counted inside the body only: the column headers reuse two of these
-    // labels, so a whole-document count would over-report them.
-    const body = html.slice(html.indexOf('<tbody>'))
-    // Video is not offered on this line at all, so the media column states the
-    // one capability every shipped model has: image input.
-    expect((body.match(/>仅图片</g) ?? [])).toHaveLength(2)
-    expect((body.match(/>动态工具</g) ?? [])).toHaveLength(1)
-    expect((body.match(/>—</g) ?? [])).toHaveLength(1)
+  it('preserves an unfamiliar default level from a live catalog', () => {
+    const item = kimiChecklistItem(model({ defaultReasoningEffort: 'ultra' }), zh)
+    expect(item.details).toContain('默认思考档位：Ultra')
   })
 
-  it('keeps wire, effort and plan facts in the hover title, not the cells', () => {
-    const html = renderToStaticMarkup(<KimiModelCapabilities models={[
-      model({ defaultReasoningEffort: 'high' }),
-    ]} />)
-    const title = /title="([^"]*)"/.exec(html)?.[1] ?? ''
-    expect(title).toContain('k3')
-    expect(title).toContain('Moderato')
-    expect(title).toContain('默认思考档位: High')
+  it('does not invent tool support or a price for an unpublished model', () => {
+    const item = kimiChecklistItem(model({ description: null, supportsDynamicTools: false, supportsToolUse: false, quotaMultiplier: null }), zh)
+    expect(item.hint).toContain(zh.capNoTools)
+    expect(item.hint).not.toContain(zh.capDynamicTools)
+    expect(item.hint).toContain('额度倍率 未公布')
+    expect(item.details).not.toContain('null')
   })
 
-  it('marks a thinking-only model and states the 400 behind the missing level', () => {
-    const html = renderToStaticMarkup(<KimiModelCapabilities models={[
-      model({
-        id: 'k3.1-pro',
-        name: 'K3.1 Pro',
-        thinkingType: 'only',
-        reasoningEfforts: ['low', 'high', 'max'],
-        defaultReasoningEffort: 'max',
-      }),
-    ]} />)
-    const title = /title="([^"]*)"/.exec(html)?.[1] ?? ''
-    expect(title).toContain('只支持思考')
-    // The ladder is read from the model, not assumed from the wire or the id.
-    expect(title).toContain('档位 Low / High / Max')
-    expect(title).toContain('默认思考档位: Max')
-    expect(html).toContain('只支持思考」的模型不能关闭思考')
-    expect(html).toContain('400')
-  })
-
-  it('renders an empty notes cell rather than the word null', () => {
-    const html = renderToStaticMarkup(<KimiModelCapabilities models={[model({ description: null })]} />)
-    expect(html).not.toContain('null')
-  })
-
-  it('states the quota multiplier for a model the registry knows', () => {
-    const html = renderToStaticMarkup(<KimiModelCapabilities models={[model({ quotaMultiplier: 2 })]} />)
-    // The cost fact belongs in the notes cell so it can be compared down a
-    // column; the same value also rides along in the hover title.
-    expect(html).toContain('额度倍率 2x')
-    expect(/title="([^"]*)"/.exec(html)?.[1] ?? '').toContain('额度倍率: 2x')
-  })
-
-  it('states an unpublished multiplier rather than leaving the cell blank', () => {
-    // The live catalog publishes no multiplier, so a model it adds is reported
-    // as unknown. Rendering a guessed 1x would understate a 2x model on the one
-    // page whose whole purpose is telling the user what costs more — but a cell
-    // with no cost line at all reads as a row the table skipped, so the absence
-    // is named. The facts hover keeps its shape and does not repeat it.
-    const html = renderToStaticMarkup(<KimiModelCapabilities models={[model({ quotaMultiplier: null })]} />)
-    // Its own line, in the tertiary class a value that is NOT published gets
-    // rather than the primary class a real multiplier gets: stated, but never
-    // dressed up as a number.
-    expect(html).toContain('<div class="dsha-cap-off">额度倍率 未公布</div>')
-    expect(html).not.toMatch(/额度倍率\s*\d/)
-    const title = /title="([^"]*)"/.exec(html)?.[1] ?? ''
-    expect(title).not.toContain('额度倍率')
-    expect(title).not.toContain('未公布')
+  it('explains thinking-only restrictions and the supported effort ladder per model', () => {
+    const item = kimiChecklistItem(model({ thinkingType: 'only', reasoningEfforts: ['none', 'low', 'high', 'max'], defaultReasoningEffort: 'max' }), zh)
+    expect(item.hint).toContain(zh.capThinkingOnly)
+    expect(item.details).toContain('思考档位：低 / 高 / 最高')
+    expect(item.details).toContain('默认思考档位：最高')
+    expect(item.details).toContain('400')
+    expect(kimiChecklistItem(model(), zh).details).not.toContain('400')
   })
 })

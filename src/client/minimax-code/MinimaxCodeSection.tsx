@@ -6,6 +6,7 @@
  * JSX below reads. The two files are the split of a single 915-line component —
  * the behaviour is unchanged, and this one should stay render-shaped.
  */
+import { DetailHint } from '../common/DetailHint.tsx'
 import React from 'react'
 import {
   MINIMAX_CODE_REASONING_EFFORTS,
@@ -30,23 +31,6 @@ function thinkingLabel(mode: MinimaxCodeModelOption['thinking'], t: Translate): 
   if (mode === 'always-on') return t('thinkingAlwaysOn')
   if (mode === 'forced-effort') return t('thinkingForced')
   return t('thinkingToggle')
-}
-
-/**
- * Minutes still left on the access token, or null once it has run out.
- *
- * MiniMax Code's token lives about ONE HOUR — measured, not the day an earlier
- * note assumed — so minutes are the unit the card reports: hours would turn the
- * whole remaining life into a single digit and hide the point at which the Host
- * renews the credential. One decimal is kept, so a countdown that is running
- * out reads as 0.4 rather than as nothing; below one minute the token is
- * treated as already gone.
- */
-export function remainingMinutes(expiresAtMs: number | undefined): string | null {
-  if (expiresAtMs === undefined || !Number.isFinite(expiresAtMs) || expiresAtMs <= 0) return null
-  const minutes = (expiresAtMs - Date.now()) / 60_000
-  if (minutes < 1) return null
-  return minutes.toFixed(1)
 }
 
 export function MinimaxCodeSection({ onModelChange }: MinimaxCodeSectionProps): React.JSX.Element {
@@ -76,14 +60,13 @@ export function MinimaxCodeSection({ onModelChange }: MinimaxCodeSectionProps): 
     )
   }
 
-  const minutes = remainingMinutes(account?.expiresAtMs)
 
   return (
     <div className="dsha-page">
-      <p className="dsha-muted">{t('pageDesc')}</p>
 
       {pool !== undefined && (
         <AccountPoolSection
+          description={t('pageDesc')}
           labels={poolLabels}
           accounts={pool.accounts}
           rotationStrategy={pool.rotationStrategy}
@@ -108,13 +91,16 @@ export function MinimaxCodeSection({ onModelChange }: MinimaxCodeSectionProps): 
       {status?.checkin != null ? (
         <section className="dsha-group">
           <div className="dsha-grouphead">
-            <h3>{t('dailyCheckin')}</h3>
+            <h3>{t('dailyCheckin')}</h3><DetailHint>{t('checkinHint')}</DetailHint>
+            <button className="dsha-btn" disabled={busy !== null} onClick={() => void runCheckinNow()}>
+              {busy === 'checkin' ? t('checkinRunning') : t('checkinNow')}
+            </button>
           </div>
-          <p className="dsha-muted">{t('checkinHint')}</p>
-          <div className="dsha-row" style={{ marginBottom: 8 }}>
-            <span className="dsha-label" style={{ fontWeight: 600 }}>{t('checkinAuto')}</span>
+          <div className="dsha-row dsha-pref-row">
+            <strong>{t('checkinAuto')}</strong>
             <input
-              type="checkbox"
+              type="checkbox" role="switch" className="dsha-switch"
+              aria-label={t('checkinAuto')}
               checked={status.checkin.enabled}
               disabled={busy !== null}
               onChange={(event) => void setCheckinEnabled(event.currentTarget.checked)}
@@ -139,15 +125,10 @@ export function MinimaxCodeSection({ onModelChange }: MinimaxCodeSectionProps): 
               {` · ${status.checkin.lastRunAt === null ? t('checkinNever') : t('checkinLastRun').replace('{time}', formatDate(status.checkin.lastRunAt))}`}
             </span>
           </div>
-          <div className="dsha-actions">
-            <button className="dsha-btn" disabled={busy !== null} onClick={() => void runCheckinNow()}>
-              {busy === 'checkin' ? t('checkinRunning') : t('checkinNow')}
-            </button>
-          </div>
         </section>
       ) : null}
 
-      <section className="dsha-group">
+      <section className="dsha-group" data-hub-detail-category="accounts">
         <div className="dsha-grouphead">
           <h3>{t('account')}</h3>
           <span className="dsha-value">{authenticated ? t('signedIn') : t('signedOut')}</span>
@@ -171,15 +152,6 @@ export function MinimaxCodeSection({ onModelChange }: MinimaxCodeSectionProps): 
                 <span className="dsha-value">{account.email}</span>
               </div>
             )}
-            <div className="dsha-row">
-              <span className="dsha-label">{t('expiresAt')}</span>
-              <span className="dsha-value">
-                {formatDate(account?.expiresAtMs)}
-                {minutes === null
-                  ? ` · ${t('expiresExpired')}`
-                  : ` · ${t('expiresRemaining').replace('{minutes}', minutes)}`}
-              </span>
-            </div>
           </>
         )}
 
@@ -189,25 +161,19 @@ export function MinimaxCodeSection({ onModelChange }: MinimaxCodeSectionProps): 
               <span className="dsha-label">{t('region')}</span>
               <span className="dsha-value">{status.region === 'global' ? t('regionGlobal') : t('regionCn')}</span>
             </div>
-            <p className="dsha-notice">{t('expiresHint')}</p>
           </>
         )}
 
         {flow !== null && (
           <div className="dsha-device-box">
             <strong>{t('deviceCodeSection')}</strong>
-            <p className="dsha-muted">{t('deviceCodeHint')}</p>
+            <DetailHint>{t('deviceCodeHint')}</DetailHint>
             <div className="dsha-code-row">
               <span className="dsha-code" aria-label={t('userCode')}>{flow.userCode}</span>
               <button className="dsha-btn" onClick={() => void copyCode()}>
                 {copied ? t('copied') : t('copyCode')}
               </button>
             </div>
-            {flow.verificationUri !== '' && (
-              <a className="dsha-link" href={flow.verificationUri} target="_blank" rel="noreferrer noopener">
-                {flow.verificationUri}
-              </a>
-            )}
             <div className="dsha-row">
               <span className="dsha-label">{t('codeExpires')}</span>
               <span className="dsha-value">
@@ -258,19 +224,7 @@ export function MinimaxCodeSection({ onModelChange }: MinimaxCodeSectionProps): 
 
       <section className="dsha-group">
         <div className="dsha-grouphead">
-          <h3>{t('connection')}</h3>
-        </div>
-        {/* The provider id is contended like every sibling line's, so the same
-            notice they render is rendered here: a user whose models are served by
-            another adapter must be told that, not shown "connected" for a route
-            this plugin does not own. */}
-        <p className="dsha-notice">
-          {status?.serving === false && status.conflict
-            ? t('routeConflict').replace('{detail}', status.conflict)
-            : t('routeOwned')}
-        </p>
-        {connectionNotice !== null && <p className="dsha-muted">{connectionNotice}</p>}
-        <div className="dsha-actions">
+          <h3>{t('connection')}</h3>{!(status?.serving === false && status.conflict) && <DetailHint>{t('routeOwned')}</DetailHint>}
           <button
             className="dsha-btn"
             disabled={busy !== null || !authenticated}
@@ -279,13 +233,18 @@ export function MinimaxCodeSection({ onModelChange }: MinimaxCodeSectionProps): 
             {busy === 'test' ? t('testingConnection') : t('testConnection')}
           </button>
         </div>
+        {/* The provider id is contended like every sibling line's, so the same
+            notice they render is rendered here: a user whose models are served by
+            another adapter must be told that, not shown "connected" for a route
+            this plugin does not own. */}
+        {status?.serving === false && status.conflict && <p className="dsha-notice" role="alert">{t('routeConflict').replace('{detail}', status.conflict)}</p>}
+        {connectionNotice !== null && <p className="dsha-muted">{connectionNotice}</p>}
       </section>
 
-      <section className="dsha-group">
+      <section className="dsha-group" data-hub-detail-category="models">
         <div className="dsha-grouphead">
-          <h3>{t('modelsSection')}</h3>
+          <h3>{t('modelsSection')}</h3><DetailHint className="dsha-models-hint">{t('modelsHint').replace('{count}', String(models.length))}</DetailHint>
         </div>
-        <p className="dsha-muted dsha-models-hint">{t('modelsHint').replace('{count}', String(models.length))}</p>
         {models.length === 0
           ? <div className="dsha-empty">{t('modelsUnavailable')}</div>
           : (
@@ -314,7 +273,7 @@ export function MinimaxCodeSection({ onModelChange }: MinimaxCodeSectionProps): 
         <div className="dsha-pref-row">
           <div>
             <strong>{t('defaultReasoningEffort')}</strong>
-            <p className="dsha-muted">{t('defaultReasoningEffortHint')}</p>
+            <DetailHint>{t('defaultReasoningEffortHint')}</DetailHint>
           </div>
           <select
             className="dsha-select"
@@ -334,7 +293,7 @@ export function MinimaxCodeSection({ onModelChange }: MinimaxCodeSectionProps): 
         </div>
       </section>
 
-      <section className="dsha-group dsha-context-group">
+      <section className="dsha-group dsha-context-group" data-hub-detail-category="models">
 
         <ContextWindowEditor title={t('contextWindowSection')} hint={t('contextWindowHint')}
           rows={contextModels.map((model: MinimaxCodeModelOption) => ({
@@ -366,9 +325,9 @@ export function MinimaxCodeSection({ onModelChange }: MinimaxCodeSectionProps): 
         />
       </section>
 
-      <section className="dsha-group">
+      <section className="dsha-group" data-hub-detail-category="accounts">
         <div className="dsha-grouphead">
-          <h3>{t('quotaSection')}</h3>
+          <h3>{t('quotaSection')}</h3><DetailHint>{t('quotaFactsScope')}</DetailHint>
           <button
             className="dsha-btn"
             disabled={busy !== null || !authenticated}
@@ -385,7 +344,6 @@ export function MinimaxCodeSection({ onModelChange }: MinimaxCodeSectionProps): 
           counts and reset moment, the freshness of this reading, and the stale
           flag — and the note below says which account those facts describe.
         */}
-        <p className="dsha-muted">{t('quotaFactsScope')}</p>
         {quota === undefined
           ? (
             // The contract makes quota optional and the usage read is allowed to
@@ -438,7 +396,7 @@ export function MinimaxCodeSection({ onModelChange }: MinimaxCodeSectionProps): 
       {resetCards !== null && (
         <section className="dsha-group">
           <div className="dsha-grouphead">
-            <h3>{t('resetSection')}</h3>
+            <h3>{t('resetSection')}</h3><DetailHint>{t('resetHint')}</DetailHint>
             <button
               className="dsha-btn"
               disabled={busy !== null}
@@ -447,7 +405,6 @@ export function MinimaxCodeSection({ onModelChange }: MinimaxCodeSectionProps): 
               {busy === 'reset-card' ? t('resetRefreshing') : t('resetRefresh')}
             </button>
           </div>
-          <p className="dsha-muted">{t('resetHint')}</p>
           <div className="dsha-row">
             <span className="dsha-label">
               {t('resetAvailable').replace('{count}', String(resetCardList.length))}

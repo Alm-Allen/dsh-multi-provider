@@ -10,9 +10,6 @@ export function installChatGptApiStyles(): void {
 .dshgpt-key-row .dsha-btn{align-items:center;display:inline-flex;height:32px;justify-content:center;min-width:80px;white-space:nowrap}
 .dshgpt-endpoint-control{align-items:center;display:flex;flex:1 1 auto;gap:8px;justify-content:flex-end;min-width:0}
 .dshgpt-endpoint-control input{flex:1 1 auto;max-width:340px;min-width:0}
-.dshgpt-details{border-top:0.5px solid var(--dsw-alias-border-l2);margin-top:8px;padding:10px 0 2px;color:var(--dsw-alias-label-secondary,#888);font-size:12px}
-.dshgpt-details>summary{cursor:pointer;list-style:none}
-.dshgpt-details p{margin:9px 0 0;line-height:1.55}
 .dshgpt-model-meta{color:var(--dsw-alias-label-tertiary);font-size:11px;margin-left:5px}
 @media(max-width:640px){
 .dshgpt-key-row{grid-template-columns:minmax(0,1fr)}

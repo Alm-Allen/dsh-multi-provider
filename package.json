@@ -1,7 +1,7 @@
 {
   "name": "@alm-allen/dsh-multi-provider",
-  "version": "2.1.0",
-  "description": "DSH plugin hosting 29 isolated subscription-backed provider lines behind one settings hub.",
+  "version": "2.2.0",
+  "description": "DSH plugin hosting 30 isolated subscription-backed provider lines behind one settings hub.",
   "icon": "./icon.svg",
   "author": {
     "name": "alm-allen",

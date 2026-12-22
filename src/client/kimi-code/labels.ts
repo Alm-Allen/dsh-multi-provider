@@ -1,18 +1,11 @@
-/**
- * Labels and ladders the two Kimi Code cards must agree on.
- *
- * The model checklist and the capability table both name a model's wire, and
- * both used to carry their own copy of the same two-way switch, so a new value
- * could be labelled one place and not the other. The wire and the thinking
- * ladder are facts about the model, not about the card, so they live here once
- * and are rendered from the same dictionary key everywhere.
- */
+/** Labels and reasoning levels shared by the Kimi model list and settings. */
+import type { ModelChecklistItem } from '../common/ModelChecklist.tsx'
 import type {
   KimiCodeModelOption,
   KimiCodeReasoningEffort,
   KimiCodeWire,
 } from '../../shared/kimi-code-contracts.ts'
-import { KIMI_CODE_REASONING_EFFORTS } from '../../shared/kimi-code-contracts.ts'
+import { KIMI_CODE_MODEL_DESCRIPTIONS, KIMI_CODE_REASONING_EFFORTS } from '../../shared/kimi-code-contracts.ts'
 import { formatEffortName } from '../../shared/effort-display-name.ts'
 import type { KimiCodeDict } from './locales.ts'
 
@@ -26,8 +19,36 @@ export function wireLabel(wire: KimiCodeWire, t: KimiCodeDict): string {
   return wire === 'anthropic' ? t.wireAnthropic : t.wireOpenai
 }
 
+// Only localize the built-in text. A refreshed catalog can supply newer information.
+const descriptionKeys = new Map(Object.entries(KIMI_CODE_MODEL_DESCRIPTIONS).map(
+  ([key, text]) => [text, key as keyof typeof KIMI_CODE_MODEL_DESCRIPTIONS],
+))
+
+/** Keep comparable facts in the model row and longer explanations in its info control. */
+export function kimiChecklistItem(model: KimiCodeModelOption, t: KimiCodeDict): ModelChecklistItem {
+  const ladder = effortLadder(model)
+  const thinkingOnly = model.thinkingType === 'only'
+  const hint = [
+    wireLabel(model.wire, t),
+    t.capImageOnly,
+    thinkingOnly && t.capThinkingOnly,
+    model.supportsDynamicTools ? t.capDynamicTools : !model.supportsToolUse && t.capNoTools,
+    `${t.quotaCost} ${model.quotaMultiplier == null ? t.quotaUnknown : `${model.quotaMultiplier}x`}`,
+    model.minimumPlan && t.capPlan.replace('{plan}', model.minimumPlan),
+  ].filter(Boolean).join(' · ')
+  const descriptionKey = model.description && descriptionKeys.get(model.description)
+  const details = [
+    descriptionKey ? t[descriptionKey] : model.description,
+    ladder.length > 0 && t.capEfforts.replace('{list}', ladder.map((effort) => effortLabel(effort, t)).join(' / ')),
+    model.defaultReasoningEffort && t.capDefaultEffort.replace('{level}', effortLabel(model.defaultReasoningEffort, t)),
+    model.maxInputTokens !== undefined && t.capInputCap.replace('{tokens}', String(model.maxInputTokens)),
+    thinkingOnly && t.capThinkingOnlyFootnote.replace(/^\*\s*/, ''),
+  ].filter(Boolean).join('\n')
+  return { id: model.id, name: model.name, enabled: model.enabled, hint, details }
+}
+
 /** Human label for one thinking level. */
-export function effortLabel(effort: KimiCodeReasoningEffort, t: KimiCodeDict): string {
+export function effortLabel(effort: string, t: KimiCodeDict): string {
   switch (effort) {
     case 'low': return t.effortLow
     case 'high': return t.effortHigh

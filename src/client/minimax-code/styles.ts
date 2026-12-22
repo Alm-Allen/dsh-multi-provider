@@ -20,7 +20,7 @@ export function installMinimaxCodeStyles(): void {
 .dshm-reset-list{display:flex;flex-direction:column;gap:6px;padding-top:8px}
 .dshm-reset-row{align-items:center;justify-content:space-between}
 .dshm-reset-pick{background:none;border:0.5px solid var(--dsw-alias-border-l2);cursor:pointer;padding:4px 8px}
-.dshm-reset-pick[aria-pressed="true"]{border-color:var(--dsw-alias-border-focus,var(--dsw-alias-border-l3));background:var(--dsw-alias-bg-layer-2)}
+.dshm-reset-pick[aria-pressed="true"]{border-color:var(--dsw-alias-state-business-primary);background:var(--dsw-alias-bg-layer-2)}
 
 /* ---- MiniMax 视频工具卡片与侧边栏视频台 ----
  * 解剖结构照抄同仓库的 .dsh-codex-image-tool 一族（发丝线、radius 8、13px 标题、
@@ -31,15 +31,15 @@ export function installMinimaxCodeStyles(): void {
  * 固定比例让它在两个尺寸下都是同一个形状。 */
 .dshm-video-tool{border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);corner-shape:round;display:flex;flex-direction:column;gap:8px;margin:4px 0 4px 4px;max-width:520px;min-width:0;padding:10px 12px}
 .dshm-video-head{align-items:center;display:flex;font-size:13px;gap:8px;min-width:0}
-.dshm-video-dot{background:var(--dsw-alias-button-info-fill,#397ee8);border-radius:50%;corner-shape:round;display:inline-block;flex:none;height:8px;width:8px}
-.dshm-video-tool[data-state=error] .dshm-video-dot{background:var(--dsw-alias-label-danger,#d94b4b)}
+.dshm-video-dot{background:var(--dsw-alias-button-info-fill);border-radius:50%;corner-shape:round;display:inline-block;flex:none;height:8px;width:8px}
+.dshm-video-tool[data-state=error] .dshm-video-dot{background:var(--dsw-alias-state-error-primary)}
 .dshm-video-title{font-weight:500;white-space:nowrap}
 .dshm-video-summary{color:var(--dsw-alias-label-tertiary);font-size:12px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dshm-video-stage{aspect-ratio:16/9;background:var(--dsw-alias-bg-layer-2);border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);corner-shape:round;display:flex;min-width:0;overflow:hidden;position:relative;width:100%}
 .dshm-video-stage[data-state=empty]{align-items:center;border-style:dashed;border-width:1px;justify-content:center;padding:16px}
-.dshm-video-el{background:var(--dsw-alias-bg-layer-1,#000);display:block;height:100%;object-fit:contain;width:100%}
+.dshm-video-el{background:var(--dsw-alias-bg-layer-1);display:block;height:100%;object-fit:contain;width:100%}
 .dshm-video-placeholder{color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:1.5;text-align:center}
-.dshm-video-placeholder[data-tone=danger]{color:var(--dsw-alias-label-danger,#d94b4b)}
+.dshm-video-placeholder[data-tone=danger]{color:var(--dsw-alias-state-error-primary)}
 .dshm-video-foot{align-items:center;display:flex;font-size:11px;gap:10px;justify-content:space-between;min-width:0}
 .dshm-video-path{background:var(--dsw-alias-bg-layer-2);border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);color:var(--dsw-alias-label-secondary);cursor:pointer;flex:0 1 auto;font:inherit;font-family:var(--ds-font-family-code);font-size:11px;line-height:1.35;min-width:0;overflow:hidden;padding:3px 7px;text-align:left;text-overflow:ellipsis;white-space:nowrap}
 .dshm-video-path:hover{background:var(--dsw-alias-interactive-bg-hover)}
@@ -59,7 +59,7 @@ export function installMinimaxCodeStyles(): void {
  * 弹窗本身是 body portal：输入框所在的容器有 overflow，就地渲染会被裁掉。 */
 /* 没有遮罩，所以这一层只是定位用的透明容器：居中、可滚动、点空白处即关闭。 */
 .dshm-video-modal-root{align-items:center;display:flex;inset:0;justify-content:center;overflow:auto;padding:24px 16px;position:fixed;z-index:1000}
-.dshm-video-modal{background:var(--dsw-alias-bg-layer-1,#fff);border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md);corner-shape:round;box-shadow:0 2px 6px color-mix(in srgb,var(--dsw-alias-label-primary,#000) 8%,transparent),0 24px 64px color-mix(in srgb,var(--dsw-alias-label-primary,#000) 24%,transparent);display:flex;flex-direction:column;margin:auto;max-height:calc(100vh - 48px);max-width:880px;min-width:0;position:relative;width:100%}
+.dshm-video-modal{background:var(--dsw-alias-bg-layer-1);border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md);corner-shape:round;box-shadow:0 2px 6px color-mix(in srgb,var(--dsw-alias-label-primary) 8%,transparent),0 24px 64px color-mix(in srgb,var(--dsw-alias-label-primary) 24%,transparent);display:flex;flex-direction:column;margin:auto;max-height:calc(100vh - 48px);max-width:880px;min-width:0;position:relative;width:100%}
 .dshm-video-modal:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:2px}
 .dshm-video-modal-head{align-items:baseline;display:flex;gap:12px;justify-content:space-between;padding:14px 18px 6px}
 .dshm-video-modal-title{font-size:15px;font-weight:500;letter-spacing:.01em;margin:0}
@@ -95,14 +95,14 @@ export function installMinimaxCodeStyles(): void {
 .dshm-video-textarea{font-family:var(--ds-font-family-code);font-size:11px;line-height:1.5;resize:vertical}
 .dshm-video-ratio-locked{align-items:center;display:flex;flex-wrap:wrap;gap:8px}
 .dshm-video-hint{color:var(--dsw-alias-label-tertiary);font-size:11px;line-height:1.5}
-.dshm-video-hint[data-tone=danger]{color:var(--dsw-alias-label-danger,#d94b4b)}
+.dshm-video-hint[data-tone=danger]{color:var(--dsw-alias-state-error-primary)}
 .dshm-video-watermark{align-items:center;flex-direction:row;gap:8px}
 /* 档位胶囊：三选一，所以永远同一行、等宽——换行会让它读起来像两组。
  * 选中的那一档描边加深，与下面的选择器相互印证。 */
 .dshm-video-tiers{display:grid;gap:6px;grid-auto-columns:1fr;grid-auto-flow:column}
 .dshm-video-tier{background:var(--dsw-alias-bg-layer-2);border:0.5px solid var(--dsw-alias-border-l2);border-radius:999px;color:var(--dsw-alias-label-secondary);cursor:pointer;font:inherit;font-size:11px;min-width:0;overflow:hidden;padding:5px 8px;text-align:center;text-overflow:ellipsis;transition:background .12s ease,border-color .12s ease,color .12s ease;white-space:nowrap}
 .dshm-video-tier:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
-.dshm-video-tier[aria-pressed=true]{border-color:var(--dsw-alias-button-info-fill,#397ee8);color:var(--dsw-alias-label-primary)}
+.dshm-video-tier[aria-pressed=true]{border-color:var(--dsw-alias-button-info-fill);color:var(--dsw-alias-label-primary)}
 .dshm-video-tier:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:2px}
 /* 「更多参数」：默认收起，展开后是水印与参考媒体。 */
 .dshm-video-advanced{align-items:center;align-self:flex-start;background:none;border:0;color:var(--dsw-alias-label-secondary);cursor:pointer;display:flex;font:inherit;font-size:11px;gap:6px;padding:2px 0}
@@ -129,8 +129,8 @@ export function installMinimaxCodeStyles(): void {
 .dshm-media-file{display:none}
 /* 拖拽区与输入行合并在同一块里：已收下的标签在上，输入行贴底。 */
 .dshm-media-well{background:var(--dsw-alias-bg-layer-2);border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);corner-shape:round;display:flex;flex-direction:column;gap:6px;min-height:38px;min-width:0;padding:6px 6px 6px 7px;position:relative;transition:border-color .12s ease,background .12s ease}
-.dshm-media-well[data-dragging=true]{background:var(--dsw-alias-interactive-bg-hover);border-color:var(--dsw-alias-button-info-fill,#397ee8);border-style:dashed}
-.dshm-media-well:focus-within{border-color:var(--dsw-alias-button-info-fill,#397ee8)}
+.dshm-media-well[data-dragging=true]{background:var(--dsw-alias-interactive-bg-hover);border-color:var(--dsw-alias-button-info-fill);border-style:dashed}
+.dshm-media-well:focus-within{border-color:var(--dsw-alias-button-info-fill)}
 .dshm-media-placeholder{color:var(--dsw-alias-label-tertiary);font-size:11px}
 .dshm-media-entry{align-items:center;display:flex;gap:6px;min-width:0}
 .dshm-media-entry-input{background:transparent;border:0;box-sizing:border-box;color:var(--dsw-alias-label-primary);flex:1 1 auto;font:inherit;font-size:11px;min-width:0;outline:none;padding:3px 2px}
@@ -140,14 +140,14 @@ export function installMinimaxCodeStyles(): void {
 .dshm-media-add:disabled{cursor:default;opacity:.4}
 .dshm-media-add:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:1px}
 /* @ 候选：贴在输入行下方，浮起来而不是把下面的内容顶开。 */
-.dshm-media-suggest{background:var(--dsw-alias-bg-layer-1,#fff);border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);box-shadow:0 10px 28px color-mix(in srgb,var(--dsw-alias-label-primary,#000) 22%,transparent);display:flex;flex-direction:column;left:0;list-style:none;margin:0;max-height:180px;overflow:auto;padding:4px;position:absolute;right:0;top:calc(100% - 2px);z-index:2}
+.dshm-media-suggest{background:var(--dsw-alias-bg-layer-1);border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);box-shadow:0 10px 28px color-mix(in srgb,var(--dsw-alias-label-primary) 22%,transparent);display:flex;flex-direction:column;left:0;list-style:none;margin:0;max-height:180px;overflow:auto;padding:4px;position:absolute;right:0;top:calc(100% - 2px);z-index:2}
 .dshm-media-suggest-item{align-items:center;background:none;border:0;border-radius:var(--dsw-radius-xs);color:var(--dsw-alias-label-secondary);cursor:pointer;display:flex;font:inherit;font-size:11px;gap:8px;justify-content:space-between;padding:5px 7px;text-align:left;width:100%}
 .dshm-media-suggest-item:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
 .dshm-media-suggest-item:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:-2px}
 .dshm-media-suggest-name{font-family:var(--ds-font-family-code);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dshm-media-suggest-kind{color:var(--dsw-alias-label-tertiary);flex:none;font-size:10px}
 .dshm-media-items{display:flex;flex-wrap:wrap;gap:5px;list-style:none;margin:0;padding:0}
-.dshm-media-item{align-items:center;background:var(--dsw-alias-bg-layer-1,#fff);border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);display:flex;gap:4px;max-width:100%;padding:2px 3px 2px 7px}
+.dshm-media-item{align-items:center;background:var(--dsw-alias-bg-layer-1);border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);display:flex;gap:4px;max-width:100%;padding:2px 3px 2px 7px}
 .dshm-media-item-name{color:var(--dsw-alias-label-secondary);font-family:var(--ds-font-family-code);font-size:11px;max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dshm-media-remove{background:none;border:0;border-radius:var(--dsw-radius-xs);color:var(--dsw-alias-label-tertiary);cursor:pointer;font-size:12px;line-height:1;padding:1px 4px}
 .dshm-media-remove:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
@@ -158,7 +158,7 @@ export function installMinimaxCodeStyles(): void {
 .dshm-media-manual .dshm-media-browse{flex:none}
 .dshm-media-manual .dshm-media-browse:disabled{cursor:default;opacity:.45}
 .dshm-video-issue{color:var(--dsw-alias-label-secondary);font-size:11px;line-height:1.5;margin:0}
-.dshm-video-issue[data-tone=danger]{color:var(--dsw-alias-label-danger,#d94b4b)}
+.dshm-video-issue[data-tone=danger]{color:var(--dsw-alias-state-error-primary)}
 /* 列表的加载态：骨架，不是 loading 文案。 */
 .dshm-video-skeleton{display:flex;flex-direction:column;gap:6px;padding:10px 0}
 .dshm-video-skeleton span{animation:dshm-video-pulse 1.4s ease-in-out infinite;background:var(--dsw-alias-bg-layer-2);border-radius:var(--dsw-radius-sm);corner-shape:round;display:block;height:14px}

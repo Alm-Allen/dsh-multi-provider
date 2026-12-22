@@ -145,7 +145,7 @@
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | `GET` | `/status` | 账号（脱敏）、连接状态、额度、抓取后端状态及本机 Codex CLI 文件存在性 |
-| `GET` | `/hub/overview` | 订阅中心首页 27 条线路的聚合只读摘要 |
+| `GET` | `/hub/overview` | 主导航「代理」总览页的线路只读摘要 |
 | `GET` | `/proxy` | 读取各线路当前生效的代理与自动检测结果 |
 | `POST` | `/i18n/locale` | 客户端向宿主同步当前界面语言（`zh` / `en` / `ru`） |
 | `POST` | `/login/start` | 启动浏览器回调 OAuth 登录 |
@@ -207,6 +207,7 @@
   - **缓存策略**：线路声明约 25 分钟的前缀缓存存活窗口，冷启动只做 in-flight 协调；账号亲和、warm 跳过与提示都受 `promptCacheOverrides` 门控。
   - **共享化边界**：静态前缀排序与 in-flight 冷启动协调已复用到 Codex、Step、Claude、MiniMax；账号亲和、warm 跳过与 hosted media 仍按各线路证据与 `promptCacheOverrides` 启用，Kimi 的 TTL、协议字段和错误词表不向外复制。
   - **慢预填充与断流**：首 chunk 前允许等待 360 秒，专用响应头传输兜底为 420 秒；首 chunk 后按 120 秒传输活动预算检测断流。看门狗 TIMEOUT 不自动重试，避免上游已接收长前缀后重复写入缓存并消耗额度。
+- **查看模型能力**：在「模型」中查看协议、工具支持与额度倍率。点击模型名旁的 ⓘ 可查看简介、可用思考档位和默认值，不会切换勾选状态。内置模型按界面语言显示简介；在线目录另行提供的说明保留原文。
 - **额度窗口**：展示 5 小时、7 天、月度会员共享池、月度 Kimi Code 池四个窗口与加油包余额。
 
 ### 宿主路由（`/kimi-code/api`）
@@ -356,18 +357,18 @@
 
 - **鉴权与区域**：
   - 支持国区 `copilot.tencent.com` 与国际区 `www.workbuddy.ai`（按凭据 `domain` 绑定区域）；
-  - 支持浏览器轮询登录或只读采纳本机 CodeBuddy 桌面端登录态；支持国区每日自动签到与本地用量护栏。
+  - 支持浏览器轮询登录或只读采纳本机 CodeBuddy 桌面端登录态。账号卡片显示区域、当日签到状态和协议选择，账号受限或号池暂停时直接显示告警。
+  - **每日签到**：自 2.2.0 起，国区自动签到常开，旧设置不再控制调度。插件启动时检查一次，运行中每 10 分钟补检，按宿主本地日期记录结果。当天已完成的账号不再提交；「立即签到」可重试失败或活动未开放的账号。国际区自动、手动均跳过。
   - **插件托管账号（`managed`）**：包括插件浏览器登录及从 `.wbcred` 成功导入的账号。模型请求、额度查询、签到等操作使用账号时，若凭据有明确的到期时间，且已经过期或将在 60 秒内到期，插件会尝试续期。不会定时遍历闲置账号进行保活。
   - 模型请求首次收到 HTTP 401 时，插件先检查本机有无更新的登录凭据；若没有，尝试为托管账号续期。取得新凭据后重试原请求一次。同一进程内，同一账号的同一代凭据有多个并发续期请求时，只向上游请求一次；若期间已重新登录，旧请求的结果不会覆盖新登录。
   - **桌面端账号（`desktop`）**：只可隐藏、不可删除。插件只跟随官方客户端写入的新凭据，不主动续期，也不改写官方登录文件。若登录被拒（如 `12153`），请打开或重启官方客户端完成续期。
 - **协议与风控保护**：
   - 协议按模型系列选择：常规模型走 `/v2/chat/completions`；Claude 系列走 `/v1/messages`（保留签名 thinking 与 `output_config.effort`）；国际区 GPT 系列走 OpenAI Responses（`/v2/responses`）；国际区 Gemini 系列走 Google Generate Content（`/v1beta/models/{model}:streamGenerateContent?alt=sse`）；目录取自 `/v3/config`；DeepSeek V4.1 Flash 走共享精确家族识别，实时配置新增的带日期快照（如 `deepseek-v4.1-flash-1214`）和已声明变体沿用同一回放规则。
   - **可自选的协议**：设置页提供「API 协议」，默认「自动」按模型系列选择，手动锁定后严格按所选协议发送、不自动回退；账号可单独选择跟随线路、自动或具体协议。
-  - **额度与选号**：国区额度卡和账号卡片显示仍有余量的积分中最早到期的一批及剩余积分（每日签到包取 `CycleEndTime`，其他包取 `DeductionEndTime`，只统计 `Status = 0` 且 `CycleCapacityRemainPrecise > 0`）；混合号池的模型请求优先可用国际区账号，全部不可用才回退国区，手动固定仍优先。折叠明细按到期时间列出全部有效批次、今日及 7 日汇总，同一时刻合并、按 UTC+8 自然日汇总；国际区不显示这类积分到期时间。
-  - 「优先消耗今日到期积分」默认关闭；开启后仅在现有合格候选的同层内偏好今日仍有正余额积分到期的账号，已过期首包不会遮住后续今日批次。固定账号、国际区优先、模型规则、隐藏、风控、冷却、tried 与额度护栏均不被绕过。
-  - **状态栏积分余额**：选用 WorkBuddy 模型时，底部状态栏（`conversation.composer.dock`）的居中统计行在上下文占用右侧显示 Lucide Coins 图标和当前在用账号的 `remainingCredits`，固定显示两位小数（第三位四舍五入，不足两位补零），不带美元、人民币或其他货币符号；设置卡的余额、周期用量与到期积分明细使用同一格式；悬停使用 DSH 原生 Tooltip 气泡显示账号昵称（没有昵称时用账号 id）与读取时间，页面可见时每 60 秒只读 `GET /status` 的缓存快照，状态回答带 `quotaRefreshing` 时按有限次数追查新快照；点击才强制刷新（`POST /quota`）。该数字表示当前在用账号的余额：每次刷新只认账号池的 `activeAccountId`（当前实际在用账号），即使 `selectedAccountId` 残留旧值也不采用；没有 `activeAccountId` 时不显示无依据的余额，没有账号池的单账号路径才沿用旧选择，不是全账号总余额；切换账号时旧快照立即失效并重新读取，不等下一轮 60 秒轮询。
-  - **账号模型规则**：可为每个账号配置静态黑/白名单；多个黑名单取并集，多个白名单取并集，黑名单优先，未分配账号的规则不生效。规则与其他硬约束一起参与选路和重试判断；其他约束下确有候选但全部被规则挡住时返回不可重试的 400，不伪装成冷却或凭据失效。
-  - **成长任务进度**：设置卡折叠区可按需只读扫描，缓存 60 秒并合并并发读取，手动刷新独立原子保存快照；读取失败会保留并标记该账号的上次成功快照。
+  - **额度与选号**：混合号池优先选择可用的国际区账号，全部不可用才回退到国区，手动固定仍优先。账号和模型冷却分别显示剩余时间。详情页不再显示积分进度条、到期批次和身份明细。
+  - **状态栏积分余额**：选用 WorkBuddy 模型时，对话输入区显示当前使用账号的 `remainingCredits`，保留两位小数。悬停查看账号和读取时间，点击强制刷新。页面可见时每 60 秒读取缓存快照。账号池以 `activeAccountId` 为准，切换时重新读取，不把其他账号的旧余额或全池合计当作当前余额。
+  - **已有选路规则**：详情页不再提供账号模型黑白名单、本地额度护栏和「优先消耗今日到期积分」的编辑控件。宿主已有规则仍参与候选过滤与重试，积分偏好不会绕过账号固定、区域优先、风控或冷却限制。
+  - **成长任务进度**：从「每日签到」标题行打开弹窗，按需只读查询。结果缓存 60 秒，并发读取会合并；刷新失败时保留并标记该账号上次成功的快照。
   - 针对上游 `11128` 渠道校验实现窄指纹修正与单次头部指令搬移记忆；遇到 `11140` 账号受限立即停用该账号，若 30 分钟内第二个不同账号再遇 `11140`，整个号池自动熔断暂停 **30 分钟**以保护剩余账号。
   - 目录补齐 `minimax-m4`（国区，1M 上下文、128K 输出、`low`/`medium`/`high`/`xhigh`/`max`、默认 `high`）；`default-model`、`hy4-preview-x`、`hunyuan-chat`、`hy4std`、`hy4flash-free`、`hy4flash` 只是网关 id 而非已确认模型名，因此按 128K/32K 兜底，不声明图片输入与思考档位；
   - 上游流里的工具调用缺有效编号时不再把空编号交给宿主：编号缺失的调用等线上给出非空编号后才宣告，始终没有编号的在收尾时用 `call_<序号>` 宣告并避开流内已有编号；Messages 面按 `toolu_<序号>` 兜底；
@@ -375,10 +376,10 @@
 ### 宿主路由（`/workbuddy/api`）
 
 
-`GET /status` · `GET /accounts` · `POST /accounts/login` · `GET /accounts/login/status` · `POST /accounts/action` · `POST /accounts/strategy` · `POST /accounts/export` · `POST /accounts/import/preview` · `POST /accounts/import` · `POST /at-rest-key` · `POST /rescan` · `GET /quota` · `POST /connection/test` · `GET|POST /models` · `GET|POST /settings` · `POST /catalog/refresh` · `POST /checkin/now` · `GET /automation/tasks` · `POST /automation/tasks/refresh`
+`GET /status` · `GET /accounts` · `POST /accounts/login` · `GET /accounts/login/status` · `POST /accounts/action` · `POST /accounts/strategy` · `POST /accounts/export` · `POST /accounts/import/preview` · `POST /accounts/import` · `POST /at-rest-key` · `POST /rescan` · `GET|POST /quota` · `POST /connection/test` · `GET|POST /models` · `GET|POST /settings` · `POST /catalog/refresh` · `POST /checkin/now` · `GET /automation/tasks` · `POST /automation/tasks/refresh`
 
 - **登录凭证迁移**：只导出插件托管的 `managed` 账号，不导出从 CodeBuddy 桌面端只读采纳的 `desktop` 账号，也不迁移设置、冷却、风控或额度状态。导出文件是以用户口令经 scrypt 派生密钥、AES-256-GCM 认证加密的版本化文本，宿主只把密文交给浏览器；导入先在宿主解密并预览新账号与已存在账号，同账号默认跳过，`replaceExisting` 显式确认才覆盖，不采信文件里的区域或后端。同一份登录态不能双机同时续期，迁移后应停用旧机的该账号。
-- **导入结果**：预览按本机凭据判断账号是否存在，设置页的账号列表则读取账号池。确认后逐个保存托管凭据、回读校验，再加入账号池；中途报错不会回滚已写入的记录。`importedCount` 包含 `replacedCount`，`skippedCount` 单独统计。例如 5 个新账号、3 个已有账号，全部成功时默认导入 5 个、跳过 3 个；勾选覆盖则导入 8 个，其中覆盖 3 个。
+- **导入结果**：在「导入登录凭证」填写导出口令，点「导入」选择 `.wbcred`。弹窗预览按本机凭据判断账号是否存在，页面的账号列表则读取账号池。确认后逐个保存托管凭据、回读校验，再加入账号池；中途报错不会回滚已写入的记录。`importedCount` 包含 `replacedCount`，`skippedCount` 单独统计。例如 5 个新账号、3 个已有账号，全部成功时默认导入 5 个、跳过 3 个；勾选覆盖则导入 8 个，其中覆盖 3 个。
 
 ---
 
@@ -403,13 +404,15 @@
 - **模型**：随包静态能力表，共 24 个文本与视觉理解条目：Qwen4、Qwen3.8/3.7/3.6、DeepSeek V4、GLM 5.x、团队版 Kimi K2 与 MiniMax-M2.5，以及 Auto 动态路由；图像/语音/视频生成专用模型不混入 Chat Completions。目录不调用 `/models` 远程发现，也不落目录快照，离线回退就是这张表。`deepseek-v4.1-flash-1214` 是官方 2026-12-15 新上线的 Token Plan 快照，按独立 ID 保留；官方 2026-10-27 升级公告说明别名 `deepseek-v4.1-flash` 指向 `deepseek-v4.1-flash-1017`，两者不互相覆盖。stable Qwen4 输出上限 262,144，preview 采用官方 DSH 指南的保守 131,072。旧三模型默认选择经版本化迁移扩展到全目录，显式用户选择不变。
 - **思考与缓存**：七档 `none/minimal/low/medium/high/xhigh/max` 原样透传，绝不自动降档或同时发送 `thinking_budget`；`max_completion_tokens` 限制思考与回答总量。Qwen4-Max 默认启用 CoT 摘要和 encrypted_content 同模型回放，跨模型不复用密文。
 - **显式缓存**：自动断点加最多三个手动 `prompt_cache_breakpoint`，用户选 5m/1h；不混用 `cache_control`。冷启动 singleflight 与静态前缀排序已接入。
-- **视觉与统计**：图片 `detail=low/auto/high` 和可选 `max_pixels`；展示本机缓存读、未命中、5m/1h 写、思考 Token 和密文回放诊断。
-- **套餐余额**：设置里的 `quotaSource` 取 `cli` 或 `cookie`（默认 `cli`），`GET /quota` 只用所选那一种：失败直接返回 `{ok:false, source, code, checkedAt}`，不再回退或带 `attempts`。`cli` 是历史键名，现为宿主内置的官方 Qwen 登录来源，不调用任何外部命令：先用 OAuth access token 调 `https://cli.qianwenai.com/data/v2/api.json` 的 `ModelStudioRegional` / `GenerateCLIAccessToken`（version `2026-02-10`）换取 `cliAccessToken`，再调 `https://cs-data.qianwenai.com/cli/api.json` 的个人 Token Plan `subscription`、`quota-config`、`usage` 接口，按 `specCode` 取当月总额、`per1MonthPercentage` 算 `usedPercent` 与 `remainingCredits`（不把 `usage summary` 的 `token_plan_usage` 历史消耗当余额），并解析 `resetAt`、`name`、`status`。设置页发起宿主侧官方 Device Flow：`POST /login` 以 PKCE 调 `https://t.qianwenai.com/cli/device/code` 并返回 `verification_url`，前端只打开一次该网址，宿主后台按返回的 `interval` 轮询 `/cli/device/token`，成功后把 OAuth 凭据存入独立的宿主加密凭据（`qianwen-token-plan-oauth.json`，状态只暴露 `quotaOAuthConfigured`），不经过浏览器、不把 OAuth 凭据当 Cookie，也不需要安装 `@qianwenai/qianwen-cli` 或在终端运行 `qianwen auth login`；`GET /login/status` 供界面轮询，已登录时再次 `/login` 返回 `already`，用户确认切换账号后以 `relogin:true` 直接重新发起设备授权。`cookie` 调 `platform-home.qianwenai.com` 的控制台数据网关（`cs-data.qianwenai.com/data/api.json` 的 `tokenplan/personal/api/v2/usage`、`quota-config`、`subscription`、`addon/list`），按 `per1MonthPercentage` 与档位 `monthly` 加已购加油包算余额；完整 Cookie 只存加密凭据的 `consoleCookie`，状态只暴露 `consoleCookieConfigured`，仍为手动粘贴，插件没有读取浏览器 HttpOnly Cookie 的宿主接口，不做浏览器抓取。控制台网关为非公开网页接口；设置页与输入框下方状态栏的 Credits 都固定显示两位小数（第三位四舍五入，不足两位补零），DTO 保留原始文本；状态栏沿用 WorkBuddy 的 Lucide Coins 胶囊形态，并可按 60 秒周期或点击刷新。两条来源与内置设备登录均仅以离线 mock 验证，未用真实账号验收。
+- **视觉**：图片支持 `detail=low/auto/high`，可选 `max_pixels` 为 65536 至 16777216 的整数。输入框旁的 ⓘ 显示范围。
+- **余额授权**：进入「账号 → 套餐余额 → 登录官方 Qwen 账号」并在浏览器完成设备授权。`POST /login` 发起带 PKCE 的官方设备登录，宿主轮询令牌端点并单独加密保存 OAuth 凭据，页面通过 `GET /login/status` 获取进度。已登录时可点「切换 Qwen 账号」重新授权。无需安装或运行外部 CLI。
+- **余额查询**：`GET /quota` 只用官方账号。宿主先换取短期 `cliAccessToken`，再读取个人 Token Plan 的 `subscription`、`quota-config` 与 `usage`。按 `specCode` 和 `per1MonthPercentage` 计算当月额度、已用比例及剩余 Credits，不用历史消耗估算余额。账号页和对话输入区均显示两位小数；失败返回 `{ok:false, source: 'cli', code, checkedAt}`，不伪造零余额。此查询与设备登录使用离线模拟验证。
+- **从 2.1.x 升级**：不再支持 `quotaSource` 选择、控制台 Cookie 查询或 `/console-cookie` 路由。`source: 'cli'` 是保留的来源标识，并不表示会启动本机 CLI。旧 Cookie 用户需要登录一次官方 Qwen 账号，不影响原有推理 API Key。
 - **边界**：主链路不使用 Responses 服务端历史，不挂载上游内置工具、Batch 或 Prime；个人版真实 Key 已完成 28 次生成调用验收：个人版通用模型、5m/1h 缓存、CoT 密文回放、工具、视觉和实际 Adapter 均通过；团队版模型与自然 TTL 到期仍未实测。decision-model-preview 经 HTTP 400 证实不属于通用 Chat Completions，已排除。
 
 ### 宿主路由（`/qianwen-token-plan/api`）
 
-`GET /status` · `GET /quota` · `POST /login` · `GET /login/status` · `PUT|POST /credentials` · `DELETE /credentials` · `PUT|POST|DELETE /console-cookie` · `GET|POST|PATCH /settings` · `POST /connection`（别名 `/connection/test`）· `POST /cache/reset`。所有写操作校验 Origin + Host 同源。
+`GET /status` · `GET /quota` · `POST /login` · `GET /login/status` · `PUT|POST /credentials` · `DELETE /credentials` · `GET|POST|PATCH /settings` · `POST /connection`（别名 `/connection/test`）· `POST /cache/reset`。所有写操作校验 Origin + Host 同源。
 
 ## 16. MOSBRIDGE：`relayone`
 

@@ -10,9 +10,6 @@ export function installLongcatStyles(): void {
 .dshlc-key-row{grid-template-columns:minmax(0,1fr)}
 .dshlc-key-row .dsha-btn{width:100%}
 }
-.dshlc-details{border-top:0.5px solid var(--dsw-alias-border-l2);padding:10px 0 2px}
-.dshlc-details>summary{color:var(--dsw-alias-label-secondary);cursor:pointer;font-size:12px;list-style:none}
-.dshlc-details>p{color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:1.55;margin:9px 0 0}
 .dshlc-model-meta{color:var(--dsw-alias-label-tertiary);font-size:11px;margin-left:5px}
 `, STYLE_ID)
 }

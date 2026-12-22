@@ -139,7 +139,6 @@ describe('check-in spacing', () => {
       { list: async () => accounts, ensureFresh: async (value: WorkBuddyCredentials) => value } as unknown as FileCredentialStore,
       {
         statePath: path.join(dir, 'checkin.json'),
-        settings: () => ({ enabled: true }),
         now: () => Date.parse('2026-10-18T10:00:00'),
         pause: async (ms: number) => { pauses.push(ms) },
         random: () => 0,

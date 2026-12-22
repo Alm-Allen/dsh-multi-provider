@@ -1,6 +1,6 @@
 # 供应商详情页 UI 优化提案（已选 C · 按截图修订）
 
-> 状态：用户已选 C 双栏设置中心，已按四轮截图反馈修订 Demo，并已开始落地生产组件（第一批：双栏外壳与共享控件样式）。打开 [ui-demo/detail-options.html](../ui-demo/detail-options.html) 默认看 C 修订版，也可切换其余方案和四条线路配置。
+> 状态：已选 C 双栏设置中心。第 0～5 节记录原型及当时的取舍，当前生产界面以第 6 节为准。
 >
 > 原则：**各线路的配置可以不同，设计元素统一**。不把 30 条线路的表单拉成一样，只统一外壳、层级、行、控件、状态和反馈。
 
@@ -90,10 +90,10 @@
 - 页面上的「设计元素统计」来自生产源码的静态计数；Demo 内的数据均为示意。
 
 
-## 6. 生产实现进度（截至 2.0.1）
+## 6. 生产界面
 
-- **已落地：双栏外壳。** `ProviderHubSection` 输出 `.dsh-hub-detail-page` / `.dsh-hub-detail-side` / `.dsh-hub-detail-main`：侧栏顶部为 logo 与返回、名称 + 从 overview 取的一行摘要 + 按线路实际内容生成的「账号 / 模型 / 设置」分类导航（没有对应内容的线路省略该分类）；默认显示第一个可用分类，点击只显示该类的顶层 `.dsha-group`，不改各线路 Section 的数据逻辑。
-- **已落地：共享视觉覆盖。** `hub-styles.ts` 的 `.dsh-hub-detail-body` 作用域把 `.dsha-select` 改 DSH 原生浅灰 36px/12px 圆角，`.dsha-btn-primary` 改 DSH `button-primary-fill`，`.dsh-mcl-check` 改 DSH 16px 方框 + 方形勾；`.dsha-account-card` 用 12px 圆角。
-- **已落地：账号开关。** `AccountPoolSection` 的每张账号卡 header 新增 `.dsh-hub-switch.dsha-account-switch`，`aria-checked` 绑定当前 active 账号，点击非当前账号调用 `onSetPrimary`；详情内隐藏旧的 `dsha-badge.active` / `primary` 文字徽章。
-- **本轮修订：** 详情内残留的原生 checkbox 统一为 DSH `Checkbox` 规格（16×16、0.5px 描边、4px 圆角、主色填充、12px check-outline），模型清单的勾形同步为 DSH check-outline；`role="switch"` 的 checkbox（`.dsha-switch`，含 Vercel 的缓存开关）改 DSH 同款 36×20 开关，并按 DSH Switch 补 `corner-shape: round` 保持胶囊轨道与圆形滑块；设置行的小字解释（`.dsha-pref-row .dsha-muted` 与 `.dsh-codex-check small`）收进 12px DSH info-outline 图标，hover / 键盘焦点显示同款 Tooltip 气泡。
-- **待后续批次：** 模型页顶栏合并/搜索、布尔设置项按线路改成真实可写开关、DSH `PreferenceRow` 的完整下拉浮层与字段排版尚未逐线路迁移（本轮先落共用外壳与共享控件）。
+- **分区。** 侧栏显示品牌、账号及模型摘要，按内容提供「账号 / 模型 / 设置」导航。线路开关只出现一次；各分组显式声明所属分类，不根据翻译后的标题推断。
+- **账号。** 「设为主账号」是明确操作，「主账号」与「当前使用」分别显示。账号和模型冷却使用相同的剩余时间格式。常规路径和路由说明进提示，认证失败、冲突和操作失败直接展示；不再显示凭据的过期时间。
+- **模型。** 目录和上下文编辑共用模型图标。Kimi 把能力摘要放在勾选项内，说明、思考档位和输入上限放在行旁的提示中，点提示不改变勾选。
+- **设置。** 复用 DSH 明暗主题、开关、复选框和选择菜单。纯说明按字段或标题合入信息图标，可悬停、键盘聚焦或点按查看，Esc 收起。外部跳转保留链接语义，按次要按钮显示，与标题或相关操作同行，窄屏允许换行。
+- **线路差异。** WorkBuddy 详情不重复展示身份明细或积分，输入区保留余额；自动签到常开，按账号展示当日状态，成长任务从签到栏打开。千问套餐余额只使用内置的官方 Qwen 账号授权，无需安装 CLI，不再提供 Cookie 模式。

@@ -6,7 +6,6 @@ import os from 'node:os'
 import { isDeepStrictEqual } from 'node:util'
 import z from '@deepseek-ai/schemastery'
 import type {
-  WorkBuddyCheckinSettings,
   WorkBuddyModelRule,
   WorkBuddyModelProtocol,
   WorkBuddyReasoningEffort,
@@ -132,8 +131,6 @@ export interface WorkBuddyModelSettings {
   selectedAccountId: string | null
   /** Desktop accounts hidden from this plugin without deleting CodeBuddy files. */
   hiddenAccountIds: string[]
-  /** Daily check-in scheduler preferences. */
-  checkin: WorkBuddyCheckinSettings
   /**
    * Which outbound client identity requests present.
    *
@@ -166,8 +163,7 @@ export interface WorkBuddyPreferenceStore {
   /**
    * Resolve once the store has read whatever it was going to read. The file-backed store warms up
    * asynchronously, so `status()` answers from shipped defaults until that read settles. A caller that
-   * acts on a preference at startup — the check-in scheduler signing in on boot — must await this first,
-   * or it acts on the default instead of the user's choice. A register-backed store reads synchronously
+   * acts on a preference at startup must await this first. A register-backed store reads synchronously
    * and resolves immediately.
    */
   ready(): Promise<void>
@@ -180,7 +176,6 @@ export interface WorkBuddyPreferenceStore {
     defaultReasoningEffort?: WorkBuddyReasoningEffort | null
     selectedAccountId?: string | null
     hiddenAccountIds?: string[]
-    checkin?: Partial<WorkBuddyCheckinSettings>
     outboundIdentity?: WorkBuddyOutboundSetting
     protocol?: ProtocolMode<WorkBuddyModelProtocol>
     accountProtocols?: Readonly<Record<string, AccountProtocolMode<WorkBuddyModelProtocol>>>
@@ -193,20 +188,6 @@ export interface WorkBuddyPreferenceStore {
 }
 
 const DEFAULT_ENABLED_MODEL_IDS = [...DEFAULT_VISIBLE_MODEL_IDS]
-
-/** Shipped check-in default: on. */
-export const DEFAULT_CHECKIN_SETTINGS: WorkBuddyCheckinSettings = { enabled: true }
-
-/**
- * Narrow an unknown stored/patched value into valid check-in settings.
- *
- * Documents written while the window was still configurable may carry
- * startHour/endHour; those keys are inert now and dropped on the next write.
- */
-export function normalizeCheckinSettings(value: unknown): WorkBuddyCheckinSettings {
-  if (!isRecord(value)) return { ...DEFAULT_CHECKIN_SETTINGS }
-  return { enabled: value.enabled !== false }
-}
 
 /** Keep only protocols this line implements; legacy or malformed values fall back to automatic routing. */
 function normalizeProtocol(value: unknown): ProtocolMode<WorkBuddyModelProtocol> {
@@ -254,7 +235,6 @@ export function registerWorkBuddyPreferenceStore(
       defaultReasoningEffort: value.defaultReasoningEffort,
       selectedAccountId: value.selectedAccountId,
       hiddenAccountIds: value.hiddenAccountIds,
-      checkin: normalizeCheckinSettings(value.checkin),
       outboundIdentity: outbound.outboundIdentity,
       outboundIdentityVersion: outbound.outboundIdentityVersion,
       protocol: normalizeProtocol(value.protocol),
@@ -275,7 +255,6 @@ export function registerWorkBuddyPreferenceStore(
       defaultReasoningEffort: null,
       selectedAccountId: null,
       hiddenAccountIds: [],
-      checkin: { ...DEFAULT_CHECKIN_SETTINGS },
       outboundIdentity: DEFAULT_OUTBOUND_SETTING,
       outboundIdentityVersion: OUTBOUND_IDENTITY_VERSION,
       protocol: 'auto',
@@ -293,7 +272,6 @@ export function registerWorkBuddyPreferenceStore(
         .default(null),
       selectedAccountId: z.union([z.string(), z.const(null)]).default(null),
       hiddenAccountIds: z.array(z.string()).default([]),
-      checkin: z.object({ enabled: z.boolean().default(true) }).default({ enabled: true }),
       outboundIdentity: z
         .union([z.const('auto'), z.const('cli'), z.const('workbuddy'), z.const('vscode')])
         .default(DEFAULT_OUTBOUND_SETTING),
@@ -339,9 +317,6 @@ export function registerWorkBuddyPreferenceStore(
         ? patch.selectedAccountId
         : current.selectedAccountId,
       hiddenAccountIds: patch.hiddenAccountIds ?? current.hiddenAccountIds,
-      checkin: patch.checkin !== undefined
-        ? normalizeCheckinSettings({ ...current.checkin, ...patch.checkin })
-        : current.checkin,
       outboundIdentity: patch.outboundIdentity !== undefined
         ? normalizeOutboundSetting(patch.outboundIdentity)
         : current.outboundIdentity,
@@ -1173,7 +1148,6 @@ export class FileModelSettingsStore {
           hiddenAccountIds: Array.isArray(parsed.hiddenAccountIds)
             ? parsed.hiddenAccountIds.filter((id): id is string => typeof id === 'string')
             : [],
-          checkin: normalizeCheckinSettings(parsed.checkin),
           outboundIdentity: outbound.outboundIdentity,
           outboundIdentityVersion: outbound.outboundIdentityVersion,
           protocol: normalizeProtocol(parsed.protocol),
@@ -1200,7 +1174,6 @@ export class FileModelSettingsStore {
       defaultReasoningEffort: null,
       selectedAccountId: null,
       hiddenAccountIds: [],
-      checkin: { ...DEFAULT_CHECKIN_SETTINGS },
       outboundIdentity: DEFAULT_OUTBOUND_SETTING,
       outboundIdentityVersion: OUTBOUND_IDENTITY_VERSION,
       protocol: 'auto',
@@ -1226,7 +1199,6 @@ export class FileModelSettingsStore {
     defaultReasoningEffort?: WorkBuddyReasoningEffort | null
     selectedAccountId?: string | null
     hiddenAccountIds?: string[]
-    checkin?: Partial<WorkBuddyCheckinSettings>
     outboundIdentity?: WorkBuddyOutboundSetting
     protocol?: ProtocolMode<WorkBuddyModelProtocol>
     accountProtocols?: Readonly<Record<string, AccountProtocolMode<WorkBuddyModelProtocol>>>
@@ -1251,9 +1223,6 @@ export class FileModelSettingsStore {
         : {}),
       ...(patch.hiddenAccountIds !== undefined
         ? { hiddenAccountIds: patch.hiddenAccountIds }
-        : {}),
-      ...(patch.checkin !== undefined
-        ? { checkin: normalizeCheckinSettings({ ...current.checkin, ...patch.checkin }) }
         : {}),
       ...(patch.outboundIdentity !== undefined
         ? { outboundIdentity: normalizeOutboundSetting(patch.outboundIdentity) }

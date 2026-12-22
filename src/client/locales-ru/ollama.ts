@@ -27,6 +27,7 @@ export const dictionary: Record<OllamaLocaleKey, string> = {
   keyAliasPlaceholder: 'например, основной, резервный',
   keyAliasHint: 'Ollama не сообщает, какому аккаунту принадлежит ключ, поэтому ключи различают по метке.',
   keySave: 'Добавить',
+  cancel: 'Отмена',
   keySaving: 'Добавление…',
 
   modelsSection: 'Модели',

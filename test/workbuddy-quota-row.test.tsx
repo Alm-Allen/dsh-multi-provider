@@ -1,18 +1,4 @@
 // @vitest-environment jsdom
-/**
- * The WorkBuddy tab draws quota inside each account row.
- *
- * Quota follows the account: rotation decides which account spends the next
- * request, so the page-level block may no longer draw a per-meter progress bar
- * — it could only ever describe whichever account was active when the snapshot
- * was read. The bars moved into the account card; the page-level block keeps
- * the facts that have no per-account bar to live in.
- *
- * The row is drawn by this card through `renderQuota` rather than by the shared
- * AccountQuota directly, because this line adds a per-model park beside the
- * bars. The markup it renders for the quota itself is the shared one, and these
- * assertions are what keeps that true.
- */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -116,35 +102,16 @@ afterEach(async () => {
   vi.restoreAllMocks()
 })
 
-/** The page-level quota group, found by its heading. */
-function quotaSection(): HTMLElement {
-  const sections = [...container.querySelectorAll<HTMLElement>('section.dsha-group')]
-  const section = sections.find((entry) => entry.querySelector('h3')?.textContent === zh.quotaSection)
-  if (section === undefined) throw new Error('the quota section was not rendered')
-  return section
-}
-
-describe('WorkBuddy quota rendering', () => {
-  it('draws each account its own bar inside the account row', async () => {
+describe('WorkBuddy account details', () => {
+  it('leaves quota in the composer even when status includes account and line meters', async () => {
     await render()
-
-    const rows = container.querySelectorAll<HTMLElement>('.dsha-account-quota-row')
-    expect(rows).toHaveLength(1)
-    expect(rows[0]!.querySelector<HTMLElement>('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('40')
-    expect(rows[0]!.textContent).toContain('Billing cycle')
-    // The account that was never read says so, instead of showing 0%.
-    expect(container.textContent).toContain(accountPoolZh.quotaNone)
-  })
-
-  it('draws no progress bar in the page-level quota block', async () => {
-    await render()
-
-    const section = quotaSection()
-    expect(section.querySelectorAll('[role="progressbar"]')).toHaveLength(0)
-    expect(section.querySelectorAll('.dsha-meter')).toHaveLength(0)
-    // Every bar on the page is an account row's.
-    expect(container.querySelectorAll('[role="progressbar"]').length)
-      .toBe(container.querySelectorAll('.dsha-account-quota-row').length)
+    expect(container.querySelectorAll('.dsha-account-card')).toHaveLength(2)
+    expect(container.querySelector('.dsha-account-quota, .dsha-meter, [role=progressbar]')).toBeNull()
+    expect(container.textContent).not.toContain(accountPoolZh.quotaNone)
+    expect([...container.querySelectorAll('h3')].map(node => node.textContent)).not.toContain(zh.quotaSection)
+    expect(container.textContent).not.toContain('Free Plan')
+    expect(container.textContent).not.toContain('Billing cycle')
+    expect(container.textContent).not.toContain('Add-on balance')
   })
 
   it('re-reads the status every 60 seconds while the tab is visible', async () => {
@@ -158,18 +125,5 @@ describe('WorkBuddy quota rendering', () => {
     const before = vi.mocked(globalThis.fetch).mock.calls.length
     await act(async () => { vi.advanceTimersByTime(60_000) })
     expect(vi.mocked(globalThis.fetch).mock.calls.length).toBeGreaterThan(before)
-  })
-
-  it('keeps the facts that have no per-account bar, and says whose they are', async () => {
-    await render()
-
-    const section = quotaSection()
-    expect(section.textContent).toContain('Free Plan')
-    expect(section.textContent).toContain('400')
-    expect(section.textContent).toContain('200.00 / 500.00')
-    expect(section.textContent).toContain('400.00 credits')
-    expect(section.textContent).toContain('Add-on balance')
-    expect(section.textContent).toContain('Separately purchased credits')
-    expect(section.textContent).toContain(accountPoolZh.quotaFactsScope)
   })
 })

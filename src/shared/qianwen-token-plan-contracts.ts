@@ -37,16 +37,7 @@ export interface QianwenModelOption extends RichTokenPlanModelOption<QianwenReas
   automaticRouting: boolean
 }
 
-/** Quota reads use exactly one user-selected source; a failure never switches to the other one. */
-export type QianwenQuotaSource = 'cli' | 'cookie'
-export const QIANWEN_QUOTA_SOURCES: readonly QianwenQuotaSource[] = ['cli', 'cookie']
-export function isQianwenQuotaSource(value: unknown): value is QianwenQuotaSource {
-  return value === 'cli' || value === 'cookie'
-}
-
-export interface QianwenSettingsUpdateDto extends RichCacheSettingsUpdateBase<QianwenReasoningEffort> {
-  quotaSource?: QianwenQuotaSource
-}
+export type QianwenSettingsUpdateDto = RichCacheSettingsUpdateBase<QianwenReasoningEffort>
 export interface QianwenCacheStatsDto extends ExtendedCacheStatsDto {}
 
 export interface QianwenStatusDto extends RichCacheStatusBase<
@@ -54,10 +45,6 @@ export interface QianwenStatusDto extends RichCacheStatusBase<
   QianwenModelOption,
   QianwenReasoningEffort
 > {
-  /** The source the user chose for quota reads. */
-  quotaSource: QianwenQuotaSource
-  /** Whether an encrypted console Cookie is stored. The value itself never leaves the host. */
-  consoleCookieConfigured: boolean
   /** Whether a host-encrypted official Qwen OAuth grant is stored. The token never leaves the host. */
   quotaOAuthConfigured: boolean
 }
@@ -68,12 +55,10 @@ export type QianwenQuotaFailureCode =
   | 'cli-timeout'
   | 'cli-failed'
   | 'cli-no-quota'
-  | 'cookie-missing'
-  | 'cookie-failed'
 
 export interface QianwenQuotaSuccessDto {
   ok: true
-  source: QianwenQuotaSource
+  source: 'cli'
   planName: string | null
   status: string | null
   /** Decimal text kept verbatim from upstream; never round, truncate or abbreviate. */
@@ -89,8 +74,7 @@ export interface QianwenQuotaSuccessDto {
 
 export interface QianwenQuotaFailureDto {
   ok: false
-  /** The one source the user selected; no other source was tried. */
-  source: QianwenQuotaSource
+  source: 'cli'
   code: QianwenQuotaFailureCode
   checkedAt: number
 }

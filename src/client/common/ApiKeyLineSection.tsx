@@ -1,3 +1,4 @@
+import { DetailHint, accountHelp, detailText } from './DetailHint.tsx'
 import React from 'react'
 import type { LineProxyProviderId } from '../../shared/contracts.ts'
 import { ContextWindowEditor } from './ContextWindowEditor.tsx'
@@ -21,12 +22,12 @@ export type ApiKeyLineSectionLabels = Record<
 export type ApiKeyVisionLabels = Record<'visionSection' | 'visionHint' | 'imageDetail' | 'detailLow' | 'detailHigh' | 'detailAuto', string>
 export type ApiKeyCacheStatsLabels = Record<'cacheSection' | 'cacheReset' | 'cacheDesc' | 'cacheHitRatio' | 'cacheNoData', string>
 export type ApiKeyCacheTtlLabels = Record<'cacheSection' | 'cacheDesc' | 'cacheEnabled' | 'cacheTtl' | 'ttl5m' | 'ttl1h' | 'cacheHint' | 'dashboard', string>
-export type ApiKeyMaxPixelsLabels = Record<'maxPixels' | 'maxPixelsPlaceholder' | 'maxPixelsSave' | 'maxPixelsReset' | 'moreNotes' | 'invalidPixels', string>
+export type ApiKeyMaxPixelsLabels = Record<'maxPixels' | 'maxPixelsPlaceholder' | 'maxPixelsSave' | 'maxPixelsReset' | 'invalidPixels', string>
 
 type QuotaCommonKey =
   | 'quotaSection' | 'quotaRefreshing' | 'quotaRefresh' | 'quotaDesc' | 'quotaMissing'
   | 'quotaSession' | 'quotaWeekly' | 'quotaMonthly' | 'quotaUsedLabel' | 'quotaReset'
-  | 'quotaTier' | 'quotaError' | 'moreNotes' | 'dashboard'
+  | 'quotaTier' | 'quotaError' | 'dashboard'
 
 type AccessKeyLabelDict = Record<QuotaCommonKey | 'accessKeyId' | 'accessKeyIdPlaceholder' | 'accessKeySecret' | 'accessKeySecretPlaceholder' | 'accessKeySaving' | 'accessKeySave' | 'accessKeyDesc' | 'accessKeyPairHint', string> & { quotaUnsupported?: string }
 type SecretKeyLabelDict = Record<QuotaCommonKey | 'secretId' | 'secretIdPlaceholder' | 'secretKey' | 'secretKeyPlaceholder' | 'secretKeySaving' | 'secretKeySave' | 'secretKeyDesc' | 'secretKeyPairHint', string> & { quotaUnsupported?: string }
@@ -59,15 +60,6 @@ export interface ApiKeyLineSectionView<
   resetAllContextWindows: () => Promise<void>
 }
 
-export function ApiKeyDetails({ prefix, title, lines }: { prefix: string; title: string; lines: string[] }): React.JSX.Element {
-  return (
-    <details className={`${prefix}-details`}>
-      <summary>{title}</summary>
-      {lines.map(line => <p key={line}>{line}</p>)}
-    </details>
-  )
-}
-
 export function ApiKeyPrefSelectRow({
   label, hint, value, disabled, options, emptyOptionLabel, onChange,
 }: {
@@ -76,7 +68,7 @@ export function ApiKeyPrefSelectRow({
 }): React.JSX.Element {
   return (
     <div className="dsha-pref-row">
-      <div><strong>{label}</strong>{hint !== undefined && <p className="dsha-muted">{hint}</p>}</div>
+      <div><strong>{label}</strong>{hint !== undefined && <DetailHint>{hint}</DetailHint>}</div>
       <select className="dsha-select" aria-label={label} value={value} disabled={disabled} onChange={e => onChange(e.currentTarget.value)}>
         {emptyOptionLabel !== undefined && <option value="">{emptyOptionLabel}</option>}
         {options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
@@ -92,7 +84,7 @@ export function ApiKeySwitchRow({
 }): React.JSX.Element {
   return (
     <div className="dsha-pref-row">
-      <div><strong>{label}</strong>{hint !== undefined && <p className="dsha-muted">{hint}</p>}</div>
+      <div><strong>{label}</strong>{hint !== undefined && <DetailHint>{hint}</DetailHint>}</div>
       <input type="checkbox" role="switch" className="dsha-switch" aria-label={label} checked={checked} disabled={disabled} onChange={e => onChange(e.currentTarget.checked)} />
     </div>
   )
@@ -134,16 +126,16 @@ export function ApiKeyQuotaCard(props: {
       })()
 
   return (
-    <section className={`dsha-group ${prefix}-quota-group`}>
+    <section className={`dsha-group ${prefix}-quota-group`} data-hub-detail-category="accounts">
       <div className="dsha-grouphead">
-        <h3>{t.quotaSection}</h3>
+        <h3>{t.quotaSection}</h3><DetailHint>{detailText(t.quotaDesc, pair.desc, pair.hint)}</DetailHint>
         <div className="dsha-actions">
+          <a className="dsha-btn" href={dashboardUrl} target="_blank" rel="noreferrer">{t.dashboard}</a>
           <button className="dsha-btn" disabled={busy !== null || quotaLoading || pairConfigured !== true} onClick={() => void props.onRefresh()}>
             {quotaLoading ? t.quotaRefreshing : t.quotaRefresh}
           </button>
         </div>
       </div>
-      <p className="dsha-muted">{t.quotaDesc}</p>
       {!readable && t.quotaUnsupported !== undefined && <div className="dsha-empty">{t.quotaUnsupported}</div>}
       {readable && pairConfigured === false && <div className="dsha-empty">{t.quotaMissing}</div>}
       {quota !== null && quota.windows.length > 0 && (
@@ -172,8 +164,6 @@ export function ApiKeyQuotaCard(props: {
           </button>
         </div>
       )}
-      <ApiKeyDetails prefix={prefix} title={t.moreNotes} lines={[pair.desc, pair.hint]} />
-      <div className="dsha-actions"><a href={dashboardUrl} target="_blank" rel="noreferrer">{t.dashboard}</a></div>
     </section>
   )
 }
@@ -187,18 +177,19 @@ export function ApiKeyCacheTtlCard({
 }): React.JSX.Element {
   return (
     <section className={`dsha-group ${prefix}-cache`}>
-      <div className="dsha-grouphead"><h3>{labels.cacheSection}</h3></div>
-      <p className="dsha-muted">{labels.cacheDesc}</p>
+      <div className="dsha-grouphead">
+        <h3>{labels.cacheSection}</h3><DetailHint>{labels.cacheDesc}</DetailHint>
+        <a className="dsha-btn" href={dashboardUrl} target="_blank" rel="noreferrer">{labels.dashboard}</a>
+      </div>
       <ApiKeySwitchRow label={labels.cacheEnabled} checked={cacheEnabled} disabled={busy} onChange={onToggleEnabled} />
       <ApiKeyPrefSelectRow
         label={labels.cacheTtl}
+        hint={cacheHintIdleMs === undefined ? undefined : labels.cacheHint.replace('{minutes}', String(Math.floor(cacheHintIdleMs / 60_000)))}
         value={cacheTtl}
         disabled={busy || !cacheEnabled}
         options={ttls.map(ttl => ({ value: ttl, label: ttl === '5m' ? labels.ttl5m : labels.ttl1h }))}
         onChange={onChangeTtl}
       />
-      {cacheHintIdleMs !== undefined && <p className="dsha-muted">{labels.cacheHint.replace('{minutes}', String(Math.floor(cacheHintIdleMs / 60_000)))}</p>}
-      <div className="dsha-actions"><a href={dashboardUrl} target="_blank" rel="noreferrer">{labels.dashboard}</a></div>
     </section>
   )
 }
@@ -210,14 +201,14 @@ export function ApiKeyMaxPixelsControl({
   onDraftChange: (value: string) => void; onSave: () => void; onReset: () => void
 }): React.JSX.Element {
   return (
-    <>
-      <div className={`${prefix}-key-row ${prefix}-vision-row`}>
+    <div className={`${prefix}-key-row ${prefix}-vision-row`}>
+      <div className="dsha-pixels-input">
         <input className="dsha-select" inputMode="numeric" aria-label={labels.maxPixels} placeholder={labels.maxPixelsPlaceholder} value={draft} disabled={busy} onChange={e => onDraftChange(e.currentTarget.value)} />
-        <button className="dsha-btn" disabled={busy} onClick={onSave}>{labels.maxPixelsSave}</button>
-        <button className="dsha-btn" disabled={busy || draft === ''} onClick={onReset}>{labels.maxPixelsReset}</button>
+        <DetailHint>{labels.invalidPixels}</DetailHint>
       </div>
-      <ApiKeyDetails prefix={prefix} title={labels.moreNotes} lines={[labels.invalidPixels]} />
-    </>
+      <button className="dsha-btn" disabled={busy} onClick={onSave}>{labels.maxPixelsSave}</button>
+      <button className="dsha-btn" disabled={busy || draft === ''} onClick={onReset}>{labels.maxPixelsReset}</button>
+    </div>
   )
 }
 
@@ -233,7 +224,6 @@ export interface ApiKeyLineSectionProps<
   disableTestWithoutKey?: boolean
   hideRemoveKey?: boolean
   keyMultiline?: boolean
-  storagePathPosition?: 'beforeKeyRow' | 'afterKeyRow'
   beforeKeyState?: React.ReactNode
   afterKeyState?: React.ReactNode
   afterKeyRow?: React.ReactNode
@@ -252,7 +242,7 @@ export interface ApiKeyLineSectionProps<
 /** Shared settings card shell for single-key API-key lines; preserves each line's own `.${prefix}-*` classes and slots. */
 export function ApiKeyLineSection<Status extends ApiKeyLineStatusBase, Connection extends ApiKeyLineConnectionBase>({
   provider, prefix, labels: t, view, hasKey, disableTestWithoutKey = true, hideRemoveKey = false,
-  keyMultiline = false, storagePathPosition = 'beforeKeyRow', beforeKeyState, afterKeyState, afterKeyRow,
+  keyMultiline = false, beforeKeyState, afterKeyState, afterKeyRow,
   accountFooter, protocolSlot, afterAccount, sectionOrder = 'thinking-first', thinking, modelsSlot, vision, cacheStats, afterCache,
 }: ApiKeyLineSectionProps<Status, Connection>): React.JSX.Element {
   const { status, busy } = view
@@ -261,9 +251,6 @@ export function ApiKeyLineSection<Status extends ApiKeyLineStatusBase, Connectio
   const models = status?.models ?? []
   const enabledModels = models.filter(model => model.enabled)
   const keyPresent = hasKey ?? Boolean(status?.authenticated)
-  const storagePathRow = keyPresent
-    ? <div className="dsha-row"><span className="dsha-label">{t.storagePath}</span><span className="dsha-value">{status?.storagePath}</span></div>
-    : null
 
   const thinkingSection = (
     <section className={`dsha-group ${prefix}-thinking`}>
@@ -274,12 +261,11 @@ export function ApiKeyLineSection<Status extends ApiKeyLineStatusBase, Connectio
   )
 
   const modelsSection = (
-    <section className={`dsha-group ${prefix}-models`}>
+    <section className={`dsha-group ${prefix}-models`} data-hub-detail-category="models">
       <div className="dsha-grouphead">
-        <h3>{t.modelsSection}</h3>
+        <h3>{t.modelsSection}</h3><DetailHint className="dsha-models-hint">{[t.modelsHint, t.selectionHint].join('\n\n')}</DetailHint>
         {modelsSlot?.headerAction !== undefined && <div className="dsha-actions">{modelsSlot.headerAction}</div>}
       </div>
-      <p className="dsha-muted dsha-models-hint">{t.modelsHint}</p>
       {modelsSlot?.beforeChecklist}
       <ModelChecklist
         items={models.map(model => ({ id: model.id, name: model.name, hint: model.hint, enabled: model.enabled }))}
@@ -290,13 +276,12 @@ export function ApiKeyLineSection<Status extends ApiKeyLineStatusBase, Connectio
         groupByVendor
         labels={{ selectAll: t.selectAll, clearAll: t.clearAll, list: t.modelsSection }}
       />
-      <p className="dsha-muted">{t.selectionHint}</p>
       {modelsSlot?.afterHint}
     </section>
   )
 
   const contextSection = (
-    <section className={`dsha-group ${prefix}-context`}>
+    <section className={`dsha-group ${prefix}-context`} data-hub-detail-category="models">
 
       <ContextWindowEditor title={t.contextSection} hint={t.contextHint}
         rows={enabledModels.map(model => ({
@@ -324,7 +309,7 @@ export function ApiKeyLineSection<Status extends ApiKeyLineStatusBase, Connectio
     <div className={`dsha-page ${prefix}-page`} data-provider={provider}>
       <section className={`dsha-group ${prefix}-account`} data-hub-detail-category="accounts">
         <div className="dsha-grouphead">
-          <h3>{t.title}</h3>
+          <h3>{t.title}</h3><DetailHint>{accountHelp(t, status, keyPresent)}</DetailHint>
           <div className="dsha-actions">
             <button className="dsha-btn" disabled={busy !== null || (disableTestWithoutKey && !status?.authenticated)} onClick={() => void view.testConnection()}>
               {busy === 'connection' ? t.testingConnection : t.testConnection}
@@ -336,11 +321,9 @@ export function ApiKeyLineSection<Status extends ApiKeyLineStatusBase, Connectio
             )}
           </div>
         </div>
-        <p className="dsha-muted">{t.pageDesc}</p>
         {beforeKeyState}
         <div className="dsha-empty">{keyPresent ? t.keyConfigured : t.keyMissing}</div>
         {afterKeyState}
-        {storagePathPosition === 'beforeKeyRow' && storagePathRow}
         <div className={`${prefix}-key-row`}>
           {keyMultiline ? (
             <textarea
@@ -362,9 +345,8 @@ export function ApiKeyLineSection<Status extends ApiKeyLineStatusBase, Connectio
             {busy === 'key' ? t.savingKey : t.saveKey}
           </button>
         </div>
-        {storagePathPosition === 'afterKeyRow' && storagePathRow}
         {afterKeyRow}
-        <p className="dsha-muted">{status?.serving === false && status.conflict ? t.routeConflict.replace('{detail}', status.conflict) : t.routeOwned}</p>
+        {status?.serving === false && status.conflict && <p className="dsha-notice" role="alert">{t.routeConflict.replace('{detail}', status.conflict)}</p>}
         {view.connection !== null && (
           <p className={view.connection.connected ? 'dsha-muted' : 'dsha-notice'}>
             {view.connection.connected ? t.connectionOk + ' · ' + t.latency.replace('{ms}', String(view.connection.latencyMs)) : t.connectionFailed + ': ' + (view.connection.error ?? '—')}
@@ -379,8 +361,7 @@ export function ApiKeyLineSection<Status extends ApiKeyLineStatusBase, Connectio
 
       {vision !== undefined && (
         <section className={`dsha-group ${prefix}-vision`}>
-          <div className="dsha-grouphead"><h3>{vision.labels.visionSection}</h3></div>
-          <p className="dsha-muted">{vision.labels.visionHint}</p>
+          <div className="dsha-grouphead"><h3>{vision.labels.visionSection}</h3><DetailHint>{vision.labels.visionHint}</DetailHint></div>
           <ApiKeyPrefSelectRow
             label={vision.labels.imageDetail}
             value={vision.value}
@@ -395,14 +376,13 @@ export function ApiKeyLineSection<Status extends ApiKeyLineStatusBase, Connectio
       {cacheStats !== undefined && (
         <section className={`dsha-group ${prefix}-cache`}>
           <div className="dsha-grouphead">
-            <h3>{cacheStats.labels.cacheSection}</h3>
+            <h3>{cacheStats.labels.cacheSection}</h3><DetailHint>{cacheStats.labels.cacheDesc}</DetailHint>
             <div className="dsha-actions">
               <button className="dsha-btn" disabled={busy !== null || status?.cacheStats === undefined} onClick={() => void cacheStats.onReset()}>
                 {cacheStats.labels.cacheReset}
               </button>
             </div>
           </div>
-          <p className="dsha-muted">{cacheStats.labels.cacheDesc}</p>
           {cacheStats.beforeHitRatio}
           <div className="dsha-row">
             <span className="dsha-label">{cacheStats.labels.cacheHitRatio}</span>

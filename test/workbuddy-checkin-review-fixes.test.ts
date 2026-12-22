@@ -16,7 +16,7 @@ import { createWorkBuddyStore } from './support/workbuddy-fixtures.ts'
  * Regressions for the review findings on the daily check-in scheduler.
  *
  * Each case pins a behaviour that was wrong in the first revision and would
- * silently come back: the startup preference race, the day-long abandonment of
+ * silently come back: obsolete preferences, the day-long abandonment of
  * an account whose activity had not opened yet, the card counting a non-sign-in
  * as a sign-in, and a manual pass being absorbed by an in-flight automatic one.
  */
@@ -71,15 +71,11 @@ function makeFetch(handler: (url: string, index: number) => Response | Promise<R
 }
 
 function makeService(dir: string, log: Log, options: {
-  settings?: () => { enabled: boolean }
-  ready?: () => Promise<void>
   now?: () => number
   store?: ReturnType<typeof createWorkBuddyStore>
 } = {}): WorkBuddyCheckinService {
   return new WorkBuddyCheckinService(options.store ?? createWorkBuddyStore(dir), {
     fetchFn: log.fetchFn,
-    settings: options.settings ?? (() => ({ enabled: true })),
-    ...(options.ready === undefined ? {} : { ready: options.ready }),
     ...(options.now === undefined ? {} : { now: options.now }),
     statePath: path.join(dir, 'checkin-state.json'),
   })
@@ -93,82 +89,29 @@ function happyPath(url: string): Response {
   return jsonResponse({ code: 0, data: { total_credits: 10 } })
 }
 
-describe('check-in startup honours the stored preference', () => {
-  it('does not sign in when the toggle was turned off in a previous session', async () => {
-    const dir = await makeDir()
-    // A file-backed store with check-in disabled on disk: this is the harness
-    // without a register seam (0.1.7's SettingsForms), which is what ships.
-    const settingsPath = path.join(dir, 'models.json')
-    await fs.writeFile(settingsPath, JSON.stringify({
-      enabled: true,
-      enabledModelIds: [],
-      contextWindowOverrides: {},
-      defaultReasoningEffort: null,
-      selectedAccountId: null,
-      hiddenAccountIds: [],
-      checkin: { enabled: false },
-    }), 'utf8')
-
-    const preferences = registerWorkBuddyPreferenceStore(undefined, new FileModelSettingsStore(settingsPath))
-    const log = makeFetch(happyPath)
-    const service = makeService(dir, log, {
-      settings: () => preferences.status().checkin,
-      ready: () => preferences.ready(),
-    })
-
-    // The host ticks immediately after constructing the service.
-    await service.tick()
-    expect(log.urls).toHaveLength(0)
-    expect((await service.summary()).doneToday).toBe(0)
-  })
-
-  it('reports the stored toggle in the summary even before a pass runs', async () => {
-    const dir = await makeDir()
-    const settingsPath = path.join(dir, 'models.json')
-    await fs.writeFile(settingsPath, JSON.stringify({ checkin: { enabled: false } }), 'utf8')
-    const preferences = registerWorkBuddyPreferenceStore(undefined, new FileModelSettingsStore(settingsPath))
-    const log = makeFetch(happyPath)
-    const service = makeService(dir, log, {
-      settings: () => preferences.status().checkin,
-      ready: () => preferences.ready(),
-    })
-    // The card reads the summary before any tick; it must not show the default.
-    expect((await service.summary()).enabled).toBe(false)
-  })
-
-  it('still signs in when the stored preference is on', async () => {
+describe('always-on WorkBuddy check-in', () => {
+  it('ignores a previous opt-out without resetting other file-backed preferences', async () => {
     const dir = await makeDir()
     const settingsPath = path.join(dir, 'models.json')
     await fs.writeFile(settingsPath, JSON.stringify({
-      enabled: true,
-      enabledModelIds: [],
-      contextWindowOverrides: {},
-      defaultReasoningEffort: null,
-      selectedAccountId: null,
-      hiddenAccountIds: [],
-      checkin: { enabled: true },
+      enabled: true, enabledModelIds: ['model-a'], checkin: { enabled: false },
     }), 'utf8')
     const preferences = registerWorkBuddyPreferenceStore(undefined, new FileModelSettingsStore(settingsPath))
+    await preferences.ready()
+    expect(preferences.status()).not.toHaveProperty('checkin')
+    expect(preferences.status().enabledModelIds).toEqual(['model-a'])
     const log = makeFetch(happyPath)
-    const service = makeService(dir, log, {
-      settings: () => preferences.status().checkin,
-      ready: () => preferences.ready(),
-    })
+    const service = makeService(dir, log)
+    expect((await service.summary()).enabled).toBe(true)
     await service.tick()
-    expect(log.urls.filter((url) => url.includes(CHECKIN_PATH))).toHaveLength(1)
+    expect((await service.summary()).byAccount).toEqual({ 'cn:uid-0': 'done' })
   })
 
-  it('exposes a ready() that resolves for both store shapes', async () => {
-    const dir = await makeDir()
-    const settingsPath = path.join(dir, 'models.json')
-    const file = registerWorkBuddyPreferenceStore(undefined, new FileModelSettingsStore(settingsPath))
-    await expect(file.ready()).resolves.toBeUndefined()
-    expect(file.status().checkin).toEqual({ enabled: true })
-
+  it('ignores the retired setting from a registered preference store', async () => {
     const register = { register: () => ({ get: () => ({ checkin: { enabled: false } }), update: async () => undefined, watch: () => () => undefined }) }
     const scoped = registerWorkBuddyPreferenceStore(register)
-    await expect(scoped.ready()).resolves.toBeUndefined()
-    expect(scoped.status().checkin).toEqual({ enabled: false })
+    await scoped.ready()
+    expect(scoped.status()).not.toHaveProperty('checkin')
   })
 })
 
@@ -247,6 +190,7 @@ describe('check-in re-checks an activity that has not opened yet', () => {
     const summary = await service.summary()
     expect(summary.doneToday).toBe(0)
     expect(summary.skippedToday).toBe(1)
+    expect(summary.byAccount).toEqual({ 'cn:uid-0': 'inactive' })
     expect(summary.failedToday).toBe(0)
   })
 
@@ -424,6 +368,7 @@ describe('check-in state survives a restart', () => {
 
     clock = Date.parse('2026-03-02T09:30:00')
     const nextDay = makeService(dir, log, { now: () => clock })
+    expect((await nextDay.summary()).byAccount).toEqual({ 'cn:uid-0': 'pending' })
     await nextDay.tick()
     expect(log.urls.length).toBeGreaterThan(afterFirst)
     expect((await nextDay.summary()).doneToday).toBe(1)
@@ -440,7 +385,8 @@ describe('check-in state survives a restart', () => {
     }), 'utf8')
     const log = makeFetch(happyPath)
     const service = makeService(dir, log)
-    const summary = await service.summary()
+    const [summary, simultaneous] = await Promise.all([service.summary(), service.summary()])
+    expect(simultaneous.byAccount).toEqual({ 'cn:uid-0': 'done' })
     expect(summary.doneToday).toBe(1)
     expect(summary.lastRunAt).toBeNull()
     // Already done today, so the tick must not sign in again.

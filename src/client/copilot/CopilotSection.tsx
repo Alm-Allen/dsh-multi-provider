@@ -1,3 +1,4 @@
+import { DetailHint, detailText } from '../common/DetailHint.tsx'
 import React, { useCallback, useEffect, useState } from 'react'
 import type { AccountRotationStrategy } from '../../shared/account-pool-contracts.ts'
 import {
@@ -158,6 +159,7 @@ export function CopilotSection(props: CopilotSectionProps = {}): React.JSX.Eleme
 
   return <div className="dsha-page dshcp-page" data-provider="copilot">
     <AccountPoolSection
+      description={detailText(routeNote === t.routeOwned && routeNote, t.riskNote, t.storageNote)}
       accounts={accounts}
       activeAccountId={status?.activeAccountId}
       rotationStrategy={status?.rotationStrategy ?? 'sequential'}
@@ -178,7 +180,6 @@ export function CopilotSection(props: CopilotSectionProps = {}): React.JSX.Eleme
       onSetStrategy={() => undefined}
       showStrategy={false}
       showQuota
-      omitDetails={['expires']}
     >
       {/* The host keeps a rotation strategy but `/copilot/api` exposes no action that
           writes one, so the card reports the strategy in force instead of drawing a
@@ -187,7 +188,7 @@ export function CopilotSection(props: CopilotSectionProps = {}): React.JSX.Eleme
       {pending && <div className="dshcp-login">
         <span className="dsha-label">{t.signInCode}</span>
         <span className="dshcp-code">{login?.userCode ?? ''}</span>
-        <a href={login?.verificationUri ?? COPILOT_DEVICE_LOGIN_URL} target="_blank" rel="noreferrer">{t.signInOpen}</a>
+        <a className="dsha-btn" href={login?.verificationUri ?? COPILOT_DEVICE_LOGIN_URL} target="_blank" rel="noreferrer">{t.signInOpen}</a>
       </div>}
       {login?.status === 'error' && login.error !== null && <p className="dsha-notice">{login.error}</p>}
       {status?.quotaError !== null && status?.quotaError !== undefined && <p className="dsha-notice">{status.quotaError}</p>}
@@ -200,9 +201,8 @@ export function CopilotSection(props: CopilotSectionProps = {}): React.JSX.Eleme
       {accounts.length > 0 && <p className="dsha-muted">{t.poolHolds.replace('{count}', String(accounts.length))}</p>}
     </AccountPoolSection>
 
-    <section className="dsha-group">
-      <div className="dsha-grouphead"><h3>{t.modelsSection}</h3></div>
-      <p className="dsha-muted dsha-models-hint">{t.modelsHint}</p>
+    <section className="dsha-group" data-hub-detail-category="models">
+      <div className="dsha-grouphead"><h3>{t.modelsSection}</h3><DetailHint className="dsha-models-hint">{t.modelsHint}</DetailHint></div>
       {models.length === 0
         ? <div className="dsha-empty">{t.signIn}</div>
         : <ModelChecklist items={models.map(model => ({ id: model.id, name: model.name, hint: model.hint, enabled: model.enabled, group: modelVendorGroup(model.id, t.otherGroup) }))} busy={busy !== null} onToggle={(id, enabled) => setModelGroup([id], enabled)} onToggleAll={setAllModels} onToggleGroup={setModelGroup} groupByVendor labels={{ selectAll: t.selectAll, clearAll: t.unselectAll, list: t.modelsSection }} />}
@@ -210,7 +210,7 @@ export function CopilotSection(props: CopilotSectionProps = {}): React.JSX.Eleme
 
     <section className="dsha-group">
       <div className="dsha-grouphead"><h3>{t.enhanced}</h3></div>
-      <div className="dsha-pref-row"><div><strong>{t.defaultReasoningEffort}</strong><p className="dsha-muted">{t.defaultReasoningEffortHint}</p></div>
+      <div className="dsha-pref-row"><div><strong>{t.defaultReasoningEffort}</strong><DetailHint>{t.defaultReasoningEffortHint}</DetailHint></div>
         <select className="dsha-select" aria-label={t.defaultReasoningEffort} value={status?.defaultReasoningEffort ?? ''} disabled={busy !== null} onChange={event => {
           const value = event.currentTarget.value
           void saveSettings({ defaultReasoningEffort: value === '' ? null : value as CopilotReasoningEffort })
@@ -222,7 +222,7 @@ export function CopilotSection(props: CopilotSectionProps = {}): React.JSX.Eleme
 
     </section>
 
-    <section className="dsha-group dsha-context-group">
+    <section className="dsha-group dsha-context-group" data-hub-detail-category="models">
       <ContextWindowEditor title={t.contextWindowSection} hint={t.contextWindowHint}
         rows={enabledModels.map(model => ({ id: model.id, name: model.name, defaultContextWindow: model.defaultContextWindow, contextWindow: status?.contextWindowOverrides[model.id] ?? model.defaultContextWindow, draft: contextDrafts[model.id] ?? formatCapacity(model.defaultContextWindow), meta: model.contextWindow > model.defaultContextWindow ? formatCapacity(model.contextWindow) : undefined, inputLabel: model.name, hasOverride: status?.contextWindowOverrides[model.id] !== undefined, saving: savingModel === model.id }))}
         labels={{ tokens: t.tokens, save: t.save, saving: t.saving, reset: t.contextWindowReset, resetAll: t.contextWindowResetAll, empty: t.contextWindowNoneEnabled }}
@@ -232,12 +232,8 @@ export function CopilotSection(props: CopilotSectionProps = {}): React.JSX.Eleme
       />
     </section>
 
-    <p className="dsha-muted">{routeNote}</p>
+    {status?.serving === false && status.conflict !== null && <p className="dsha-notice" role="alert">{routeNote}</p>}
     <LineProxySection line="copilot" />
-    <details className="dshcp-details"><summary>{t.moreNotes}</summary>
-      <p>{t.riskNote}</p>
-      <p>{t.storageNote}</p>
-    </details>
     {error !== null && <p className="dsha-error" role="alert">{error}</p>}
   </div>
 }

@@ -1,3 +1,4 @@
+import { DetailHint, accountHelp } from '../common/DetailHint.tsx'
 import React from 'react'
 import {
   CLAUDE_API_CACHE_TTLS,
@@ -49,14 +50,13 @@ export function ClaudeApiSection(props: ClaudeApiSectionProps = {}): React.JSX.E
   const accounts = status?.accounts ?? []
   const defaultEndpoint = status?.defaultBaseUrl ?? CLAUDE_API_DEFAULT_BASE_URL
   return <div className="dsha-page dshca-page" data-provider="claude-api">
-    <section className="dsha-group dshca-line">
-      <div className="dsha-grouphead"><h3>{t.title}</h3><div className="dsha-actions">
+    <section className="dsha-group dshca-line" data-hub-detail-category="accounts">
+      <div className="dsha-grouphead"><h3>{t.title}</h3><DetailHint>{accountHelp(t, status, status?.authenticated)}</DetailHint><div className="dsha-actions">
         <button className="dsha-btn" disabled={busy !== null || status?.authenticated !== true} onClick={() => void view.testConnection()}>{busy === 'connection' ? t.testingConnection : t.testConnection}</button>
       </div></div>
-      <p className="dsha-muted">{t.pageDesc}</p>
-      <div className="dsha-pref-row"><div><strong>{t.enabled}</strong></div><input type="checkbox" aria-label={t.enabled} checked={status?.enabled !== false} disabled={busy !== null} onChange={event => void view.update({ enabled: event.currentTarget.checked }).catch(() => undefined)} /></div>
+      <div className="dsha-pref-row dsha-line-enabled"><div><strong>{t.enabled}</strong></div><input type="checkbox" role="switch" className="dsha-switch" aria-label={t.enabled} checked={status?.enabled !== false} disabled={busy !== null} onChange={event => void view.update({ enabled: event.currentTarget.checked }).catch(() => undefined)} /></div>
       {status !== null && <div className="dsha-row dshca-version-row"><span className="dsha-label">{t.clientVersion}</span><span className="dsha-value dshca-version">{status.clientVersion.value + SEPARATOR + t[VERSION_SOURCE_KEYS[status.clientVersion.source]] + (status.clientVersion.pending !== null ? SEPARATOR + t.versionPending.replace('{version}', status.clientVersion.pending) : '')}</span></div>}
-      <p className="dsha-muted">{status?.serving === false && status.conflict ? t.routeConflict.replace('{detail}', status.conflict) : t.routeOwned}</p>
+      {status?.serving === false && status.conflict && <p className="dsha-notice" role="alert">{t.routeConflict.replace('{detail}', status.conflict)}</p>}
       {view.connection !== null && <p className={view.connection.connected ? 'dsha-muted' : 'dsha-notice'}>{view.connection.connected
         ? t.connectionOk + SEPARATOR + t.latency.replace('{ms}', String(view.connection.latencyMs)) + SEPARATOR + t.modelCount.replace('{count}', String(view.connection.modelCount))
         : t.connectionFailed + ': ' + (view.connection.error ?? DASH)}</p>}
@@ -95,42 +95,37 @@ export function ClaudeApiSection(props: ClaudeApiSectionProps = {}): React.JSX.E
           <button className="dsha-btn" disabled={busy !== null} onClick={view.cancelAccountForm}>{t.cancel}</button>
         </div>
       </div>}
-      {status?.authenticated === true && <div className="dsha-row"><span className="dsha-label">{t.storagePath}</span><span className="dsha-value">{status.storagePath}</span></div>}
     </AccountPoolSection>
 
-    <section className="dsha-group dshca-models">
-      <div className="dsha-grouphead"><h3>{t.modelsSection}</h3><div className="dsha-actions"><button className="dsha-btn" disabled={busy !== null || status?.authenticated !== true} onClick={() => void view.refreshCatalog()}>{busy === 'catalog' ? t.refreshingCatalog : t.refreshCatalog}</button></div></div>
-      <p className="dsha-muted dsha-models-hint">{t.modelsHint}</p>
+    <section className="dsha-group dshca-models" data-hub-detail-category="models">
+      <div className="dsha-grouphead"><h3>{t.modelsSection}</h3><DetailHint className="dsha-models-hint">{[t.modelsHint, t.selectionHint].join('\n\n')}</DetailHint><div className="dsha-actions"><button className="dsha-btn" disabled={busy !== null || status?.authenticated !== true} onClick={() => void view.refreshCatalog()}>{busy === 'catalog' ? t.refreshingCatalog : t.refreshCatalog}</button></div></div>
       {status?.catalog.error && <p className="dsha-notice">{t.catalogError}: {status.catalog.error}</p>}
       {status?.catalog.state === 'stale' && <p className="dsha-muted">{t.catalogStale}</p>}
       {models.length === 0
         ? <div className="dsha-empty">{status?.authenticated ? t.catalogLoading : t.catalogEmpty}</div>
         : <ModelChecklist items={models.map(model => ({ id: model.id, name: model.name, hint: model.hint, enabled: model.enabled }))} busy={busy !== null} onToggle={view.toggleModel} onToggleAll={view.setAllModels} labels={{ selectAll: t.selectAll, clearAll: t.clearAll, list: t.modelsSection }} />}
-      <p className="dsha-muted">{t.selectionHint}</p>
     </section>
 
     <section className="dsha-group dshca-reasoning">
       <div className="dsha-grouphead"><h3>{t.reasoningSection}</h3></div>
-      <div className="dsha-pref-row"><div><strong>{t.defaultEffort}</strong><p className="dsha-muted">{t.effortHint}</p></div><select className="dsha-select" aria-label={t.defaultEffort} value={status?.defaultReasoningEffort ?? ''} disabled={busy !== null} onChange={event => { const value = event.currentTarget.value; void view.setDefaultEffort(isClaudeApiReasoningEffort(value) ? value : null).catch(() => undefined) }}>
+      <div className="dsha-pref-row"><div><strong>{t.defaultEffort}</strong><DetailHint>{t.effortHint}</DetailHint></div><select className="dsha-select" aria-label={t.defaultEffort} value={status?.defaultReasoningEffort ?? ''} disabled={busy !== null} onChange={event => { const value = event.currentTarget.value; void view.setDefaultEffort(isClaudeApiReasoningEffort(value) ? value : null).catch(() => undefined) }}>
         <option value="">{t.effortDefault}</option>{CLAUDE_API_REASONING_EFFORTS.map(effort => <option key={effort} value={effort}>{t[EFFORT_KEYS[effort]]}</option>)}
       </select></div>
     </section>
 
     <section className="dsha-group dshca-options">
-      <div className="dsha-grouphead"><h3>{t.optionsSection}</h3></div>
-      <p className="dsha-muted">{t.optionsHint}</p>
-      <div className="dsha-pref-row"><div><strong>{t.cacheTtl}</strong></div><select className="dsha-select" aria-label={t.cacheTtl} value={status?.cacheTtl ?? '5m'} disabled={busy !== null || status === null} onChange={event => { const value = event.currentTarget.value; if (isClaudeApiCacheTtl(value)) void view.setCacheTtl(value).catch(() => undefined) }}>
+      <div className="dsha-grouphead"><h3>{t.optionsSection}</h3><DetailHint>{t.optionsHint}</DetailHint></div>
+      <div className="dsha-pref-row"><div><strong>{t.cacheTtl}</strong><DetailHint>{t.cacheTtlNote}</DetailHint></div><select className="dsha-select" aria-label={t.cacheTtl} value={status?.cacheTtl ?? '5m'} disabled={busy !== null || status === null} onChange={event => { const value = event.currentTarget.value; if (isClaudeApiCacheTtl(value)) void view.setCacheTtl(value).catch(() => undefined) }}>
         {CLAUDE_API_CACHE_TTLS.map(ttl => <option key={ttl} value={ttl}>{t[CACHE_TTL_KEYS[ttl]]}</option>)}
       </select></div>
-      <div className="dsha-pref-row"><div><strong>{t.subagentCacheTtl}</strong><p className="dsha-muted">{t.subagentCacheTtlHint}</p></div><select className="dsha-select" aria-label={t.subagentCacheTtl} value={status?.subagentCacheTtl ?? '5m'} disabled={busy !== null || status === null} onChange={event => { const value = event.currentTarget.value; if (isClaudeApiCacheTtl(value)) void view.setSubagentCacheTtl(value).catch(() => undefined) }}>
+      <div className="dsha-pref-row"><div><strong>{t.subagentCacheTtl}</strong><DetailHint>{t.subagentCacheTtlHint}</DetailHint></div><select className="dsha-select" aria-label={t.subagentCacheTtl} value={status?.subagentCacheTtl ?? '5m'} disabled={busy !== null || status === null} onChange={event => { const value = event.currentTarget.value; if (isClaudeApiCacheTtl(value)) void view.setSubagentCacheTtl(value).catch(() => undefined) }}>
         {CLAUDE_API_CACHE_TTLS.map(ttl => <option key={ttl} value={ttl}>{t[SUBAGENT_TTL_KEYS[ttl]]}</option>)}
       </select></div>
-      <div className="dsha-pref-row"><div><strong>{t.fastMode}</strong></div><input type="checkbox" aria-label={t.fastMode} checked={status?.fastMode === true} disabled={busy !== null || status === null} onChange={event => void view.setFastMode(event.currentTarget.checked).catch(() => undefined)} /></div>
-      <div className="dsha-pref-row"><div><strong>{t.serverCompaction}</strong></div><input type="checkbox" aria-label={t.serverCompaction} checked={status?.serverCompaction === true} disabled={busy !== null || status === null} onChange={event => void view.setServerCompaction(event.currentTarget.checked).catch(() => undefined)} /></div>
-      <details className="dshca-details"><summary>{t.moreNotes}</summary><p>{t.cacheTtlNote}</p><p>{t.fastModeNote}</p><p>{t.serverCompactionNote}</p></details>
+      <div className="dsha-pref-row"><div><strong>{t.fastMode}</strong><DetailHint>{t.fastModeNote}</DetailHint></div><input type="checkbox" role="switch" className="dsha-switch" aria-label={t.fastMode} checked={status?.fastMode === true} disabled={busy !== null || status === null} onChange={event => void view.setFastMode(event.currentTarget.checked).catch(() => undefined)} /></div>
+      <div className="dsha-pref-row"><div><strong>{t.serverCompaction}</strong><DetailHint>{t.serverCompactionNote}</DetailHint></div><input type="checkbox" role="switch" className="dsha-switch" aria-label={t.serverCompaction} checked={status?.serverCompaction === true} disabled={busy !== null || status === null} onChange={event => void view.setServerCompaction(event.currentTarget.checked).catch(() => undefined)} /></div>
     </section>
 
-    <section className="dsha-group dshca-context dsha-context-group">
+    <section className="dsha-group dshca-context dsha-context-group" data-hub-detail-category="models">
 
       <ContextWindowEditor title={t.contextSection} hint={t.contextHint} rows={enabledModels.map(model => ({ id: model.id, name: model.name, defaultContextWindow: model.defaultContextWindow, contextWindow: status?.contextWindowOverrides[model.id] ?? model.defaultContextWindow, draft: view.contextDrafts[model.id] ?? '', meta: model.contextWindow !== model.defaultContextWindow ? formatCapacity(model.contextWindow) : undefined, inputLabel: model.name + ' ' + t.contextSection, hasOverride: status?.contextWindowOverrides[model.id] !== undefined, saving: view.savingModel === model.id }))} labels={{ tokens: t.tokens, save: t.save, saving: t.saving, reset: t.reset, resetAll: t.resetAll, empty: t.contextEmpty }} busy={busy !== null} overrideCount={Object.keys(status?.contextWindowOverrides ?? {}).length} metaClassName="dsha-model-meta" onDraftChange={view.setContextDraft} onCommit={id => view.saveContextWindow(id)} onReset={id => void view.resetContextWindow(id)} onResetAll={() => void view.resetAllContextWindows().catch(() => undefined)} />
       {view.capacityInvalid && <div className="dsha-error">{t.invalidCapacity}</div>}

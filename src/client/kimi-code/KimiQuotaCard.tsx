@@ -24,8 +24,6 @@ export interface KimiQuotaCardProps {
   planName?: string | null
   /** Unix 毫秒：这个账号最后一次真的发过请求。 */
   lastUsedAt?: number
-  /** Unix 毫秒：这个账号的令牌到期时间。 */
-  expiresAt?: number
   /** 渲染时刻，用来算「N 分钟前更新」。 */
   now: number
   labels: KimiCodeDict
@@ -42,14 +40,6 @@ const ARROW_INSET = 12
 function percentText(value: number): string {
   if (!Number.isFinite(value)) return '0%'
   return `${formatPercent(value)}%`
-}
-
-/** `YYYY-MM-DD HH:mm`，本地时区；令牌到期用它，年份不能省。 */
-function dateText(ms: number): string {
-  const date = new Date(ms)
-  const pad = (n: number): string => (n < 10 ? `0${n}` : String(n))
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ` +
-    `${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
 /** `MM-DD HH:mm`，本地时区。 */
@@ -150,7 +140,6 @@ export function KimiQuotaCard(props: KimiQuotaCardProps): React.ReactElement {
     : null
 
   const lastUsed = props.lastUsedAt
-  const expires = props.expiresAt
 
   const shortReset = shortWindow !== null && typeof shortWindow.resetsAt === 'number' &&
     Number.isFinite(shortWindow.resetsAt)
@@ -308,9 +297,6 @@ export function KimiQuotaCard(props: KimiQuotaCardProps): React.ReactElement {
             <span>{t.kqAgo.replace('{time}', agoLabel(t, quota.fetchedAt, props.now))}</span>
           )}
         </span>
-        {expires !== undefined && Number.isFinite(expires) && expires > 0 && (
-          <span className="dsha-kq-expires">{t.kqExpires.replace('{time}', dateText(expires))}</span>
-        )}
       </div>
     </div>
   )
