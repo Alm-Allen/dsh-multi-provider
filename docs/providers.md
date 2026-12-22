@@ -356,7 +356,10 @@
 
 - **鉴权与区域**：
   - 支持国区 `copilot.tencent.com` 与国际区 `www.workbuddy.ai`（按凭据 `domain` 绑定区域）；
-  - 支持浏览器轮询登录或只读采纳本机 CodeBuddy 桌面端登录态（桌面端账号只可隐藏、不可删除）；支持国区每日自动签到与本地用量护栏。桌面端共享的登录凭据始终由官方客户端负责续期：插件只读取并跟随它已写入的新令牌，绝不会用共享的刷新令牌向续期接口换取新令牌，也不会改写官方登录文件；只有通过插件浏览器登录、由插件独占的账号才由插件自动续期。若桌面端账号被拒（包括续期返回 12153），请重启或打开官方客户端完成续期，插件不会把它误标为失效，也不会消耗它的刷新令牌。
+  - 支持浏览器轮询登录或只读采纳本机 CodeBuddy 桌面端登录态；支持国区每日自动签到与本地用量护栏。
+  - **插件托管账号（`managed`）**：包括插件浏览器登录及从 `.wbcred` 成功导入的账号。模型请求、额度查询、签到等操作使用账号时，若凭据有明确的到期时间，且已经过期或将在 60 秒内到期，插件会尝试续期。不会定时遍历闲置账号进行保活。
+  - 模型请求首次收到 HTTP 401 时，插件先检查本机有无更新的登录凭据；若没有，尝试为托管账号续期。取得新凭据后重试原请求一次。同一进程内，同一账号的同一代凭据有多个并发续期请求时，只向上游请求一次；若期间已重新登录，旧请求的结果不会覆盖新登录。
+  - **桌面端账号（`desktop`）**：只可隐藏、不可删除。插件只跟随官方客户端写入的新凭据，不主动续期，也不改写官方登录文件。若登录被拒（如 `12153`），请打开或重启官方客户端完成续期。
 - **协议与风控保护**：
   - 协议按模型系列选择：常规模型走 `/v2/chat/completions`；Claude 系列走 `/v1/messages`（保留签名 thinking 与 `output_config.effort`）；国际区 GPT 系列走 OpenAI Responses（`/v2/responses`）；国际区 Gemini 系列走 Google Generate Content（`/v1beta/models/{model}:streamGenerateContent?alt=sse`）；目录取自 `/v3/config`；DeepSeek V4.1 Flash 走共享精确家族识别，实时配置新增的带日期快照（如 `deepseek-v4.1-flash-1214`）和已声明变体沿用同一回放规则。
   - **可自选的协议**：设置页提供「API 协议」，默认「自动」按模型系列选择，手动锁定后严格按所选协议发送、不自动回退；账号可单独选择跟随线路、自动或具体协议。
@@ -374,7 +377,8 @@
 
 `GET /status` · `GET /accounts` · `POST /accounts/login` · `GET /accounts/login/status` · `POST /accounts/action` · `POST /accounts/strategy` · `POST /accounts/export` · `POST /accounts/import/preview` · `POST /accounts/import` · `POST /at-rest-key` · `POST /rescan` · `GET /quota` · `POST /connection/test` · `GET|POST /models` · `GET|POST /settings` · `POST /catalog/refresh` · `POST /checkin/now` · `GET /automation/tasks` · `POST /automation/tasks/refresh`
 
-- **登录凭证迁移**：只导出插件浏览器登录的 `managed` 账号，不导出从 CodeBuddy 桌面端只读采纳的 `desktop` 账号，也不迁移设置、冷却、风控或额度状态。导出文件是以用户口令经 scrypt 派生密钥、AES-256-GCM 认证加密的版本化文本，宿主只把密文交给浏览器；导入先在宿主解密并预览新账号与已存在账号，同账号默认跳过，`replaceExisting` 显式确认才覆盖，不采信文件里的区域或后端。同一份登录态不能双机同时续期，迁移后应停用旧机的该账号。
+- **登录凭证迁移**：只导出插件托管的 `managed` 账号，不导出从 CodeBuddy 桌面端只读采纳的 `desktop` 账号，也不迁移设置、冷却、风控或额度状态。导出文件是以用户口令经 scrypt 派生密钥、AES-256-GCM 认证加密的版本化文本，宿主只把密文交给浏览器；导入先在宿主解密并预览新账号与已存在账号，同账号默认跳过，`replaceExisting` 显式确认才覆盖，不采信文件里的区域或后端。同一份登录态不能双机同时续期，迁移后应停用旧机的该账号。
+- **导入结果**：预览按本机凭据判断账号是否存在，设置页的账号列表则读取账号池。确认后逐个保存托管凭据、回读校验，再加入账号池；中途报错不会回滚已写入的记录。`importedCount` 包含 `replacedCount`，`skippedCount` 单独统计。例如 5 个新账号、3 个已有账号，全部成功时默认导入 5 个、跳过 3 个；勾选覆盖则导入 8 个，其中覆盖 3 个。
 
 ---
 

@@ -624,30 +624,33 @@ export function parseManagedCredentials(value: unknown): WorkBuddyCredentials[] 
   if (!isRecord(value) || value.version !== 1 || !Array.isArray(value.accounts)) {
     throw new Error('WorkBuddy managed credential pool is invalid')
   }
-  return value.accounts.map((item) => {
-    if (!isRecord(item)) throw new Error('WorkBuddy managed account is invalid')
-    const accessToken = readString(item, 'accessToken')
-    if (accessToken === undefined) throw new Error('WorkBuddy managed account has no access token')
-    const domain = readString(item, 'domain') ?? DEFAULT_DOMAIN
-    const expiresAt = typeof item.expiresAt === 'number' && Number.isFinite(item.expiresAt) ? item.expiresAt : 0
-    // Same resolution as the desktop path: a legacy row may hold a display name where the uid
-    // belongs, and its own token states the real one.
-    return withResolvedIdentity({
-      accessToken,
-      refreshToken: readString(item, 'refreshToken') ?? '',
-      expiresAt,
-      region: regionForDomain(domain),
-      domain,
-      backend: backendForDomain(domain),
-      uid: readString(item, 'uid'),
-      nickname: readString(item, 'nickname'),
-      uin: readString(item, 'uin'),
-      accountType: readString(item, 'accountType'),
-      enterpriseId: readString(item, 'enterpriseId'),
-      sourceFile: '',
-      sourceMtimeMs: 0,
-      source: 'managed',
-    })
+  return value.accounts.map(parseManagedCredential)
+}
+
+// 写入和回读必须保留相同的可选字段，严格校验会区分缺少属性和属性值为 undefined
+function parseManagedCredential(item: unknown): WorkBuddyCredentials {
+  if (!isRecord(item)) throw new Error('WorkBuddy managed account is invalid')
+  const accessToken = readString(item, 'accessToken')
+  if (accessToken === undefined) throw new Error('WorkBuddy managed account has no access token')
+  const domain = readString(item, 'domain') ?? DEFAULT_DOMAIN
+  const expiresAt = typeof item.expiresAt === 'number' && Number.isFinite(item.expiresAt) ? item.expiresAt : 0
+  // Same resolution as the desktop path: a legacy row may hold a display name where the uid
+  // belongs, and its own token states the real one.
+  return withResolvedIdentity({
+    accessToken,
+    refreshToken: readString(item, 'refreshToken') ?? '',
+    expiresAt,
+    region: regionForDomain(domain),
+    domain,
+    backend: backendForDomain(domain),
+    uid: readString(item, 'uid'),
+    nickname: readString(item, 'nickname'),
+    uin: readString(item, 'uin'),
+    accountType: readString(item, 'accountType'),
+    enterpriseId: readString(item, 'enterpriseId'),
+    sourceFile: '',
+    sourceMtimeMs: 0,
+    source: 'managed',
   })
 }
 
@@ -815,7 +818,7 @@ export class ManagedCredentialStore {
       // identity is settled here before the row is keyed: otherwise signing in
       // to an account the plugin already owns would store a second copy under
       // the name-only key instead of replacing the one it has.
-      const normalized: WorkBuddyCredentials = withResolvedIdentity({ ...credentials, source: 'managed', sourceFile: '', sourceMtimeMs: 0 })
+      const normalized = parseManagedCredential(credentials)
       const id = workBuddyAccountId(normalized)
       // The stored rows are healed before they are compared, not just the incoming one; an
       // unhealed id would not match and a second copy of the account would remain.
@@ -843,7 +846,7 @@ export class ManagedCredentialStore {
     return this.serialize(async () => {
       const current = (await this.backend.load())?.accounts ?? []
       const accounts = current.map((candidate) => withResolvedIdentity(candidate))
-      const normalized: WorkBuddyCredentials = withResolvedIdentity({ ...refreshed, source: 'managed', sourceFile: '', sourceMtimeMs: 0 })
+      const normalized = parseManagedCredential(refreshed)
       const id = workBuddyAccountId(normalized)
       const index = accounts.findIndex((candidate) => workBuddyAccountId(candidate) === id)
       if (index < 0) return normalized

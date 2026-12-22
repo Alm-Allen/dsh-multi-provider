@@ -4,9 +4,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { registerWorkBuddyRoutes } from '../src/host/workbuddy/routes.ts'
 import { readWorkBuddyCredentialTransferFile, createWorkBuddyCredentialTransferFile } from '../src/host/workbuddy/credential-transfer.ts'
-import { FileModelSettingsStore, type WorkBuddyCredentials } from '../src/host/workbuddy/token-store.ts'
+import { FileCredentialStore, FileModelSettingsStore, ManagedCredentialStore, parseManagedCredentials, type WorkBuddyCredentials } from '../src/host/workbuddy/token-store.ts'
 import { WorkBuddyAccountPool, parseWorkBuddyPoolData } from '../src/host/workbuddy/account-pool.ts'
-import { createWorkBuddyStore } from './support/workbuddy-fixtures.ts'
 
 const ORIGIN = 'http://127.0.0.1:43120'
 const PASSPHRASE = 'correct horse battery staple'
@@ -47,10 +46,17 @@ function managedCredential(overrides: Partial<WorkBuddyCredentials> = {}): WorkB
   }
 }
 
-async function makeStore(): Promise<{ dir: string; store: ReturnType<typeof createWorkBuddyStore> }> {
+async function makeStore(): Promise<{ dir: string; store: FileCredentialStore }> {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'wb-transfer-auth-'))
   temporaryDirs.push(dir)
-  return { dir, store: createWorkBuddyStore(dir) }
+  // 平台存储经过 JSON 和托管账号解析器，直接克隆对象会掩盖可选字段的差异
+  let snapshot: string | null = null
+  const managed = new ManagedCredentialStore(path.join(dir, 'managed.json'), {
+    async load() { return snapshot === null ? null : { version: 1, accounts: parseManagedCredentials(JSON.parse(snapshot)) } },
+    async save(payload) { snapshot = JSON.stringify(payload) },
+    async clear() { snapshot = null },
+  })
+  return { dir, store: new FileCredentialStore(dir, 0, managed) }
 }
 
 function makeRequest(method: string, url: string, body?: unknown, origin?: string) {
@@ -73,7 +79,7 @@ function makeResponse() {
   return { captured, writeHead(status: number) { captured.status = status; return this }, end(body: string) { captured.body = body } } as any
 }
 
-async function makeHandler(store: ReturnType<typeof createWorkBuddyStore>, pool?: WorkBuddyAccountPool) {
+async function makeHandler(store: FileCredentialStore, pool?: WorkBuddyAccountPool) {
   const handlers: any[] = []
   const settingsDir = await fs.mkdtemp(path.join(os.tmpdir(), 'wb-transfer-settings-'))
   temporaryDirs.push(settingsDir)
@@ -85,7 +91,7 @@ async function makeHandler(store: ReturnType<typeof createWorkBuddyStore>, pool?
   return handlers[0]!.handler as (request: any, response: any) => Promise<void>
 }
 
-function makePool(store: ReturnType<typeof createWorkBuddyStore>): WorkBuddyAccountPool {
+function makePool(store: FileCredentialStore): WorkBuddyAccountPool {
   let data: unknown = null
   const backend = {
     async load() { return data === null ? null : parseWorkBuddyPoolData(JSON.parse(JSON.stringify(data))) },
@@ -95,7 +101,7 @@ function makePool(store: ReturnType<typeof createWorkBuddyStore>): WorkBuddyAcco
   return new WorkBuddyAccountPool({ store, backend })
 }
 
-async function exportThroughRoute(store: ReturnType<typeof createWorkBuddyStore>) {
+async function exportThroughRoute(store: FileCredentialStore) {
   const handler = await makeHandler(store)
   const response = makeResponse()
   await handler(makeRequest('POST', '/workbuddy/api/accounts/export', { passphrase: PASSPHRASE }, ORIGIN), response)
@@ -168,13 +174,48 @@ describe('WorkBuddy credential transfer routes', () => {
     expect(poolAccounts.map((account) => [account.id, account.source])).toEqual([['cn:uid-1', 'managed']])
   })
 
+  it('imports five new and replaces three existing accounts with optional fields missing after a JSON round trip', async () => {
+    const { store } = await makeStore()
+    const pool = makePool(store)
+    const handler = await makeHandler(store, pool)
+    const accounts = Array.from({ length: 8 }, (_, index) => managedCredential({
+      uid: `uid-${index}`, nickname: `user-${index}`, accessToken: `new-${index}`,
+      uin: undefined, accountType: undefined, enterpriseId: undefined,
+    }))
+    for (const index of [0, 2, 3]) {
+      const existing = { ...accounts[index]!, accessToken: `old-${index}` }
+      await store.addManaged(existing)
+      await pool.addAccount(existing)
+    }
+    const content = await createWorkBuddyCredentialTransferFile(accounts, PASSPHRASE)
+    const body = { content, passphrase: PASSPHRASE }
+    const preview = makeResponse()
+    await handler(makeRequest('POST', '/workbuddy/api/accounts/import/preview', body, ORIGIN), preview)
+    expect(JSON.parse(preview.captured.body).value).toMatchObject({ newCount: 5, existingCount: 3 })
+    expect(await pool.listAccounts()).toHaveLength(3)
+
+    const imported = makeResponse()
+    await handler(makeRequest('POST', '/workbuddy/api/accounts/import', { ...body, replaceExisting: true }, ORIGIN), imported)
+    expect(imported.captured.status).toBe(200)
+    expect(JSON.parse(imported.captured.body).value).toMatchObject({ importedCount: 8, replacedCount: 3, skippedCount: 0 })
+    expect(await store.list()).toHaveLength(8)
+    expect((await pool.read()).accounts.map(row => row.credentials.accessToken).sort()).toEqual(accounts.map(row => row.accessToken))
+
+    const repeated = makeResponse()
+    await handler(makeRequest('POST', '/workbuddy/api/accounts/import', body, ORIGIN), repeated)
+    expect(JSON.parse(repeated.captured.body).value).toMatchObject({ importedCount: 0, replacedCount: 0, skippedCount: 8 })
+    expect(await pool.listAccounts()).toHaveLength(8)
+  })
+
   it('skips an account already on this computer unless replacement is explicitly requested', async () => {
     const source = await makeStore()
     await source.store.addManaged(managedCredential({ accessToken: 'new-access', refreshToken: 'new-refresh' }))
     const exported = await exportThroughRoute(source.store)
     const destination = await makeStore()
     await destination.store.addManaged(managedCredential({ accessToken: 'old-access', refreshToken: 'old-refresh' }))
-    const handler = await makeHandler(destination.store)
+    // 模拟旧版已写入托管存储、但尚未加入账号池就报错的状态
+    const pool = makePool(destination.store)
+    const handler = await makeHandler(destination.store, pool)
 
     const previewRes = makeResponse()
     await handler(makeRequest('POST', '/workbuddy/api/accounts/import/preview', { content: exported.content, passphrase: PASSPHRASE }, ORIGIN), previewRes)
@@ -184,11 +225,13 @@ describe('WorkBuddy credential transfer routes', () => {
     await handler(makeRequest('POST', '/workbuddy/api/accounts/import', { content: exported.content, passphrase: PASSPHRASE }, ORIGIN), skippedRes)
     expect(JSON.parse(skippedRes.captured.body).value).toMatchObject({ importedCount: 0, replacedCount: 0, skippedCount: 1 })
     expect((await destination.store.list())[0]!.accessToken).toBe('old-access')
+    expect(await pool.listAccounts()).toHaveLength(0)
 
     const replacedRes = makeResponse()
     await handler(makeRequest('POST', '/workbuddy/api/accounts/import', { content: exported.content, passphrase: PASSPHRASE, replaceExisting: true }, ORIGIN), replacedRes)
     expect(JSON.parse(replacedRes.captured.body).value).toMatchObject({ importedCount: 1, replacedCount: 1, skippedCount: 0 })
     expect((await destination.store.list())[0]!.accessToken).toBe('new-access')
+    expect((await pool.listAccounts()).map(account => account.id)).toEqual(['cn:uid-1'])
   })
 
   it('returns 400 for an invalid file or wrong passphrase without writing anything', async () => {

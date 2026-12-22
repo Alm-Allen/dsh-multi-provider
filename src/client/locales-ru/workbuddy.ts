@@ -138,6 +138,7 @@ export const dictionary: Record<string, string> = {
   credentialImportReplace: 'Также заменить аккаунты, уже существующие на этом компьютере (старые учётные данные могут сразу перестать работать)',
   credentialImportApply: 'Подтвердить импорт',
   credentialImportApplying: 'Импорт...',
+  credentialImportFailed: 'Импорт не завершён. Некоторые аккаунты могли сохраниться. Повторите предпросмотр и проверьте аккаунты. Ошибка: {error}',
   credentialImportDone: 'Импортировано аккаунтов: {count} (заменено: {replaced}), пропущено существующих: {skipped}.',
   credentialImportNoFile: 'Сначала выберите файл экспорта учётных данных.',
   credentialImportFileReadFailed: 'Не удалось прочитать выбранный файл.',

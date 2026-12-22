@@ -92,6 +92,42 @@ async function openDetails(testId: string): Promise<HTMLDetailsElement> {
 }
 
 describe('WorkBuddy account operations UI', () => {
+  it('shows import errors at the form and requires a fresh preview before another replacement', async () => {
+    await render()
+    const file = container.querySelector<HTMLInputElement>('input[type="file"]')!
+    const form = file.closest('.dsh-wb-transfer-step')!
+    const password = form.querySelector<HTMLInputElement>('input[type="password"]')!
+    const button = (label: string) => [...form.querySelectorAll('button')].find(candidate => candidate.textContent === label)!
+    Object.defineProperty(file, 'files', { value: [{ name: 'sample.wbcred', text: async () => 'mock file' }] })
+    await act(async () => {
+      file.dispatchEvent(new Event('change', { bubbles: true }))
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(password, 'test passphrase')
+      password.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    const preview = { accounts: [{ ...ACCOUNT, exists: true }], newCount: 0, existingCount: 1 }
+    vi.mocked(globalThis.fetch)
+      .mockResolvedValueOnce(Response.json({ ok: false, error: 'invalid file' }, { status: 400 }))
+      .mockResolvedValueOnce(Response.json({ ok: true, value: preview }))
+      .mockResolvedValueOnce(Response.json({ ok: false, error: 'write failed' }, { status: 500 }))
+      .mockResolvedValueOnce(Response.json({ ok: true, value: preview }))
+      .mockResolvedValueOnce(Response.json({ ok: true, value: { importedCount: 0, replacedCount: 0, skippedCount: 1 } }))
+    await act(async () => button(zh.credentialImportPreview).click())
+    expect(form.querySelector('[role="alert"]')?.textContent).toContain('invalid file')
+    await act(async () => button(zh.credentialImportPreview).click())
+    expect(form.querySelector('[role="alert"]')).toBeNull()
+    await act(async () => form.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click())
+    await act(async () => button(zh.credentialImportApply).click())
+    expect(form.querySelector('[role="alert"]')?.textContent).toContain('write failed')
+    expect(form.querySelector('.dsh-wb-transfer-review')).toBeNull()
+
+    await act(async () => button(zh.credentialImportPreview).click())
+    expect(form.querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked).toBe(false)
+    await act(async () => button(zh.credentialImportApply).click())
+    expect(form.querySelector('[role="alert"]')).toBeNull()
+    expect(form.querySelector('[role="status"]')?.textContent).toContain('跳过 1')
+    expect(password.value).toBe('')
+  })
+
   it('loads tasks only on expansion and reports refresh failures inline', async () => {
     await render()
     expect(requests.filter((request) => request.url.includes('/automation/tasks'))).toHaveLength(0)

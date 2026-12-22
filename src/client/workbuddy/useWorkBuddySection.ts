@@ -269,10 +269,9 @@ export interface WorkBuddySectionView {
     clearAtRestKey(): Promise<void>
     /** Encrypt all plugin-managed accounts into a portable file; null when the request failed. */
     exportCredentials(passphrase: string): Promise<WorkBuddyCredentialExportDto | null>
-    /** Decrypt a transfer file and report what importing it would do; null when the request failed. */
-    previewCredentialImport(content: string, passphrase: string): Promise<WorkBuddyCredentialImportPreviewDto | null>
+    previewCredentialImport(content: string, passphrase: string): Promise<WorkBuddyCredentialImportPreviewDto>
     /** Write the decrypted accounts; same-account rows are skipped unless explicitly replaced. */
-    importCredentials(content: string, passphrase: string, replaceExisting: boolean): Promise<WorkBuddyCredentialImportResultDto | null>
+    importCredentials(content: string, passphrase: string, replaceExisting: boolean): Promise<WorkBuddyCredentialImportResultDto>
   }
 }
 
@@ -877,7 +876,7 @@ export function useWorkBuddySection({ onModelChange, loadModelDirectory }: WorkB
     }
   }
 
-  const previewCredentialImport = async (content: string, passphrase: string): Promise<WorkBuddyCredentialImportPreviewDto | null> => {
+  const previewCredentialImport = async (content: string, passphrase: string): Promise<WorkBuddyCredentialImportPreviewDto> => {
     try {
       setBusy('credential-import-preview')
       setError(null)
@@ -885,9 +884,6 @@ export function useWorkBuddySection({ onModelChange, loadModelDirectory }: WorkB
         method: 'POST',
         body: JSON.stringify({ content, passphrase }),
       })
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
-      return null
     } finally {
       setBusy(null)
     }
@@ -897,7 +893,7 @@ export function useWorkBuddySection({ onModelChange, loadModelDirectory }: WorkB
     content: string,
     passphrase: string,
     replaceExisting: boolean,
-  ): Promise<WorkBuddyCredentialImportResultDto | null> => {
+  ): Promise<WorkBuddyCredentialImportResultDto> => {
     try {
       setBusy('credential-import')
       setError(null)
@@ -911,9 +907,6 @@ export function useWorkBuddySection({ onModelChange, loadModelDirectory }: WorkB
         notifyChange()
       }
       return result
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
-      return null
     } finally {
       setBusy(null)
     }

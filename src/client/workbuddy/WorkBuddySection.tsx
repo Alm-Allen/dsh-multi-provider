@@ -279,6 +279,7 @@ export function WorkBuddySection({ onModelChange, loadModelDirectory }: WorkBudd
   const [importPreview, setImportPreview] = useState<WorkBuddyCredentialImportPreviewDto | null>(null)
   const [replaceExisting, setReplaceExisting] = useState(false)
   const [importMessage, setImportMessage] = useState<string | null>(null)
+  const [importError, setImportError] = useState<string | null>(null)
   const credentialFileInputRef = useRef<HTMLInputElement>(null)
 
   const pool = status?.pool
@@ -318,46 +319,55 @@ export function WorkBuddySection({ onModelChange, loadModelDirectory }: WorkBudd
   const handleCredentialFileChange = async (file: File | undefined) => {
     setImportPreview(null)
     setImportMessage(null)
+    setImportError(null)
+    setCredentialFileText('')
     setCredentialFileName(file?.name ?? '')
-    if (file === undefined) {
-      setCredentialFileText('')
-      return
-    }
+    if (file === undefined) return
     try {
       setCredentialFileText(await file.text())
     } catch {
-      setCredentialFileText('')
-      setImportMessage(t.credentialImportFileReadFailed)
+      setImportError(t.credentialImportFileReadFailed)
     }
   }
 
   const handleCredentialPreview = async () => {
     if (credentialFileText === '') {
-      setImportMessage(t.credentialImportNoFile)
+      setImportError(t.credentialImportNoFile)
       return
     }
     setImportMessage(null)
+    setImportError(null)
     setImportPreview(null)
-    const preview = await previewCredentialImport(credentialFileText, importPassphrase)
-    if (preview !== null) setImportPreview(preview)
+    setReplaceExisting(false)
+    try {
+      setImportPreview(await previewCredentialImport(credentialFileText, importPassphrase))
+    } catch (err) {
+      setImportError(err instanceof Error ? err.message : String(err))
+    }
   }
 
   const handleCredentialImport = async () => {
     if (importPreview === null) {
-      setImportMessage(t.credentialImportNoPreview)
+      setImportError(t.credentialImportNoPreview)
       return
     }
-    const result = await importCredentials(credentialFileText, importPassphrase, replaceExisting)
-    if (result === null) return
-    setImportPreview(null)
-    setImportPassphrase('')
-    setCredentialFileText('')
-    setCredentialFileName('')
-    setReplaceExisting(false)
-    setImportMessage(t.credentialImportDone
-      .replace('{count}', String(result.importedCount))
-      .replace('{replaced}', String(result.replacedCount))
-      .replace('{skipped}', String(result.skippedCount)))
+    try {
+      const result = await importCredentials(credentialFileText, importPassphrase, replaceExisting)
+      setImportPassphrase('')
+      setCredentialFileText('')
+      setCredentialFileName('')
+      if (credentialFileInputRef.current) credentialFileInputRef.current.value = ''
+      setImportMessage(t.credentialImportDone
+        .replace('{count}', String(result.importedCount))
+        .replace('{replaced}', String(result.replacedCount))
+        .replace('{skipped}', String(result.skippedCount)))
+    } catch (err) {
+      setImportError(t.credentialImportFailed.replace('{error}', () => err instanceof Error ? err.message : String(err)))
+    } finally {
+      // 按账号逐条写入，失败前可能已有部分成功，不能沿用上次预览的覆盖选择
+      setImportPreview(null)
+      setReplaceExisting(false)
+    }
   }
   const protocolOptions: readonly { value: WorkBuddyModelProtocol; label: string }[] = [
     { value: 'chat-completions', label: t.protocolChatCompletions },
@@ -589,7 +599,12 @@ export function WorkBuddySection({ onModelChange, loadModelDirectory }: WorkBudd
               aria-label={t.credentialImportPassphrase}
               value={importPassphrase}
               disabled={busy !== null}
-              onChange={(event) => setImportPassphrase(event.currentTarget.value)}
+              onChange={(event) => {
+                setImportPassphrase(event.currentTarget.value)
+                setImportPreview(null)
+                setImportError(null)
+                setImportMessage(null)
+              }}
             />
             <button
               className="dsha-btn"
@@ -638,6 +653,7 @@ export function WorkBuddySection({ onModelChange, loadModelDirectory }: WorkBudd
               </div>
             </div>
           ) : null}
+          {importError !== null ? <div className="dsha-error" role="alert">{importError}</div> : null}
           {importMessage !== null ? <p className="dsha-notice" role="status">{importMessage}</p> : null}
         </div>
       </section>

@@ -4,6 +4,10 @@ All notable changes to this package are recorded here.
 
 ## Unreleased
 
+### Fixed
+
+- **WorkBuddy 登录凭证导入中断。** 统一托管凭据写入和回读时的可选字段处理，避免缺少企业 ID 等字段时误报校验失败。预览和导入错误改在表单内显示；导入失败后需重新预览并确认是否覆盖已有账号。
+
 ## 2.1.0 - 2026-12-22
 
 ### Added
