@@ -66,22 +66,25 @@ function descriptionOf(badge: HTMLElement): string {
 const t = ((key: keyof typeof zh) => zh[key]) as never
 
 describe('WorkBuddy composer balance facts', () => {
-  it('shows remainingCredits as a bare number and names the account and read time in the tooltip', () => {
+  it('shows remainingCredits rounded to two decimals and names the account and read time in the tooltip', () => {
     const facts = selectWorkBuddyBalanceFacts(statusOf(quota({ remainingCredits: 4321 })))!
-    expect(facts.text).toBe('4321')
+    expect(facts.text).toBe('4321.00')
     expect(facts.account).toBe('小明')
     expect(facts.text).not.toMatch(/[$¥￥€£]/)
-    expect(facts.tooltip).toContain('[WorkBuddy] 已选账号积分余额 4321')
+    expect(facts.tooltip).toContain('[WorkBuddy] 已选账号积分余额 4321.00')
     expect(facts.tooltip).toContain('账号：小明')
     expect(facts.tooltip).toContain('读取于 ')
     expect(facts.tooltip).toContain('点击刷新')
   })
 
-  it('keeps zero and decimals as published, without rounding them away', () => {
-    expect(formatWorkBuddyCreditBalance(0)).toBe('0')
-    expect(formatWorkBuddyCreditBalance(12.5)).toBe('12.5')
+  it('formats zero, decimals and excess digits to exactly two places', () => {
+    expect(formatWorkBuddyCreditBalance(0)).toBe('0.00')
+    expect(formatWorkBuddyCreditBalance(12.5)).toBe('12.50')
+    expect(formatWorkBuddyCreditBalance(1774.44000014)).toBe('1774.44')
+    expect(formatWorkBuddyCreditBalance(1.005)).toBe('1.01')
+    expect(formatWorkBuddyCreditBalance(1.999)).toBe('2.00')
     expect(formatWorkBuddyCreditBalance(null)).toBeNull()
-    expect(selectWorkBuddyBalanceFacts(statusOf(quota({ remainingCredits: 0 })))?.text).toBe('0')
+    expect(selectWorkBuddyBalanceFacts(statusOf(quota({ remainingCredits: 0 })))?.text).toBe('0.00')
   })
 
   it('uses the account id when the snapshot has no nickname', () => {
@@ -148,17 +151,17 @@ describe('WorkBuddyComposerQuota', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it('shows the raw balance with an accessible description and an equal-size spacer', async () => {
+  it('shows the two-decimal balance with an accessible description and an equal-size spacer', async () => {
     globalThis.fetch = vi.fn(async () => Response.json({ ok: true, value: statusOf(quota({ remainingCredits: 4321 })) })) as typeof fetch
     await mount()
-    await vi.waitFor(() => expect(container.querySelector('.dsh-wb-quota-value')?.textContent).toBe('4321'))
+    await vi.waitFor(() => expect(container.querySelector('.dsh-wb-quota-value')?.textContent).toBe('4321.00'))
     const badge = container.querySelector<HTMLButtonElement>('.dsh-wb-quota')!
     expect(badge.tagName).toBe('BUTTON')
     expect(badge.type).toBe('button')
-    expect(badge.getAttribute('aria-label')).toBe('已选账号积分余额 4321')
+    expect(badge.getAttribute('aria-label')).toBe('已选账号积分余额 4321.00')
     expect(badge.getAttribute('title')).toBeNull()
     expect(tooltipMock.labels.some(label => label.includes('账号：小明'))).toBe(true)
-    expect(tooltipMock.labels.some(label => label.includes('已选账号积分余额 4321'))).toBe(true)
+    expect(tooltipMock.labels.some(label => label.includes('已选账号积分余额 4321.00'))).toBe(true)
     expect(descriptionOf(badge)).toContain('读取于 ')
     expect(badge.textContent).not.toMatch(/[$¥￥€£]/)
     expect(badge.querySelector('svg[data-icon="lucide-coins"]')?.getAttribute('aria-hidden')).toBe('true')
@@ -177,10 +180,10 @@ describe('WorkBuddyComposerQuota', () => {
       return Response.json({ ok: true, value: statusOf(quota({ remainingCredits: remaining })) })
     }) as typeof fetch
     await mount()
-    await vi.waitFor(() => expect(container.querySelector('.dsh-wb-quota-value')?.textContent).toBe('4321'))
+    await vi.waitFor(() => expect(container.querySelector('.dsh-wb-quota-value')?.textContent).toBe('4321.00'))
     const badge = container.querySelector<HTMLButtonElement>('.dsh-wb-quota')!
     await act(async () => { badge.click() })
-    await vi.waitFor(() => expect(container.querySelector('.dsh-wb-quota-value')?.textContent).toBe('9876'))
+    await vi.waitFor(() => expect(container.querySelector('.dsh-wb-quota-value')?.textContent).toBe('9876.00'))
     expect(calls).toEqual(['GET /workbuddy/api/status', 'POST /workbuddy/api/quota'])
     expect(container.querySelector('.dsh-wb-quota')?.textContent).not.toMatch(/[$¥￥€£]/)
   })
@@ -240,9 +243,9 @@ describe('WorkBuddyComposerQuota', () => {
     await mount()
     const badge = container.querySelector<HTMLButtonElement>('.dsh-wb-quota')!
     await act(async () => { badge.click() })
-    await vi.waitFor(() => expect(container.querySelector('.dsh-wb-quota-value')?.textContent).toBe('777'))
+    await vi.waitFor(() => expect(container.querySelector('.dsh-wb-quota-value')?.textContent).toBe('777.00'))
     await act(async () => { release?.(Response.json({ ok: true, value: statusOf(quota({ remainingCredits: 111 })) })) })
-    expect(container.querySelector('.dsh-wb-quota-value')?.textContent).toBe('777')
+    expect(container.querySelector('.dsh-wb-quota-value')?.textContent).toBe('777.00')
   })
 
   it('invalidates the old balance and re-reads when the WorkBuddy account switches', async () => {
@@ -250,10 +253,10 @@ describe('WorkBuddyComposerQuota', () => {
     const fetchMock = vi.fn(async () => Response.json({ ok: true, value: statusOf(quota({ remainingCredits: remaining })) })) as typeof fetch
     globalThis.fetch = fetchMock
     await mount()
-    await vi.waitFor(() => expect(container.querySelector('.dsh-wb-quota-value')?.textContent).toBe('4321'))
+    await vi.waitFor(() => expect(container.querySelector('.dsh-wb-quota-value')?.textContent).toBe('4321.00'))
     remaining = 9876
     await act(async () => { notifyWorkBuddyAccountChanged() })
-    await vi.waitFor(() => expect(container.querySelector('.dsh-wb-quota-value')?.textContent).toBe('9876'))
+    await vi.waitFor(() => expect(container.querySelector('.dsh-wb-quota-value')?.textContent).toBe('9876.00'))
     expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 
@@ -269,6 +272,6 @@ describe('WorkBuddyComposerQuota', () => {
     const badge = container.querySelector<HTMLButtonElement>('.dsh-wb-quota')!
     expect(descriptionOf(badge)).toContain('network down')
     await act(async () => { badge.click() })
-    await vi.waitFor(() => expect(container.querySelector('.dsh-wb-quota-value')?.textContent).toBe('321'))
+    await vi.waitFor(() => expect(container.querySelector('.dsh-wb-quota-value')?.textContent).toBe('321.00'))
   })
 })

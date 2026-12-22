@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { WorkBuddyCreditExpiry } from '../../shared/workbuddy-contracts.ts'
 import { workBuddyCreditExpiryTotals, workBuddyUtc8DayStart } from '../../shared/workbuddy-credit-expiry.ts'
+import { formatWorkBuddyCreditBalance } from './credit-format.ts'
 import type { zh } from './locales.ts'
 
 function utc8Day(value: number): string {
@@ -39,12 +40,12 @@ export function WorkBuddyCreditExpiryDetails({ expiries, now, labels: t }: {
     <details className="dsh-wb-details" data-testid="workbuddy-credit-expiries">
       <summary>{t.creditExpiryDetails}</summary>
       <p className="dsha-muted">
-        {t.creditExpiryToday.replace('{credits}', String(totals.today))} · {t.creditExpiryNext7.replace('{credits}', String(totals.next7Days))}
+        {t.creditExpiryToday.replace('{credits}', formatWorkBuddyCreditBalance(totals.today) ?? String(totals.today))} · {t.creditExpiryNext7.replace('{credits}', formatWorkBuddyCreditBalance(totals.next7Days) ?? String(totals.next7Days))}
       </p>
       {live.map((entry) => (
         <div className="dsha-row" key={entry.expiresAt}>
           <span className="dsha-label">{utc8Day(entry.expiresAt)}</span>
-          <span className="dsha-value">{entry.remainingCredits} {t.credits}</span>
+          <span className="dsha-value">{formatWorkBuddyCreditBalance(entry.remainingCredits)} {t.credits}</span>
         </div>
       ))}
     </details>

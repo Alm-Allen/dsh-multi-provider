@@ -10,6 +10,7 @@ All notable changes to this package are recorded here.
 - **Qwen Token Plan built-in balance login.** The plan-balance source now runs Qwen's official OAuth Device Flow and Token Plan API calls in the host instead of spawning `@qianwenai/qianwen-cli`; the OAuth grant is encrypted in its own host-only store, the settings card shows whether it is configured, and no external command or CLI credential file is used.
 - **WorkBuddy remaining-credit parsing.** The balance now reads `CycleCapacityRemainPrecise` (and its precise cycle-used companions) from the billing response instead of treating `CapacityRemain` as available credit. A metered package whose `CapacityRemain` stays at its original grant no longer makes the composer balance freeze.
 - **Qwen Token Plan two-decimal balance display.** The settings card and composer dock now format Credits to exactly two decimal places (rounding on the third digit and padding with zeroes) while leaving the raw quota DTO unchanged.
+- **WorkBuddy two-decimal credit display.** WorkBuddy's composer balance, settings-card balance and cycle counters, and credit-expiry batches now round to exactly two decimal places with zero padding; the quota DTO still keeps the unrounded numbers.
 
 ## 1.59.0 - 2026-12-21
 

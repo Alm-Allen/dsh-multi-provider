@@ -46,6 +46,7 @@ import { LineProxySection } from '../common/LineProxySection.tsx'
 import { useWorkBuddySection, type WorkBuddySectionProps } from './useWorkBuddySection.ts'
 import { NS_WORKBUDDY, zh } from './locales.ts'
 import { WorkBuddyTaskDetails } from './WorkBuddyTaskDetails.tsx'
+import { formatWorkBuddyCreditBalance } from './credit-format.ts'
 import { WorkBuddyCreditExpiryDetails } from './WorkBuddyCreditExpiryDetails.tsx'
 import { WorkBuddyModelRules } from './WorkBuddyModelRules.tsx'
 
@@ -136,7 +137,8 @@ export function creditMultiplierHint(
 /** The earliest-expiring credit batch, in the card's own compact terms. */
 export function formatCreditExpiry(expiry: WorkBuddyCreditExpiry, creditsLabel: string): string {
   const relative = formatReset(expiry.expiresAt)
-  return `${expiry.remainingCredits} ${creditsLabel} · ${formatDate(expiry.expiresAt)}${relative === '' ? '' : ` (${relative})`}`
+  const credits = formatWorkBuddyCreditBalance(expiry.remainingCredits) ?? String(expiry.remainingCredits)
+  return `${credits} ${creditsLabel} · ${formatDate(expiry.expiresAt)}${relative === '' ? '' : ` (${relative})`}`
 }
 
 /** Mask a UIN so the card shows identity without publishing the full number. */
@@ -788,7 +790,7 @@ export function WorkBuddySection({ onModelChange, loadModelDirectory }: WorkBudd
               <strong>{quota.packageName || t.quotaPackage}</strong>
               <span>
                 {quota.remainingCredits !== null
-                  ? `${quota.remainingCredits} ${t.credits}`
+                  ? `${formatWorkBuddyCreditBalance(quota.remainingCredits)} ${t.credits}`
                   : '—'}
               </span>
             </div>
@@ -797,8 +799,8 @@ export function WorkBuddySection({ onModelChange, loadModelDirectory }: WorkBudd
               <div className="dsha-row">
                 <span className="dsha-label">{t.quotaCycle}</span>
                 <span className="dsha-value">
-                  {quota.cycleUsedCredits}
-                  {quota.cycleCredits !== null ? ` / ${quota.cycleCredits}` : ''}
+                  {formatWorkBuddyCreditBalance(quota.cycleUsedCredits)}
+                  {quota.cycleCredits !== null ? ` / ${formatWorkBuddyCreditBalance(quota.cycleCredits)}` : ''}
                   {` ${t.credits}`}
                 </span>
               </div>

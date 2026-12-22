@@ -10,6 +10,9 @@ import { createQuotaFollowUp, type QuotaFollowUp } from '../common/quota-follow-
 import { subscribeWorkBuddyAccountChanged } from './account-change.ts'
 import { NS_WORKBUDDY, zh, type WorkBuddyLocaleKey } from './locales.ts'
 import WorkBuddyQuotaReel from './WorkBuddyQuotaReel.tsx'
+import { formatWorkBuddyCreditBalance } from './credit-format.ts'
+
+export { formatWorkBuddyCreditBalance } from './credit-format.ts'
 
 const WORKBUDDY_PROVIDER_ID = 'workbuddy-subscription'
 const QUOTA_POLL_MS = 60_000
@@ -26,14 +29,9 @@ function errorMessage(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause)
 }
 
-export function formatWorkBuddyCreditBalance(value: number | null): string | null {
-  if (value === null || !Number.isFinite(value)) return null
-  return String(value)
-}
-
 /**
  * 把状态接口返回的已选账号快照变成状态栏要显示的事实。
- * 余额只取 remainingCredits 的原始数字，不经过任何汇率或百分比换算。
+ * 余额取 remainingCredits 并只在显示层四舍五入到两位小数，不经过任何汇率或百分比换算。
  */
 export function selectWorkBuddyBalanceFacts(
   status: WorkBuddyWebStatus | null,
