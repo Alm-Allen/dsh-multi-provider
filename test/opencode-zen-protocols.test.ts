@@ -90,7 +90,35 @@ describe('OpenCode Zen wire shapes', () => {
     expect(body.tools).toMatchObject([{ name: 'probe' }])
   })
 
+  it('preserves Claude 5.6 server-default medium and forwards xhigh/max as adaptive effort', () => {
+    const claude = entry({ id: 'claude-opus-5-6', name: 'Claude Opus 5.6', contextWindow: 1_000_000, maxOutputTokens: 128_000, reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'], protocol: 'messages' })
+    const automatic = buildOpenCodeZenMessagesRequest({ ...options('claude-opus-5-6'), reasoningEffort: undefined } as GenerateOptions, new Map(), claude, settings())
+    expect(automatic.thinking).toEqual({ type: 'adaptive', display: 'summarized' })
+    expect(automatic).not.toHaveProperty('output_config')
+    expect(automatic).not.toHaveProperty('temperature')
+    for (const effort of ['xhigh', 'max'] as const) {
+      const explicit = buildOpenCodeZenMessagesRequest(options('claude-opus-5-6', effort), new Map(), claude, settings())
+      expect(explicit.output_config, effort).toEqual({ effort })
+      expect(explicit.thinking).toEqual({ type: 'adaptive', display: 'summarized' })
+      expect(explicit).not.toHaveProperty('temperature')
+    }
+  })
+
+  it('maps schema_enforcement_failed to a provider error and clears unclosed tool replay', () => {
+    const driver = createOpenCodeZenMessagesDriver()
+    const chunks = [
+      ...driver.process(event({ type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 't1', name: 'probe', input: {} } }).trim()),
+      ...driver.process(event({ type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: '{"a":' } }).trim()),
+      ...driver.process(event({ type: 'message_delta', delta: { stop_reason: 'schema_enforcement_failed' } }).trim()),
+      ...driver.process(event({ type: 'message_stop' }).trim()),
+    ]
+    const finish = chunks.find(chunk => chunk.type === 'finish') as Extract<StreamChunk, { type: 'finish' }> | undefined
+    expect(finish?.reason).toMatchObject({ kind: 'error', failure: { code: 'PROVIDER_ERROR' } })
+    expect(finish?.replayState).toMatchObject({ blocks: [null] })
+  })
+
   it('reads the Messages stream and replays its own tool_use blocks', () => {
+
     const driver = createOpenCodeZenMessagesDriver()
     const chunks = [
       ...driver.process(event({ type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'call_1', name: 'probe', input: {} } }).trim()),

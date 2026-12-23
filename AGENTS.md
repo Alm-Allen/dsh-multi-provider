@@ -80,11 +80,11 @@ DeepSeek Harness 的多订阅接入插件，插件管理页显示名为 **第三
 
 ## 从上游拉改动时的判据
 
-上游是 `@eddyskywalker/dsh-chatgpt-subscription`（本机检出在 `../dsh-chatgpt-subscription`）。本轮已检查到上游 `v1.58.1` 之后的提交 `ba98da27`，本地版本号为 `1.54.0`；已移植 Sub2API DeepSeek `prompt_cache_key` 修复、Gemini Helium、阿里云百炼 Token Plan 目录与思考档位、Vercel Token Pass 新线路及本地模型显示规范。上游同期的 `c625c61d` 响应体超时等 runtime 行为改动、Kimi 高速亲和（speed affinity）、媒体生成工具与媒体输入运行时钩子、persistent/Ultra 行为提示等没有纳入。
+上游是 `@eddyskywalker/dsh-chatgpt-subscription`（本机检出在 `../dsh-chatgpt-subscription`）。本轮已核对到上游 `v2.4.1` 之后的提交 `473d5b98`（本地版本号 `2.4.1`）：已移植 `dd1a2d52` 的 Copilot / OpenCode Zen / OpenDesign 模型目录与档位更新及共享 Claude 5.6 协议前置修复、`f2da1f6e` 的 Qoder PAT 清洗；另按用户本轮「Kimi 缓存省额度设计」的要求移植 Kimi speed-affinity，并提供默认关闭的 cache-wait 等待续热。其余不是 provider 的 swarm、dispatch、advisor 等未拿。
 
 **拿**：模型适配器与 mapper 的协议形状、新增模型目录条目、凭据/号池/额度的修正、省掉一次上游请求的短路（如会话标题）、上游新增的 provider 线路（若属于订阅反向代理）。
 
-**不拿**：系统提示纪律段（`discipline`）、尾部状态锚（`state-anchor`）、工具结果观测头（`observation-*`）、只读空转与 A-B-A-B 提醒（`tool-runaway`）、重复刹车、缓存预热与结果投影（`cache-warmup`、`cache-wait`）、回合后自动压缩、PTC 直调提醒、模型画像表（`open-models/profiles.ts` 的 `*OpenModel` 系列）。
+**不拿**：系统提示纪律段（`discipline`）、尾部状态锚（`state-anchor`）、工具结果观测头（`observation-*`）、只读空转与 A-B-A-B 提醒（`tool-runaway`）、重复刹车、缓存预热与结果投影（`cache-warmup`）、回合后自动压缩、PTC 直调提醒、模型画像表（`open-models/profiles.ts` 的 `*OpenModel` 系列）。 本轮按用户要求额外评估的 Kimi speed-affinity 与默认关闭的 cache-wait 不属于上述判据；未启用的可选 idle 续热不在本轮。
 
 判据一句话：**改的是"发出去和收回来的数据形状"就拿，改的是"agent 怎么工作"就不拿**。
 

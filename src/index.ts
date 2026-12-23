@@ -54,6 +54,13 @@ import { OllamaAccountPool } from './host/ollama/account-pool.ts'
 import { PROVIDER_ID as OLLAMA_PROVIDER_ID, PROVIDER_NAME as OLLAMA_PROVIDER_NAME } from './host/ollama/types.ts'
 import { FileCredentialStore as OllamaCredentialStore, FileModelSettingsStore as OllamaModelSettingsStore } from './host/ollama/token-store.ts'
 import { KimiCodeAdapter } from './host/kimi-code/adapter.ts'
+import { KimiSpeedAffinity } from './host/kimi-code/speed-affinity.ts'
+import {
+  installKimiCacheWait,
+  isKimiCacheWaitSession,
+  resolveCacheWaitWarmupEnabled,
+  type KimiCacheWaitContext,
+} from './host/kimi-code/cache-wait.ts'
 import { KimiCodeAccountPool } from './host/kimi-code/account-pool.ts'
 import { registerKimiCodeRoutes } from './host/kimi-code/routes.ts'
 import {
@@ -286,6 +293,10 @@ export interface Config {
    * 的账号，前提是该账号剩余额度不低于 20%。默认开启；关闭后完全按原轮换策略。
    */
   cacheAffinity?: Volatile<boolean>
+  /** Kimi K3.1 Pro 新会话优先尝试历史表现较快的缓存键；默认开启，热生效。 */
+  kimiSpeedAffinity?: Volatile<boolean>
+  /** 等待子代理或后台任务期间按缓存有效期轻量续热（默认关闭，显式启用后热生效；会额外发请求）。 */
+  cacheWaitWarmup?: Volatile<boolean>
   /** 部署级缓存语义覆盖；非 volatile，修改后重载插件。 */
   promptCacheOverrides?: Record<string, PromptCacheOverride>
   /** Independent web fetch selection; auto preserves proxy/search-driven selection.
@@ -348,6 +359,9 @@ export interface ConfigInput {
   fetchMaxResponseBytes?: number
   /** 「账号缓存亲和」开关（默认开启；轮换优先选前缀缓存还热的账号）。 */
   cacheAffinity?: boolean
+  kimiSpeedAffinity?: boolean
+  /** 等待子代理或后台任务期间按缓存有效期轻量续热（默认关闭，会额外发请求）。 */
+  cacheWaitWarmup?: boolean
   /** 部署级缓存语义覆盖；非 volatile，修改后重载插件。 */
   promptCacheOverrides?: Record<string, PromptCacheOverride>
   /** Idle budget for one Codex Responses stream, in milliseconds. */
@@ -378,6 +392,10 @@ export const Config: z<ConfigInput, Config> = z.object({
   // 打穿」这条路堵住；volatile，设置保存即生效，无需重挂。
   cacheAffinity: z.boolean().default(true).volatile()
     .description(CACHE_AFFINITY_SETTING_DESCRIPTION),
+  kimiSpeedAffinity: z.boolean().default(true).volatile()
+    .description('Kimi K3.1 Pro 新会话优先尝试历史表现较快的线路。重启后保留记录，不额外发送测速请求。'),
+  cacheWaitWarmup: z.boolean().default(false).volatile()
+    .description('可选：等待子代理或后台任务期间在缓存到期前轻量续热（仅 Kimi Code，默认关闭；开启后每次续热会额外发起模型请求，长时间等待可能多次触发并增加额度消耗）。'),
   promptCacheOverrides: z.object({}).default({})
     .description('按线路覆盖缓存语义（ttlMs、scope、coldStart、affinity、waitWarmup 等）；仅用于已有证据的部署，修改后重载插件。'),
   // `min(1)` on purpose: this is a deadline, not a switch. There is no "off".
@@ -427,6 +445,14 @@ export function apply(ctx: Context, pluginConfig: Config = {}): void {
     )
     return () => handle?.dispose()
   }, 'dsh-multi-provider: session title guard')
+  ctx.effect(() => {
+    const dispose = installKimiCacheWait(ctx as unknown as KimiCacheWaitContext, {
+      warmup: () => resolveCacheWaitWarmupEnabled(pluginConfig, process.env),
+      overrides: promptCacheOverrides,
+      kimiSession: isKimiCacheWaitSession,
+    })
+    return dispose ?? (() => undefined)
+  }, 'dsh-multi-provider: Kimi cache wait')
   const fetchConfiguration = resolveFetchConfiguration(pluginConfig)
   // Where every line's account pool lives. Read here, once, because the choice is
   // one per deployment: the twelve multi-account pools are built below from that one value.
@@ -622,6 +648,7 @@ export function apply(ctx: Context, pluginConfig: Config = {}): void {
       { fetchFn: modelFetch.ollama, attachments: ctx.attachments },
       ollamaAccountPool,
     )
+    const kimiSpeedAffinity = new KimiSpeedAffinity(() => pluginConfig.kimiSpeedAffinity?.get() !== false)
     const kimiCodeAdapter = new KimiCodeAdapter(
       kimiCodeStore,
       kimiCodeModelSettings,
@@ -632,6 +659,7 @@ export function apply(ctx: Context, pluginConfig: Config = {}): void {
         // Live getter: the switch is volatile in settings, so a captured value
         // would keep routing by an answer the user has already changed.
         cacheAffinity: () => resolveCacheAffinityEnabled(pluginConfig, process.env),
+        speedAffinity: kimiSpeedAffinity,
       },
       kimiCodeAccountPool,
     )
@@ -2012,6 +2040,7 @@ export function apply(ctx: Context, pluginConfig: Config = {}): void {
       disposeCommandCodeRoutes()
       commandCodeClaim.dispose()
       disposeKimiCodeRoutes()
+      kimiSpeedAffinity.flush()
       kimiCodeClaim.dispose()
       disposeMinimaxCodeRoutes()
       minimaxCodeClaim.dispose()

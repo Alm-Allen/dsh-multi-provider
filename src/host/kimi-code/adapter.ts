@@ -77,6 +77,7 @@ import {
   MAX_REQUEST_VIDEO_BYTES,
   offloadOldestRequestVideos,
   prefixFingerprints,
+  promptCacheKey,
   processAnthropicStreamLine,
   processOpenAIStreamLine,
   getCacheStats,
@@ -84,6 +85,7 @@ import {
   getSessionDroppedImageKeys,
   getSessionImageBudgetStats,
   isSideChannelTitleRequest,
+  isToolResultMessage,
   markPendingImageOffload,
   recordSessionImageBudget,
   recordThinkingCoercion,
@@ -99,6 +101,7 @@ import {
 } from './mapper.ts'
 import { isKimiToolArgumentGuardCode } from './tool-argument-guard.ts'
 import { MAX_REQUEST_DIAGNOSTICS, sessionCacheState } from './session-cache-state.ts'
+import type { KimiSpeedAffinity, SpeedRoute } from './speed-affinity.ts'
 import { nextWarmupStreak } from './warmup-streak.ts'
 import {
   createMediaFilesUploader,
@@ -877,6 +880,7 @@ export interface KimiCodeAdapterOptions {
    * nothing turns it off.
    */
   cacheAffinity?: () => boolean
+  speedAffinity?: KimiSpeedAffinity
 }
 
 /** Minimum cooldown for a proven account-owned usage limit near its reset. */
@@ -1590,9 +1594,10 @@ export class KimiCodeAdapter extends LlmAdapter {
     const sameAccountRetryId = sideChannel || retrySignal === undefined
       ? undefined
       : sameAccountRetryBySignal.get(retrySignal)
+    const previous = sessionKey === '' ? undefined : sessionCacheState.read(sessionKey)
     const previousAccountId = sideChannel || sessionKey === ''
       ? undefined
-      : sessionCacheState.read(sessionKey)?.lastAccountId
+      : previous?.lastAccountId
     const requestDiagnostic: KimiCodeRequestDiagnostic = {
       id: randomUUID(),
       startedAt: Date.now(),
@@ -1606,6 +1611,9 @@ export class KimiCodeAdapter extends LlmAdapter {
     }
     let diagnosticState: KimiCodeStreamState | undefined
     let requestError: unknown
+    let speedRoute: SpeedRoute | undefined
+    let firstDeltaAt: number | undefined
+    let usageAt: number | undefined
     const mainHeaderRelease = !sideChannel && sessionKey !== ''
       ? registerInFlightMainSessionHeader(sessionKey)
       : () => undefined
@@ -1796,7 +1804,7 @@ export class KimiCodeAdapter extends LlmAdapter {
     ): { body: string; options: NormalizedGenerateOptions } => {
       let buildOptions = baseline
       for (let attempt = 0; ; attempt++) {
-        const built = buildRequest(buildOptions, wire, images, undefined, media)
+        const built = buildRequest(buildOptions, wire, images, undefined, media, speedRoute?.key)
         // The guard returns the serialized body it measured, so the multi-megabyte
         // string is built once instead of twice.
         const body = JSON.stringify(built)
@@ -1944,6 +1952,17 @@ export class KimiCodeAdapter extends LlmAdapter {
        * never used, here or anywhere a cache key is built.
        */
       const accountScope = accountId ?? legacyAccountScope(apiCredentials)
+      const route = wire === 'openai' && options.model === 'k3.1-pro' && !titleSideChannel && sessionKey
+        && this.options.speedAffinity?.isEnabled()
+        ? this.options.speedAffinity.select({
+            accountId, region, endpoint, model: options.model, original: promptCacheKey(normalized),
+            auxiliary: sideChannel,
+            fresh: !previous && !normalized.messages.some(m => m.role === 'assistant' || isToolResultMessage(m)),
+          })
+        : undefined
+      // Rotation or disabling the feature can invalidate the measured key and its byte length.
+      if (route?.key !== speedRoute?.key) measured = undefined
+      speedRoute = route
 
       // MEASURED BEFORE ANYTHING IS UPLOADED. Two pressures meet here and both
       // decide the order:
@@ -2269,6 +2288,12 @@ export class KimiCodeAdapter extends LlmAdapter {
         // returns early.
         for await (const line of readStreamLines(response.body, { activity, cancelOnEarlyReturn: true })) {
           for (const chunk of processLine(line, state, wire)) {
+            if (speedRoute?.record) {
+              if (firstDeltaAt === undefined && (chunk.type === 'reasoning-delta' || chunk.type === 'text-delta' || chunk.type === 'tool-call-delta')) {
+                firstDeltaAt = Date.now()
+              }
+              if (chunk.type === 'usage') usageAt = Date.now()
+            }
             outputStarted = true
             yield chunk
           }
@@ -2280,6 +2305,7 @@ export class KimiCodeAdapter extends LlmAdapter {
         // not a completed answer; the watchdog turns a stalled one into an abort.
         assertStreamComplete(state)
         for (const chunk of closeStream(state, servedByAccountId)) {
+          if (speedRoute?.record && chunk.type === 'usage') usageAt = Date.now()
           outputStarted = true
           yield chunk
         }
@@ -2350,6 +2376,10 @@ export class KimiCodeAdapter extends LlmAdapter {
         }
       }
       if (diagnosticState?.toolGuard !== undefined) requestDiagnostic.toolGuard = diagnosticState.toolGuard
+      if (requestDiagnostic.outcome === 'success' && firstDeltaAt !== undefined && usageAt !== undefined
+        && diagnosticState?.sawUsage && !diagnosticState.toolGuard) {
+        speedRoute?.record?.(diagnosticState.outputTokens, usageAt - firstDeltaAt)
+      }
       if (!sideChannel && sessionKey !== '') {
         if (diagnosticState?.sawUsage === true) {
           // One atomic record: complete request evidence lands in a single

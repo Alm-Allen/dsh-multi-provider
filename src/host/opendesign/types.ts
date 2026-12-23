@@ -214,8 +214,10 @@ export const MODEL_CATALOG: Readonly<Record<string, OpenDesignModelMeta>> = Obje
   'claude-opus-4.8': { name: 'Claude Opus 4.8', pricing: { input: 5, output: 25 }, contextWindow: 1_000_000, input: ['text', 'image'], efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
   'claude-opus-5': { name: 'Claude Opus 5', pricing: { input: 5, output: 25 }, contextWindow: 1_000_000, input: ['text', 'image'], efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
   'claude-opus-5.5': { name: 'Claude Opus 5.5', pricing: { input: 4, output: 20 }, contextWindow: 1_000_000, input: ['text', 'image'], efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
+  'claude-opus-5.6': { name: 'Claude Opus 5.6', pricing: { input: 4, output: 20 }, contextWindow: 1_000_000, maxTokens: 128_000, input: ['text', 'image'], efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
   'claude-sonnet-5': { name: 'Claude Sonnet 5', pricing: { input: 2, output: 10 }, contextWindow: 1_000_000, input: ['text', 'image'], efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
   'claude-sonnet-5.5': { name: 'Claude Sonnet 5.5', pricing: { input: 2, output: 10 }, contextWindow: 1_000_000, input: ['text', 'image'], efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
+  'claude-sonnet-5.6': { name: 'Claude Sonnet 5.6', pricing: { input: 2, output: 10 }, contextWindow: 1_000_000, maxTokens: 128_000, input: ['text', 'image'], efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
   'deepseek-v4.1-flash': { name: 'DeepSeek V4.1 Flash', pricing: { input: 0.3, output: 1.2 }, contextWindow: 1_000_000, maxTokens: 384_000, input: ['text', 'image'], efforts: ['none', 'low', 'high', 'max'], defaultEffort: 'high' },
   // The public price list exposes this dated snapshot as its own row; its unlisted runtime facts inherit the sibling above.
   'deepseek-v4.1-flash-1214': { name: 'DeepSeek V4.1 Flash 1214', pricing: { input: 0.3, output: 1.2 }, contextWindow: 1_000_000, maxTokens: 384_000, input: ['text', 'image'], efforts: ['none', 'low', 'high', 'max'], defaultEffort: 'high' },
@@ -255,6 +257,8 @@ export const MODEL_CATALOG: Readonly<Record<string, OpenDesignModelMeta>> = Obje
   // Price from the public list; window, cap, modalities and ladder inherited
   // from `kimi-k3`.
   'kimi-k3.1-pro': { name: 'Kimi K3.1 Pro', pricing: { input: 2, output: 10 }, contextWindow: 1_048_576, maxTokens: 131_072, input: ['text', 'image'], efforts: ['low', 'high', 'max'] },
+  // The public price row confirms availability; Kimi publishes no maximum-output figure for K3.2.
+  'kimi-k3.2-flash': { name: 'Kimi K3.2 Flash', pricing: { input: 0.3, output: 1.2 }, contextWindow: 1_048_576, input: ['text', 'image'], efforts: ['low', 'high', 'max'] },
   // 下面三行曾写作 `reasoning: false`，依据是 command-code 注册表里同族条目的
   // 空档位标注。该依据不成立：空档位只说明没有来源声明档位，不等于非推理模型
   // （docs/opendesign-line-plan.md §3 决策 8），而同族的 cline-pass 行

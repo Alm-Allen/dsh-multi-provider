@@ -202,6 +202,21 @@ export async function qoderCredentialsFromDevicePoll(
 }
 
 /**
+ * 清理从剪贴板复制的 PAT：去掉不可见格式控制字符、换行与外围引号，并允许可选 Bearer 前缀。
+ */
+function normalizeQoderPat(value: string): string {
+  let pat = value.replace(/\p{Cf}/gu, '').trim()
+  for (;;) {
+    const before = pat
+    pat = pat.replace(/^["'`<]+|["'`>]+$/gu, '').trim()
+    const bearer = /^Bearer(?=\s|["'`<]|$)/iu.exec(pat)
+    if (bearer !== null) pat = pat.slice(bearer[0].length).trim()
+    if (pat === before) break
+  }
+  return pat.replace(/\s+/gu, '')
+}
+
+/**
  * PAT → 落盘凭据。
  *
  * 兑换 + userinfo 补齐；**PAT 本体留在凭据里**（host-only），因为 PAT 的「刷新」
@@ -225,14 +240,14 @@ export async function qoderCredentialsFromPat(
   region: QoderRegion,
   options: QoderRequestOptions = {},
 ): Promise<QoderCredentials> {
-  const pat = personalToken.trim()
+  const pat = normalizeQoderPat(personalToken)
   if (pat === '') throw new Error(t('qo.patEmpty', { provider: PROVIDER_NAME }))
   // 形状检查在发网络请求之前：粘贴时多带了引号/换行（从网页或终端复制最常见），
   // 上游只会回一句 BadRequest，白白让用户以为是 token 失效。
   if (!pat.startsWith('pt-')) {
     throw new Error(
-      PROVIDER_NAME + ' 的 PAT 格式不对：它必须以 `pt-` 开头，粘贴时不要带引号或多余空白。'
-      + '令牌在 https://qoder.com/account/integrations（中国站是 https://qoder.com.cn/account/integrations）生成。',
+      PROVIDER_NAME + ' 的 PAT 格式不对：它必须以 `pt-` 开头，且不能带其他认证前缀。'
+      + '请从 https://qoder.cn/account/integrations（全球站是 https://qoder.com/account/integrations）重新复制完整令牌。',
     )
   }
   // 首选区域打头，其余区作为「区域猜错」的候选跟在后面；顺序稳定，首个成功者即区域。

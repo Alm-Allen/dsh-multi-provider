@@ -230,6 +230,12 @@ export function QoderSection({ onModelChange }: QoderSectionProps = {}): React.J
         </div>
       </section>
 
+      {error !== null && (
+        <div className="dsha-error" role="alert">
+          <div>{error}</div>
+        </div>
+      )}
+
       <AccountPoolSection
         accounts={accounts}
         activeAccountId={status?.activeAccountId}
@@ -654,11 +660,6 @@ export function QoderSection({ onModelChange }: QoderSectionProps = {}): React.J
       />
       <LineProxySection line="qoder" />
 
-      {error !== null && (
-        <div className="dsha-error">
-          <div>{error}</div>
-        </div>
-      )}
     </div>
   )
 }

@@ -115,7 +115,26 @@ describe('resolveModelInfo', () => {
     }
   })
 
+  it('ships the 2026-12-22 additions with their public limits and effort ladders', () => {
+    for (const [id, pricing, maxTokens, efforts] of [
+      ['claude-opus-5.6', { input: 4, output: 20 }, 128_000, ['low', 'medium', 'high', 'xhigh', 'max']],
+      ['claude-sonnet-5.6', { input: 2, output: 10 }, 128_000, ['low', 'medium', 'high', 'xhigh', 'max']],
+      ['kimi-k3.2-flash', { input: 0.3, output: 1.2 }, undefined, ['low', 'high', 'max']],
+    ] as const) {
+      expect(DEFAULT_MODELS, id).toContain(id)
+      const info = resolveModelInfo(id, { synced: [] })
+      expect(info.pricing, id).toEqual(pricing)
+      expect(info.contextWindow, id).toBe(id === 'kimi-k3.2-flash' ? 1_048_576 : 1_000_000)
+      expect(info.efforts, id).toEqual(efforts)
+      expect(MODEL_CATALOG[id]?.maxTokens, id).toBe(maxTokens)
+    }
+    expect(resolveModelInfo('kimi-k3.2-flash', { synced: [] }).defaultEffort).toBeUndefined()
+    expect(resolveModelCapabilityTier('kimi-k3.2-flash', 'opendesign')).toBe('standard')
+    expect(resolveModelCapabilityTier('kimi-k3.2-flash', 'other-line')).toBeUndefined()
+  })
+
   it('ships MiniMax M4 with the public price and the model card limits', () => {
+
     expect(DEFAULT_MODELS).toContain('minimax-m4')
     const info = resolveModelInfo('minimax-m4', { synced: [] })
     expect(info.displayName).toBe('MiniMax M4')

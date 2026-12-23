@@ -59,7 +59,7 @@
 | `step-code` | Step Code（Step Plan 订阅） | OpenAI Chat Completions | 云端轮询浏览器授权 / Platform API Key / 只读导入 `stepcode` | 纯实时运行时发现 | `/step-code/api` |
 | `cline-pass` | Cline Pass | OpenAI Chat Completions | WorkOS 设备码 OAuth（自动续期）/ API Key 兼容回退 | 随包兜底 + `recommended-models` / models.dev / 网关目录 | `/cline-pass/api` |
 | `qoder` | Qoder（订阅） | Qoder 自有（COSY 签名 + 信封 SSE） | 浏览器设备流（全球区）/ 粘贴 PAT / 只读导入 `qodercli` | 实时 COSY 签名发现 + 随包能力兜底表 | `/qoder/api` |
-| `opendesign` | OpenDesign | OpenAI Chat Completions | AMR 浏览器设备授权（签发控制 Key + 运行时 Key）/ 粘贴 API Key | 随包 44 模型表 + AMR 控制面与实时 `/v1/models` | `/opendesign/api` |
+| `opendesign` | OpenDesign | OpenAI Chat Completions | AMR 浏览器设备授权（签发控制 Key + 运行时 Key）/ 粘贴 API Key | 随包 47 模型表 + AMR 控制面与实时 `/v1/models` | `/opendesign/api` |
 | `workbuddy-subscription` | WorkBuddy（CodeBuddy 订阅） | OpenAI `/v2/chat/completions`；国区 Claude 走 `/v1/messages` | 浏览器轮询授权 / 只读采纳 CodeBuddy 桌面端登录态 | 实时 `/v3/config` + 本地快照与随包兜底 | `/workbuddy/api` |
 | `ollama` | Ollama | Ollama Native `/api/chat` + OpenAI `/v1/chat/completions` | 粘贴 Ollama Cloud API Key | 实时 `/api/tags` + `/api/show` 按模型元数据探测 | `/ollama/api` |
 | `qianwen-token-plan` | Qwen Token Plan（千问） | OpenAI Chat Completions | 单个 Token Plan 专属 API Key，系统加密存储；无账号池 | 官方个人版/团队版 24 个文本与视觉理解模型静态能力表 | `/qianwen-token-plan/api` |
@@ -204,7 +204,7 @@
   - 支持视频输入（`k3`、`kimi-for-coding`、`k3.1-pro` 系列）；
   - **粘性双水位内联图片预算**：默认 20 MiB 高水位 / 10 MiB 低水位（`DSH_KIMI_CODE_MAX_IMAGE_BYTES` 可覆盖），只计量实际发送的 base64 字节；OpenAI 协议下成功上传的 `ms://` 图片引用不占该预算，上传失败回退为内联时重新计量。已淘汰旧图持久化记录，避免后续轮次反复重算打断前缀缓存；
   - **请求体守卫与自动压缩衔接**：1M 档模型默认上限 **24 MiB**、256K 档默认 **2 MiB**（`DSH_KIMI_CODE_MAX_BODY_BYTES` 可覆盖），超限抛出 `CONTEXT_WINDOW_EXCEEDED` 交由 DSH 自动压缩重试；另支持 `DSH_KIMI_CODE_BYTES_PER_TOKEN` 提前压缩折算；
-  - **缓存策略**：线路声明约 25 分钟的前缀缓存存活窗口，冷启动只做 in-flight 协调；账号亲和、warm 跳过与提示都受 `promptCacheOverrides` 门控。
+  - **缓存策略**：线路声明约 25 分钟的前缀缓存存活窗口，冷启动只做 in-flight 协调；账号亲和、warm 跳过与提示都受 `promptCacheOverrides` 门控。默认开启的 `kimiSpeedAffinity` 只对 Kimi Code `k3.1-pro` 的 OpenAI wire 主请求按账号历史采样选择较快的 `prompt_cache_key`，正常回复复验，不额外测速；可选 `cacheWaitWarmup` 默认关闭，仅对实时 request header 指名为 `kimi-code` 的会话生效，开启后在等待子代理或后台任务时按约 20 分钟决策点轻量续热，每次续热会额外发起模型请求，长等待可能多次触发并增加额度消耗。
   - **共享化边界**：静态前缀排序与 in-flight 冷启动协调已复用到 Codex、Step、Claude、MiniMax；账号亲和、warm 跳过与 hosted media 仍按各线路证据与 `promptCacheOverrides` 启用，Kimi 的 TTL、协议字段和错误词表不向外复制。
   - **慢预填充与断流**：首 chunk 前允许等待 360 秒，专用响应头传输兜底为 420 秒；首 chunk 后按 120 秒传输活动预算检测断流。看门狗 TIMEOUT 不自动重试，避免上游已接收长前缀后重复写入缓存并消耗额度。
 - **查看模型能力**：在「模型」中查看协议、工具支持与额度倍率。点击模型名旁的 ⓘ 可查看简介、可用思考档位和默认值，不会切换勾选状态。内置模型按界面语言显示简介；在线目录另行提供的说明保留原文。
@@ -314,6 +314,7 @@
 - **鉴权与双区隔离**：
   - 支持全球区 `qoder.com` 与中国站 `qoder.com.cn`（凭据严格绑定区域）；
   - 登录入口：① 浏览器设备流（仅全球区支持）；② 粘贴 Personal Access Token（`pt-...`，两区均支持，自动兑换短期 `jt-...` job token 并在到期前 1 小时续期）；③ 只读导入本机 `~/.qoder/.auth/user`（自动双区探测归属）。
+  - 手动粘贴 PAT 时先清理剪贴板带入的不可见格式控制字符、空白与换行、外围引号／反引号／尖括号以及可选的 `Bearer` 前缀，再严格校验 `pt-` 开头；清洗结果用于兑换、保存及后续刷新，其他前缀不会发起兑换请求。
 - **协议与目录**：
   - 对接 Qoder 自有 `RemoteChatAsk` 信封 + 自定义 body codec + COSY 请求头签名 + 信封 SSE；生成请求纳入共享并发闸门，会话亲和 `session_id` 按账号 `uid + model` 隔离；
   - 模型目录通过 COSY 签名实时发现并结合随包能力兜底表解析 `context_config`、`is_vl`、`thinking_config`；目录下发 `price_factor`，设置卡显示调用倍率、免费标记与错峰窗口（22:00–08:00 UTC+8）；DeepSeek V4.1 Flash 的思考回放共用线路作用域的精确家族识别，实时目录的 `DeepSeek-Flash`、兜底表的 `DeepSeek-V4-Flash`、上行键 `dfmodel` 以及上游直接下发的带日期快照（如 `DeepSeek-V4.1-Flash-1214`）可互通，未知版本与其他模型仍拒绝。
@@ -344,7 +345,8 @@
   - **推荐浏览器设备授权**：签发 `vela_ctrl_…` 控制 Key（读取钱包余额与 Go / Plus / Pro / Max 账单周期摘要）与 `sk-amr-…` 运行时 Key（走 `https://amr-link.open-design.ai/v1` 对话）；
   - **回退粘贴 API Key**（或环境变量 `OPENDESIGN_API_KEY`）：仅用于对话，不含控制 Key 故不展示账单摘要。
 - **模型目录与预算**：
-- 随包内置 44 款模型及官方公开单价与同族核对能力，登录后自动同步 AMR 控制面目录（含真实 `contextWindowTokens`）与网关 `/v1/models`；其中 DeepSeek V4.1 Flash Eco 1214 按实际可用的视觉输入保留图片能力，不因网关把该变体标成纯文本而降级；
+- 随包内置 47 款模型（2026-12-22 价格表新增 Claude Opus 5.6、Claude Sonnet 5.6 与 Kimi K3.2 Flash）及官方公开单价与同族核对能力，登录后自动同步 AMR 控制面目录（含真实 `contextWindowTokens`）与网关 `/v1/models`；其中 DeepSeek V4.1 Flash Eco 1214 按实际可用的视觉输入保留图片能力，不因网关把该变体标成纯文本而降级；
+  - **2026-12-22 上新**：`claude-opus-5.6` 与 `claude-sonnet-5.6` 为 1M 上下文、128K 最大输出、图文输入、`low/medium/high/xhigh/max` 五档，公开单价分别为 $4/$20 与 $2/$10；`kimi-k3.2-flash` 单价 $0.30/$1.20，1M 上下文、图文输入、`low/high/max` 三档，官方未公布最大输出，不写臆测上限。
   - 按官方规则自动区分 `max_tokens` 与 `max_completion_tokens`，并对特定字段拒收 400 做单次精确降级重试。
 
 ### 宿主路由（`/opendesign/api`）
@@ -467,7 +469,7 @@
 - **协议与模型目录**：
   - 本地只实现 OpenAI Chat Completions 一个面（`https://api.githubcopilot.com/chat/completions`）。上游文档把 Responses 也算成本线路的一种形态，本地没有对应的请求构造器，因此不要把 Responses 当成本线路能力。
   - 目录以实时 `https://api.githubcopilot.com/models` 为准，落盘快照 `copilot-catalog.json`（10 分钟 TTL，只有 id 序列变化才通知模型选择器）；随包兜底只在清单缺字段时补保守值（128K 上下文、16384 输出）。
-  - 思考档位只有 `low` / `medium` / `high`：清单声明 `capabilities.supports.reasoning_effort` 时按声明，未声明时只对 `gpt-5*`、`gpt-6*`、`o*` 与含 `codex` 的 id 发送，其余模型一律不带该字段。
+  - 思考档位：精确的 `claude-opus-5-6` / `claude-sonnet-5-6` 支持 `low` / `medium` / `high` / `xhigh` / `max` 五档；其他模型仍为 `low` / `medium` / `high`，清单声明 `capabilities.supports.reasoning_effort` 时按声明，未声明时只对 `gpt-5*`、`gpt-6*`、`o*` 与含 `codex` 的 id 发送，其余模型一律不带该字段。
   - 缓存只声明「自动 + 静态前缀」：Copilot 服务端会缓存提示，但没有公布 TTL、预热或提示契约，因此不发 keepalive，也不声称命中率。
 - **额度**：账号卡按账号显示 `copilot_internal/user` 的 `quota_snapshots`（`premium_interactions`、`chat` 等键，含 `unlimited`、`has_quota`、剩余量、`quota_reset_at`），`POST /accounts/refresh` 主动重读。没读到时卡片显示错误原因，不留假百分比。本地没有输入框徽标，额度只在设置卡里。
 - **号池**：复用共享号池内核，本线路的账号操作只有 `set-primary`、`delete`、`relogin`、`clear-cooldown` 四个，没有切换轮换策略的路由。`relogin` 只清掉失效标记：GitHub 令牌被拒只能重新登录，号池行（含别名与顺序）保留。
@@ -667,7 +669,8 @@
   - 三种形状 `chat-completions` / `responses` / `messages`，按目录条目声明的形状选择，不按模型名猜。基础地址只有 `https://opencode.ai/zen/v1`（Chat 与 Responses）与 `https://opencode.ai/zen`（Messages）；目录里自带的 base URL 一律不采信，只有这两个文档来源会收到用户的 Key。设置页可把默认协议改为三种形状之一，手动锁定后严格按所选协议发送、上游拒绝直接报错且不自动回退。
   - **请求压缩**：发往官方 `/zen/` 的 Chat、Responses、Messages 大 JSON POST 用 gzip 并移除手工 `Content-Length`；失败或编码被拒后同账号原文重发一次并暂停压缩 30 分钟。`DSH_OPENCODE_ZEN_REQUEST_COMPRESSION=0` 可关闭。
   - 非 Chat 形状被上游明确拒绝时，在产生流输出前静默回退 Chat 一次，并把这次回退记住，避免每轮都撞一次。上下文溢出与普通 400 不算形状不支持，一律上抛。Responses 面支持摘要的 GPT 模型请求 `summary: 'auto'`，网关明确拒绝时只重试一次不带摘要；断流与裸失败帧按 `SERVER_ERROR` 重试，终态帧后主动取消剩余读取。
-  - 目录是实时公开的 `GET https://opencode.ai/zen/v1/models`（不需要凭据）+ 落盘快照；只保留本线路能承载的协议形状，条目没有声明的思考档位不会发送（本线路只认 `minimal` / `low` / `medium` / `high`）。免费条目在卡片上直接标出来，而不是先要一把 Key。
+  - 目录是实时公开的 `GET https://opencode.ai/zen/v1/models`（不需要凭据）+ 落盘快照；只保留本线路能承载的协议形状，条目没有声明的思考档位不会发送（一般模型只认 `minimal` / `low` / `medium` / `high`）。免费条目在卡片上直接标出来，而不是先要一把 Key。
+  - **Claude 5.6（2026-12-22）**：公开目录的 `claude-opus-5-6` 与 `claude-sonnet-5-6` 只声明 Anthropic Messages，均为 1M 上下文、128K 最大输出、图文输入、`low/medium/high/xhigh/max` 五档，冷启动目录也同步加入这两款付费模型。未选档位时发送自适应思考并省略 `output_config.effort` 以保留服务端默认 `medium`；显式选择 `xhigh` / `max` 时原值透传，且不发送 temperature。
   - 会话亲和用稳定的 `x-opencode-session`（`ses_dsh_` + 会话哈希）：同一 DSH 会话保持不变，辅助请求用独立标识。
 - **额度**：没有套餐窗口，状态 DTO 里也没有额度字段，所以任何地方都不显示剩余额度。本地也没有输入框徽标；缓存读 / 写与本机统计留在设置卡（`POST /cache/reset` 清零）。
 

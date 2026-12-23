@@ -77,6 +77,14 @@ describe('prompt cache overrides', () => {
     expect(() => parsePromptCacheOverrides([])).toThrow(/object/)
   })
 
+  it('validates warmupMs as a positive point below ttlMs and clears inherited values on ttl moves', () => {
+    expect(promptCachePolicyOf('kimi-code', { warmupMs: 20 * 60_000 }).warmupMs).toBe(20 * 60_000)
+    expect(promptCachePolicyOf('kimi-code', { ttlMs: 20 * 60_000 }).warmupMs).toBeUndefined()
+    expect(() => promptCachePolicyOf('kimi-code', { warmupMs: 0 })).toThrow(/warmupMs/)
+    expect(() => promptCachePolicyOf('qoder', { warmupMs: 60_000 })).toThrow(/ttlMs/)
+    expect(() => promptCachePolicyOf('kimi-code', { ttlMs: 15 * 60_000, warmupMs: 15 * 60_000 })).toThrow(/less than ttlMs/)
+  })
+
   it('resolves the union of built-ins and explicitly configured providers', () => {
     const policies = resolvePromptCachePolicies({ 'new-provider': { mode: 'automatic', coldStart: 'in-flight' } })
     expect(policies['new-provider']?.coldStart).toBe('in-flight')

@@ -21,6 +21,8 @@ export interface PromptCachePolicy {
   readonly stickyImages: boolean
   readonly affinity: boolean
   readonly waitWarmup: boolean
+  /** Optional earlier decision point for a long-TTL line; absent uses ttlMs minus the shared margin. */
+  readonly warmupMs?: number
   readonly hint: boolean
   /** Keep the cache warm while background jobs run too; only meaningful with waitWarmup. */
   readonly waitJobs?: boolean
@@ -173,7 +175,7 @@ export const PROMPT_CACHE_POLICIES: Readonly<Record<string, PromptCachePolicy>> 
 })
 
 const OVERRIDE_KEYS = new Set([
-  'mode', 'scope', 'ttlMs', 'staticPrefix', 'coldStart', 'stickyImages',
+  'mode', 'scope', 'ttlMs', 'warmupMs', 'staticPrefix', 'coldStart', 'stickyImages',
   'affinity', 'waitWarmup', 'hint',
   'waitJobs',
 ])
@@ -196,9 +198,9 @@ export function parsePromptCacheOverride(provider: string, value: unknown): Prom
       if (entry !== 'account' && entry !== 'shared' && entry !== 'unknown') throw new Error(`invalid prompt cache scope for "${provider}"`)
     } else if (key === 'coldStart') {
       if (entry !== 'off' && entry !== 'in-flight' && entry !== 'warm') throw new Error(`invalid cold-start mode for "${provider}"`)
-    } else if (key === 'ttlMs') {
+    } else if (key === 'ttlMs' || key === 'warmupMs') {
       if (!Number.isSafeInteger(entry) || (entry as number) <= 0 || (entry as number) > MAX_CACHE_TTL_MS) {
-        throw new Error(`prompt cache ttlMs for "${provider}" must be a positive safe integer no greater than ${MAX_CACHE_TTL_MS}`)
+        throw new Error(`prompt cache ${key} for "${provider}" must be a positive safe integer no greater than ${MAX_CACHE_TTL_MS}`)
       }
     } else if ((BOOLEAN_KEYS as readonly string[]).includes(key) && typeof entry !== 'boolean') {
       throw new Error(`prompt cache ${key} for "${provider}" must be boolean`)
@@ -226,6 +228,10 @@ function validateResolved(provider: string, value: PromptCachePolicy): PromptCac
   if (requiresTtl && value.ttlMs === undefined) {
     throw new Error(`prompt cache policy for "${provider}" needs a measured ttlMs for warm/waitWarmup/hint`)
   }
+  if (value.warmupMs !== undefined) {
+    if (value.ttlMs === undefined) throw new Error(`prompt cache warmupMs for "${provider}" needs a ttlMs`)
+    if (value.warmupMs >= value.ttlMs) throw new Error(`prompt cache warmupMs for "${provider}" must be less than ttlMs`)
+  }
   if (value.affinity && value.scope !== 'account') {
     throw new Error(`prompt cache affinity for "${provider}" needs scope:"account"`)
   }
@@ -241,7 +247,10 @@ export function promptCachePolicyKey(provider: string): string {
 export function promptCachePolicyOf(provider: string, override?: PromptCacheOverride): PromptCachePolicy {
   const base = PROMPT_CACHE_POLICIES[provider] ?? PROMPT_CACHE_POLICIES[POLICY_ID_ALIASES[provider] ?? ''] ?? DISABLED
   const parsed = override === undefined ? undefined : parsePromptCacheOverride(provider, override)
-  return validateResolved(provider, { ...base, ...parsed })
+  const merged = { ...base, ...parsed }
+  // Moving the TTL must not inherit a warmup point measured for the built-in lifetime.
+  const warmupMs = parsed?.ttlMs !== undefined && parsed.warmupMs === undefined ? undefined : merged.warmupMs
+  return validateResolved(provider, { ...merged, warmupMs })
 }
 
 /** Resolve the built-in matrix plus optional deployment overrides. */

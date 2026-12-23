@@ -20,7 +20,7 @@ import { get, messageOf, post } from './api.ts'
 import { NS_COPILOT, zh, type CopilotLocaleKey } from './locales.ts'
 
 const EFFORT_KEYS: Record<CopilotReasoningEffort, CopilotLocaleKey> = {
-  low: 'effortLow', medium: 'effortMedium', high: 'effortHigh',
+  low: 'effortLow', medium: 'effortMedium', high: 'effortHigh', xhigh: 'effortXhigh', max: 'effortMax',
 }
 /** Device-flow polling cadence; GitHub's device grant uses a five-second interval. */
 const LOGIN_POLL_MS = 5_000

@@ -35,6 +35,8 @@
     fetchMaxResponseBytes: 2097152        # 插件抓取进入解码前的最大字节数（2 MiB）
     codexStreamIdleTimeoutMs: 120000      # Codex 流式传输活动空闲超时毫秒数
     cacheAffinity: true                   # 轮换优先选前缀缓存仍热的账号（剩余额度 ≥20%，热生效）
+    cacheWaitWarmup: false                # 可选：仅 Kimi Code 等待子代理时轻量续热（默认关闭；每次续热会额外发起模型请求）
+    kimiSpeedAffinity: true               # Kimi K3.1 Pro 新会话优先复用高速缓存键（热生效）
     promptCacheOverrides: {}              # 部署级缓存语义覆盖；修改后重载插件
 ```
 
@@ -48,6 +50,8 @@
 | `fetchMaxResponseBytes` | 正安全整数 | `2097152` | 重载插件 | 插件抓取解码前截断的响应字节上限 |
 | `codexStreamIdleTimeoutMs` | 正整数（ms） | `120000` | 重载插件 | Codex Responses 流式传输的活动空闲超时；它不是开关，下限为 1ms |
 | `cacheAffinity` | `boolean` | `true` | **热生效（volatile）** | 轮换时优先选择该前缀缓存仍热且剩余额度 ≥20% 的账号 |
+| `cacheWaitWarmup` | `boolean` | `false` | **热生效（volatile）** | 可选：仅 Kimi Code，等待子代理或后台任务期间在缓存到期前轻量续热；默认关闭，开启后每次续热会额外发起模型请求，长时间等待可能多次触发并增加额度消耗 |
+| `kimiSpeedAffinity` | `boolean` | `true` | **热生效（volatile）** | 仅 Kimi Code `k3.1-pro`：新会话优先复用历史表现较快的 prompt cache key，正常回复复验；关闭后回到默认会话键 |
 | `promptCacheOverrides` | `Record<string, object>` | `{}` | **重载插件** | 覆盖线路缓存 TTL、账号作用域、冷启动、亲和与提示；未知证据默认关闭 |
 | `skipSessionTitle` | `boolean` | `true` | **热生效（volatile）** | 在本插件自有线路上短路 DSH 的自动会话标题请求（不触达适配器、零消耗） |
 

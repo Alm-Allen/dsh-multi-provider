@@ -210,6 +210,8 @@ npx @deepseek-ai/dsh plugin --profile web add "link:C:\absolute\path\to\dsh-mult
 | `fetchMaxBodyChars` | 见 `fetch-configuration.ts` | 重载插件 | 插件抓取器解码后的字符上限 |
 | `fetchMaxResponseBytes` | 见 `fetch-configuration.ts` | 重载插件 | 插件抓取器响应的字节上限 |
 | `cacheAffinity` | `true` | 热生效 | 号池轮换时优先选前缀缓存仍热、且剩余额度不低于 20% 的账号 |
+| `cacheWaitWarmup` | `false` | 热生效 | 可选：仅 Kimi Code，等待子代理或后台任务时在 25 分钟缓存到期前续热；默认关闭，开启后每次续热会额外发起模型请求，长时间等待可能多次触发并增加额度消耗 |
+| `kimiSpeedAffinity` | `true` | 热生效 | Kimi K3.1 Pro 新会话优先复用历史较快的 prompt cache key，正常回复复验，不额外测速 |
 | `promptCacheOverrides` | `{}` | 重载插件 | 按线路覆盖缓存语义（`ttlMs`、`scope`、`coldStart`、`affinity`、`waitWarmup` 等），仅用于已有证据的部署 |
 | `codexStreamIdleTimeoutMs` | `120000` | 重载插件 | 单次 Codex Responses 流的空闲预算；按传输活动计时，`0` 不是关闭开关，下限 1ms |
 

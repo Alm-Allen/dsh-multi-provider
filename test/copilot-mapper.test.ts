@@ -20,7 +20,21 @@ describe('Copilot request mapping', () => {
     expect(unsupported.sentReasoningEffort).toBeNull()
   })
 
+  it('forwards xhigh and max only when the model declares them', () => {
+    for (const effort of ['xhigh', 'max'] as const) {
+      const high = buildCopilotChatRequest({ model: 'claude-opus-5-6', messages, supportedEfforts: ['low', 'medium', 'high', 'xhigh', 'max'], reasoningEffort: effort })
+      expect(high.body.reasoning_effort).toBe(effort)
+      expect(high.sentReasoningEffort).toBe(effort)
+    }
+    const undeclared = buildCopilotChatRequest({ model: 'claude-opus-5-6', messages, supportedEfforts: ['low', 'medium', 'high'], reasoningEffort: 'max' })
+    expect(undeclared.body.reasoning_effort).toBeUndefined()
+    const previous = buildCopilotChatRequest({ model: 'claude-opus-5-5', messages, supportedEfforts: ['low', 'medium', 'high'], reasoningEffort: 'xhigh' })
+    expect(previous.body.reasoning_effort).toBeUndefined()
+    expect(previous.sentReasoningEffort).toBeNull()
+  })
+
   it('carries tools as function specs beside the image parts', () => {
+
     const built = buildCopilotChatRequest({
       model: 'gpt-5.6-sol',
       messages,
