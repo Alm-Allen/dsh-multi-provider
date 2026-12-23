@@ -4,6 +4,15 @@ All notable changes to this package are recorded here.
 
 ## Unreleased
 
+## 2.4.1 - 2026-12-23
+
+### Added
+
+- **同步上游 v2.4 的 provider 更新。** OpenDesign 新增 Kimi K3.2 Flash、Claude Opus 5.6 与 Claude Sonnet 5.6 的模型目录与能力信息；OpenCode Zen 冷启动目录补入两款 Claude 5.6 Messages 模型；GitHub Copilot 为 Claude 5.6 开放 `xhigh` / `max` 五档思考。
+- **Qoder 手动粘贴 PAT 更容错。** 先清理剪贴板带入的不可见格式控制字符、换行、外围引号与可选的 `Bearer` 前缀，再严格校验 `pt-` 开头；登录错误提示移到账号区之前并带 `role="alert"`。
+- **Kimi Code 省额度缓存设计。** 新增默认开启的 K3.1 Pro 高速缓存键亲和；并提供默认关闭的等待续热选项——仅作用于 Kimi Code，开启后在等待子代理/后台任务时会在缓存到期前续热，每次续热会额外发起模型请求，长时间等待可能多次触发并增加额度消耗。
+
+
 ## 2.2.0 - 2026-12-23
 
 ### 升级提示
