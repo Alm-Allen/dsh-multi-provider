@@ -156,6 +156,8 @@ interface ProviderBrand {
   color?: string
   /** 深色模式对比度不足的位图 logo 的 CSS 滤镜 */
   darkFilter?: string
+  /** 图稿盒占底砖边长的比例，覆盖 BRAND_ART_RATIO；只给在统一盒里显得偏小的标志单独上调 */
+  artRatio?: number
   /** Brand color token carried by the tile element. */
   tile: string
   /** Monogram for providers without vendored artwork. */
@@ -203,10 +205,10 @@ export const PROVIDER_BRANDS: Record<HubProviderId, ProviderBrand> = {
   // Qianwen official site favicon, fetched 2026-11-17: HTTP 200 image/png,
   // 2603 bytes, sha256 fb81bb8eb98062bc9f3bbe4492ad6f3624adbd52a6e3ed7e742ab48b1a5b5b4c.
   'qianwen-token-plan': { image: { src: 'data:image/png;base64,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', fit: 'contain' }, tile: '#FFFFFF' },
-  // MOSBRIDGE mark, drawn from the brand lockup supplied by the line owner:
-  // a mint rounded square behind a violet one, with an open white arch. The wordmark
-  // is not part of a square card mark, so the tile carries the symbol alone.
-  relayone: { image: { src: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI2NCIgaGVpZ2h0PSI2NCIgdmlld0JveD0iMCAwIDY0IDY0IiByb2xlPSJpbWciIGFyaWEtbGFiZWw9Ik1PU0JSSURHRSI+CiAgPHRpdGxlPk1PU0JSSURHRTwvdGl0bGU+CiAgPHJlY3QgeD0iMyIgeT0iMyIgd2lkdGg9IjM0IiBoZWlnaHQ9IjM2IiByeD0iMTEiIGZpbGw9IiM1NUQ5QjUiLz4KICA8cmVjdCB4PSIyMiIgeT0iMTkiIHdpZHRoPSIzOCIgaGVpZ2h0PSI0MiIgcng9IjEyIiBmaWxsPSIjNkM2M0ZGIi8+CiAgPHBhdGggZD0iTTM0IDYxVjMyYTcgNyAwIDAgMSAxNCAwdjI5WiIgZmlsbD0iI0ZGRkZGRiIvPgo8L3N2Zz4=", fit: 'contain' }, tile: '#FFFFFF' },
+  // MOSBRIDGE logo：https://z1rry.cyou/logo.svg（2026-12-23 抓取），HTTP 200，
+  // image/svg+xml，777 字节，sha256 8c5a1cbafd372716dfe1cb633abad56444c141e8f0ef9e26acb46e1f28fe2c7a。
+  // 图稿约占 32×32 viewBox 的 90%，在默认 60% 图稿盒中比相邻卡片偏小，这一格用 75% 图稿盒。
+  relayone: { image: { src: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiIgd2lkdGg9IjMyIiBoZWlnaHQ9IjMyIj48ZGVmcz48bGluZWFyR3JhZGllbnQgaWQ9IndjLWJyYW5kLWJhY2siIHgxPSIwIiB5MT0iMCIgeDI9IjEiIHkyPSIxIj48c3RvcCBvZmZzZXQ9IjAiIHN0b3AtY29sb3I9IiM4NkVGQUMiLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiMxNEI4QTYiLz48L2xpbmVhckdyYWRpZW50PjxsaW5lYXJHcmFkaWVudCBpZD0id2MtYnJhbmQtZnJvbnQiIHgxPSIwIiB5MT0iMCIgeDI9IjEiIHkyPSIxIj48c3RvcCBvZmZzZXQ9IjAiIHN0b3AtY29sb3I9IiM2MEE1RkEiLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiM3QzNBRUQiLz48L2xpbmVhckdyYWRpZW50PjwvZGVmcz48cmVjdCB4PSIzIiB5PSIyLjUiIHdpZHRoPSIyMCIgaGVpZ2h0PSIyMCIgcng9IjgiIGZpbGw9InVybCgjd2MtYnJhbmQtYmFjaykiIHRyYW5zZm9ybT0icm90YXRlKC0xMiAxMyAxMi41KSIvPjxnIHRyYW5zZm9ybT0icm90YXRlKDggMTguNSAxOSkiPjxyZWN0IHg9IjguNSIgeT0iOSIgd2lkdGg9IjIwIiBoZWlnaHQ9IjIwIiByeD0iOCIgZmlsbD0idXJsKCN3Yy1icmFuZC1mcm9udCkiIGZpbGwtb3BhY2l0eT0iMC45NCIvPjxwYXRoIGQ9Ik0xMy41IDI1di0zYTUgNSAwIDAgMSAxMCAwdjMiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI0ZGRkZGRiIgc3Ryb2tlLXdpZHRoPSIzLjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjwvZz48L3N2Zz4K', fit: 'contain' }, artRatio: 0.75, tile: '#FFFFFF' },
   // Claude API: the same vendor as the `claude` card, so it shares its official logo and
   // tile verbatim (a user decision) - no second artwork and no monogram.
   'claude-api': { image: { src: PROVIDER_LOGOS.claude, fit: 'contain' }, tile: '#D97757' },
@@ -231,18 +233,19 @@ export function BrandMark({ mark, color, size = 22 }: { mark: ProviderMarkKey; c
   />
 }
 
-/** 图稿盒占底砖边长的比例；每个品牌都以同一个盒子为视觉基准。 */
+/** 默认图稿盒占底砖边长的比例；个别在统一盒里显得偏小的标志用 ProviderBrand.artRatio 校正。 */
 export const BRAND_ART_RATIO = 0.6
 
 /**
- * The overview card's logo tile: every official logo sits in the same centred
- * 60% artwork box on the platform's card-tile surface. The image uses
- * object-fit: contain, so its complete artwork is shown and nothing is cropped.
- * The tile element doubles as the fallback surface for monogram providers.
+ * The overview card's logo tile: every official logo sits in a centred artwork
+ * box on the platform's card-tile surface, 60% by default and ProviderBrand.artRatio
+ * where the artwork otherwise reads smaller. The image uses object-fit: contain,
+ * so its complete artwork is shown and nothing is cropped. The tile element
+ * doubles as the fallback surface for monogram providers.
  */
 export function BrandTile({ id, size = 40 }: { id: HubProviderId; size?: number }): React.JSX.Element {
   const brand = PROVIDER_BRANDS[id]
-  const artSize = Math.round(size * BRAND_ART_RATIO)
+  const artSize = Math.round(size * (brand.artRatio ?? BRAND_ART_RATIO))
   const artStyle = {
     width: artSize,
     height: artSize,

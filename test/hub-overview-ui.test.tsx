@@ -114,16 +114,18 @@ describe('official provider marks', () => {
 })
 
 describe('brand artwork sizing', () => {
-  it('puts every official mark in one centered artwork box sized to 60% of the tile', () => {
+  it('puts official marks in centered artwork boxes, with only MOSBRIDGE raised to 75%', () => {
     expect(BRAND_ART_RATIO).toBe(0.6)
     for (const provider of HUB_PROVIDERS) {
       const markup = renderToStaticMarkup(<BrandTile id={provider.id} size={28} />)
       expect(markup).toContain('class="dsh-hub-brand-art"')
-      expect(markup).toContain('style="width:17px;height:17px')
+      const artBoxSize = provider.id === 'relayone' ? 21 : 17
+      expect(markup).toContain(`style="width:${artBoxSize}px;height:${artBoxSize}px`)
     }
+    expect(PROVIDER_BRANDS.relayone.artRatio).toBe(0.75)
   })
 
-  it('uses the same 60% contain box for every official logo with no per-brand zoom or crop', () => {
+  it('uses a contain box for every official logo with no crop or transform scaling', () => {
     for (const provider of HUB_PROVIDERS) {
       const markup = renderToStaticMarkup(<BrandTile id={provider.id} size={28} />)
       expect(markup).toContain('dsh-hub-brand-image')
@@ -156,6 +158,19 @@ describe('brand artwork sizing', () => {
     expect(bytes.length).toBe(4594)
     expect(bytes.readUInt32BE(16)).toBe(196)
     expect(bytes.readUInt32BE(20)).toBe(196)
+  })
+})
+
+describe('the MOSBRIDGE card mark', () => {
+  it('uses the supplied gradient logo instead of the old flat-colour mark', () => {
+    const src = PROVIDER_BRANDS.relayone.image?.src ?? ''
+    expect(src.startsWith('data:image/svg+xml;base64,')).toBe(true)
+    const svg = Buffer.from(src.split(',')[1] ?? '', 'base64').toString('utf8')
+    expect(svg).toContain('viewBox="0 0 32 32"')
+    expect(svg).toContain('id="wc-brand-back"')
+    expect(svg).toContain('id="wc-brand-front"')
+    expect(svg).toContain('stroke="#FFFFFF"')
+    expect(svg).not.toContain('#55D9B5')
   })
 })
 
