@@ -43,6 +43,7 @@ import { NS_GROK } from '../grok/locales.ts'
 import { NS_CODEARTS } from '../codearts/locales.ts'
 import { NS_VERCEL_TOKEN_PASS } from '../vercel-token-pass/locales.ts'
 import { NS_COMPOSIO } from '../composio/locales.ts'
+import { NS_REMOTE_COMPACTION } from '../common/remote-compaction-locales.ts'
 import { NS } from '../locales.ts'
 import { dictionary as modelChecklist } from './model-checklist.ts'
 import { dictionary as claude } from './claude.ts'
@@ -75,6 +76,7 @@ import { dictionary as grok } from './grok.ts'
 import { dictionary as codearts } from './codearts.ts'
 import { dictionary as vercelTokenPass } from './vercel-token-pass.ts'
 import { dictionary as composio } from './composio.ts'
+import { dictionary as remoteCompaction } from './remote-compaction.ts'
 
 /** Language id of this pack: the value stored as `locale.preference`. */
 export const RU_LOCALE = 'ru'
@@ -145,6 +147,7 @@ export function installRussianLocale(ctx: ClientContext): void {
     [NS_CODEARTS, codearts],
     [NS_VERCEL_TOKEN_PASS, vercelTokenPass],
     [NS_COMPOSIO, composio],
+    [NS_REMOTE_COMPACTION, remoteCompaction],
   ]
 
   for (const [ns, dictionary] of dictionaries) {

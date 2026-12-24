@@ -176,6 +176,7 @@ export function relayOneClaudeAdaptiveThinking(id: string, forceAdaptive = false
  * minimax-code, glm-coding-plan and qianwen-token-plan. */
 function modelFactsForBase(model: string, protocol: RelayOneProtocol | null): Pick<RelayOneModelEntry, 'contextWindow' | 'maxOutputTokens' | 'supportsImages' | 'reasoningEfforts'> {
   if (/^(gpt-|o[134](?:-|$)|codex)/.test(model)) {
+    // MOSSBRIDGE 的 GPT-6.3-Astra 默认窗口按 272K 计费，不能套用其他 GPT 线路的 500K 默认值
     return { contextWindow: 272_000, maxOutputTokens: 128_000, supportsImages: true, reasoningEfforts: RELAYONE_REASONING_EFFORTS }
   }
   if (model.startsWith('claude-')) {

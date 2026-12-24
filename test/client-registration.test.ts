@@ -285,6 +285,7 @@ describe('client registration', () => {
     const slotComponents: Array<{ name: unknown; component: unknown }> = []
     const localeNamespaces: string[] = []
     const disposers: Array<() => void> = []
+    const compactionDefinitions: Array<{ kind: string }> = []
     const directoryStore = {}
     const directoryLoad = vi.fn(async () => undefined)
     const directoryFor = vi.fn(() => ({ store: directoryStore, load: directoryLoad }))
@@ -314,16 +315,20 @@ describe('client registration', () => {
       // settings service looks like.
       reflect: { get: (_name: string): unknown => undefined },
       modelDirectories: { directoryFor },
+      inject(_deps: string[], callback: (scope: unknown) => void) { callback(this) },
+      uiConversation: { events: { register(definition: { kind: string }) { compactionDefinitions.push(definition); return () => undefined } } },
     }
 
     apply(ctx as never)
 
     expect(localeNamespaces).toContain('dsh-claude-api')
+    expect(localeNamespaces).toContain('dsh-multi-provider-compaction')
     expect(document.getElementById('dsh-claude-api-settings-style')).not.toBeNull()
 
-    // MOSSBRIDGE, WorkBuddy and Qwen balances sit in the ambient status-bar dock next
+    // MOSSBRIDGE, WorkBuddy, Qwen and ChatGPT subscription quotas sit in the ambient status-bar dock next
     // to activity and usage; the only remaining toolbar contribution is Vercel's quota.
-    expect(injectedSlots).toEqual(['main', 'sidebar.panellist', 'conversation.composer.dock', 'conversation.composer.dock', 'conversation.composer.dock', 'conversation.input.right'])
+    expect(injectedSlots).toEqual(['main', 'sidebar.panellist', 'conversation.composer.dock', 'conversation.composer.dock', 'conversation.composer.dock', 'conversation.composer.dock', 'conversation.input.right', 'conversation.chat.node'])
+    expect(compactionDefinitions.map(definition => definition.kind)).toEqual(['dsh-multi-provider-compaction'])
     // The hub is a global panel reached from the sidebar: its id is shared by
     // the sidebar entry and the main keyed slot, with Plugins (order 0) before it.
     expect(registrations.filter((registration) => registration.name === 'settings.section')).toEqual([])
@@ -352,7 +357,11 @@ describe('client registration', () => {
     expect(qianwenQuota).toEqual(expect.objectContaining({
       name: 'conversation.composer.dock', id: 'qianwen-token-plan-quota', order: 4, locale: 'dsh-qianwen-token-plan',
     }))
-    expect(registrations.filter((registration) => registration.name === 'conversation.composer.dock')).toHaveLength(3)
+    const codexQuota = registrations.find((registration) => registration.name === 'conversation.composer.dock' && registration.id === 'codex-quota')
+    expect(codexQuota).toEqual(expect.objectContaining({
+      name: 'conversation.composer.dock', id: 'codex-quota', order: 5, locale: 'dsh-multi-provider',
+    }))
+    expect(registrations.filter((registration) => registration.name === 'conversation.composer.dock')).toHaveLength(4)
     expect(registrations.filter((registration) => registration.name === 'conversation.input.right')).toEqual([
       expect.objectContaining({ name: 'conversation.input.right', id: 'vercel-token-pass-quota', order: 64, locale: 'dsh-vercel-token-pass' }),
     ])
@@ -366,6 +375,11 @@ describe('client registration', () => {
     expect(workbuddyInjected.directory).toBe(directoryStore)
     ;(workbuddyInjected.loadModelDirectory as () => void)()
     expect(directoryLoad).toHaveBeenCalledTimes(2)
+    const codexInjected = (codexQuota!.inject as (sessionId: string) => Record<string, unknown>)('session-3')
+    expect(directoryFor).toHaveBeenLastCalledWith('session-3')
+    expect(codexInjected.directory).toBe(directoryStore)
+    ;(codexInjected.loadModelDirectory as () => void)()
+    expect(directoryLoad).toHaveBeenCalledTimes(3)
     expect(inject).not.toContain('configForms')
     expect(document.querySelector('style[data-plugin="@alm-allen/dsh-multi-provider"]')).not.toBeNull()
     for (const dispose of disposers.reverse()) dispose()

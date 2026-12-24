@@ -122,13 +122,14 @@
   - 模型响应：`https://chatgpt.com/backend-api/codex/responses`（携带 `openai-beta: responses=experimental`）
   - 搜索：`https://chatgpt.com/backend-api/codex/alpha/search`（可在设置页切换为 DSH 搜索后端）
   - 额度：`https://chatgpt.com/backend-api/wham/usage`（含 Codex、Code Review 窗口、Credits 与 Reset Credits）
+- **输入框下沿额度**：选用 ChatGPT 订阅模型时，输入框下方的居中统计栏在上下文占用右侧显示 Lucide Coins 图标和 5 小时剩余百分比（如 `64%`）。取窗口时长最短的一档，按 `100 - usedPercent` 计算；悬停的 DSH 原生 Tooltip 同时列出 5 小时与每周的剩余百分比，点击可强制刷新。页面可见时每 60 秒读取一次 `/status`，`quotaRefreshing` 的应答会短间隔跟进，刷新中保留上一次的读数。
 - **请求压缩**：官方 Codex 后端的大 JSON POST 使用 zstd 并移除手工 `Content-Length`，小请求与 WebSocket 不压缩；失败或编码被拒后同账号原文重发一次并按端点暂停压缩 30 分钟。`DSH_CODEX_REQUEST_COMPRESSION=0` 可关闭。
 - **协议与参数对齐官方 Codex CLI**：
   - 支持标准 Responses 与 `Responses Lite`（按模型目录声明自动切换 `additional_tools` 等请求形状）；
   - 多轮会话携带稳定的 `prompt_cache_key`，并在上游下发 `x-codex-turn-state` 时回传续接；基础指令是 `input` 内的 developer 消息，标准和 Lite 请求均按实际基础指令与工具声明协调并发冷前缀；
   - 推理摘要默认 `auto`（未设置过偏好时；显式 `null` 仍表示跟随 provider，选 `none` 关闭）。支持摘要的模型才发送 `reasoning.summary: 'auto'`；网关以 400/422 明确拒绝该字段时，只去掉 `summary` 重试一次，并把拒绝范围按 URL、Key 与模型记住，避免每轮重复失败；
   - 输出详细程度默认按目录声明发 `low`（仅对声明 `supportsOutputVerbosity` 的模型发送）；
-  - **原生 remote-v2 上下文压缩**：按模型目录的 `auto_compact_token_limit`（缺省为窗口 90%）在正常回合前发送 `compaction_trigger`，将不透明 checkpoint 随助手消息 `replayState` 持久化并用于后续线上投影；原生路径可用时跳过 DSH 的压力压缩与工具结果剪裁，明确 400/404 拒绝后恢复完整历史和宿主回退。设 `DSH_CODEX_REMOTE_COMPACTION=0` 可整体关闭；
+  - **原生 remote-v2 上下文压缩**：按模型目录的 `auto_compact_token_limit`（缺省为窗口 90%）在正常回合前发送 `compaction_trigger`，将不透明 checkpoint 随助手消息 `replayState` 持久化并用于后续线上投影；原生路径可用时跳过 DSH 的压力压缩与工具结果剪裁，明确 400/404 拒绝后恢复完整历史和宿主回退。设 `DSH_CODEX_REMOTE_COMPACTION=0` 可整体关闭；成功生成检查点的回答下方显示只读的「上下文已压缩」UI 行；它只读取该回答的回放元数据，不写 compaction 事件，也不参与 DSH 的压缩状态机。
     - 窗口与告知 DSH 的一致：设置页的模型上下文窗口覆盖同时决定原生压缩点，占用显示与实际压缩用同一个窗口；
     - 用量以服务端计数为准：每次回答随 `replayState` 记下服务端报告的 `input_tokens` 与本地对同一请求的估算，下一次请求按「上次服务端计数 + 估算增量」判断是否到达阈值（与官方客户端口径一致）；刚压缩后的回答不记录（其请求保留了后续请求不再发送的回合尾部）；没有这条记录时（首个请求、压缩后第一个请求、换模型、旧会话）退回整体估算；
   - **WebSocket 增量传输**（默认开启）：主回合请求走官方 Responses WebSocket，同一对话续接只发新增条目并带 `previous_response_id`；连接满 50 分钟在请求间换新连接，连接失败在当前会话回退 HTTP，设置页可关闭，`DSH_CODEX_WEBSOCKET=0/1` 可覆盖。
@@ -426,7 +427,8 @@
 - **状态栏余额**：选用 MOSSBRIDGE 模型时，底部状态栏（`conversation.composer.dock`）的居中统计行里，余额紧挨在上下文占用右侧并沿用全栏统一的 12px 间距显示：Lucide Coins 图标、货币符号与数字和该栏其他统计同为普通文字样式，无毛玻璃、渐变或阴影。同内容的隐藏同宽占位抵消插入宽度，缓存命中、上下文占用等原有元素的位置不变。无法折算时显示剩余百分比或额度。悬停通过 DSH 原生 Tooltip 气泡可看授予、已用与过期提示，点击可手动刷新。页面可见时每 5 秒单独刷新余额，上一轮未结束则跳过本轮。
 - **数字轮转**：状态栏和设置页首次显示时，数字依次滚入；刷新时仅新增或变化的数位滚动，未变化的读数不重播。数字槽、货币符号、小数点和百分号共用同一行高（`20px + 字号差值`），数字使用 `tabular-nums`；进入动画用 `backwards` 填充、只改 `transform`/`opacity`，结束后无残留位移，跳动过程和落定后都保持同一基线。设置页的百分比和金额分别更新。系统启用「减少动态效果」时直接显示最新读数。
 - **会话粘性**：同一 Key、模型和 DSH 会话使用稳定的匿名标识：Responses 及 GPT 的 Chat 回退发送 `prompt_cache_key`，Anthropic Messages 发送 `metadata.user_id`。身份不明或辅助请求不共用主会话键。是否复用渠道取决于网关配置；缓存读取量以实际 `usage` 为准。
-- **GPT 本地策略**：GPT-6.2 / 6.3 默认上下文 500K，其他已知 GPT-6 / GPT-5 按目录值或 272K 水位；完整推理档位原值透传，覆盖值作为独立元数据显示，不改变模型名。支持的模型在 Responses 面请求 `reasoning.summary: 'auto'`，网关明确拒绝时只重试一次不带摘要的请求。
+- **GPT 本地策略**：MOSSBRIDGE 的 GPT-6.3-Astra 默认上下文 272K，其他已知 GPT-6 / GPT-5 按目录值或 272K 水位；完整推理档位原值透传，覆盖值作为独立元数据显示，不改变模型名。支持的模型在 Responses 面请求 `reasoning.summary: 'auto'`，网关明确拒绝时只重试一次不带摘要的请求。
+- **GPT 远程压缩**：Responses 主请求无论上下文设置为多少，都以有效窗口的 90% 为阈值。同一会话、凭据、入口、模型和窗口下，仅合并请求体相同的并发压缩，成功结果可在 3 分钟内复用，临时失败后该组冷却 30 秒。仅在内存保留最近 16 条结果或冷却记录。普通回答、工具回合和辅助请求不合并。成功生成检查点的回答下方显示只读的「上下文已压缩」UI 行；它只读取该回答的回放元数据，不写 compaction 事件，也不参与 DSH 的压缩状态机。
 - **路由**：`GET status`、`PUT/DELETE credentials`、`POST accounts`（`add` / `test` / `use` / `set-primary` / `set-alias` / `delete` / `clear-cooldown`）、`GET/PATCH settings`、`POST catalog/refresh`、`POST quota/refresh`、`POST connection/test`；写操作全部同源校验。号池存在时旧的 `PUT credentials` 等价于 `add`（先验证再入库）。
 - **验证边界**：公开契约与离线 mock 已验证；没有真实 Key 时不声称付费生成成功。
 
@@ -700,7 +702,7 @@
   - 请求体带 `include: [reasoning.encrypted_content]`、推理强度与摘要、`text.verbosity`、`max_output_tokens`；支持摘要的模型默认请求 `summary: 'auto'`，网关以 400/422 明确拒绝该字段时去掉摘要重试一次；图片以 data URL 内联，单次请求图片预算 **1,500,000 字节**（按实际发送的 base64 计），单图自身超限时先派生缩小版本再计算预算。
   - 目录：当前账号 `GET /v1/models` + 按 Key 与端点指纹隔离的快照 + 随包兜底（复用 Codex 目录）；GPT-6.2 / 6.3 按 500K、其他已知 GPT-6 / GPT-5 按 Codex 水位或各自窗口，非 GPT 模型沿用自身窗口；未知 GPT-5/6 id 使用共享 272K 窗口，其他未知 id 用 128K 上下文 / 16384 输出保守值，可在设置卡覆盖。GPT 路由的压缩输出预留最多 32,768，`compact_threshold` 随实际窗口计算。
   - 缓存与优先级：GPT-5.6+ 用 `prompt_cache_options.ttl`（`30m` / `12h`），文档列出可用的旧模型才发 `prompt_cache_retention: 24h`，更旧的模型才发 `prompt_cache_key`；快速模式发 `service_tier: priority`。同一 DSH 会话优先复用上次账号，只有该账号冷却或失效才换号。
-  - 服务端压缩默认开：请求带 `context_management: [{ type: compaction, compact_threshold: 窗口的 90% }]`，窗口与告知 DSH 的值一致（用户覆盖优先，其次 GPT 共享默认和目录值）；响应里的加密 compaction 项随输出项保存并在下一轮历史最前回放，只回放本线路 provider 标记的项。端点以 400 明确拒绝该字段时，同一次调用内去掉字段重试，并把拒绝记到进程结束。
+  - 服务端压缩默认开：请求带 `context_management: [{ type: compaction, compact_threshold: 窗口的 90% }]`，窗口与告知 DSH 的值一致（用户覆盖优先，其次 GPT 共享默认和目录值）；响应里的加密 compaction 项随输出项保存并在下一轮历史最前回放，只回放本线路 provider 标记的项。端点以 400 明确拒绝该字段时，同一次调用内去掉字段重试，并把拒绝记到进程结束。成功生成检查点的回答下方显示只读的「上下文已压缩」UI 行；它只读取该回答的回放元数据，不写 compaction 事件，也不参与 DSH 的压缩状态机。
 - **额度**：本线路不显示额度或余额（也不显示输入框徽标，本地没有该 UI）；设置卡只有缓存读 / 写与命中率这类本机统计，没有明细的请求显示为未计量，不伪造 0%。
 
 ### 宿主路由（`/chatgpt-api/api`）
@@ -765,7 +767,7 @@
   - **请求压缩**：最终序列化后的 Responses、Messages、Chat Completions 与 Gemini 模型 POST 大 JSON 用 zstd 并发送 `Content-Encoding: zstd`；失败或编码被拒后同账号原文重发一次并暂停压缩 30 分钟。`DSH_SUB2API_REQUEST_COMPRESSION=0` 可关闭。
   - 目录：当前 Key 的 `GET /v1/models`，OpenAI、Anthropic、Gemini 三种 listing 形状都能读；上游显式给出的上下文、输出与图片能力优先，缺失时对常见模型用内置事实补全（GPT-6.3 / 6.2 / 5.x、Claude、Gemini、DeepSeek、Kimi、GLM 等），未知模型仍用 128K 上下文 / 8192 输出保守值；快照按账号隔离。设置页可用「默认思考档位」覆盖全局默认，模型不支持时回退自身默认值。Responses 面对支持摘要的 GPT 模型请求 `summary: 'auto'`，网关明确拒绝时只重试一次不带摘要；带厂商前缀的 id 仍按同一模型做前缀缓存判断。
   - 号池允许不同模型组的 Key 共存：保存新 Key 不再要求覆盖当前目录；请求时先解析该 Key 的目录，不支持当前模型的账号会被跳过，继续尝试下一个账号。
-  - 缓存与压缩：Responses 与 OpenAI 模型的 Chat 面发稳定的 `prompt_cache_key`，Messages 面发 `metadata.user_id`；本地没有可确认的 TTL 或预热契约，因此不发 keepalive、不声称命中率。Responses 面在 GPT / Codex 模型上启用 remote compaction v2（`x-codex-beta-features: remote_compaction_v2`），检查点按 Key 与部署作用域随 assistant 回放；压缩窗口遵循用户覆盖，触发用量以上一次服务端计数加本地估算增量计算，刚压缩的回答不写计数锚点。上游拒绝检查点时删掉该轮检查点、按完整历史重试。Anthropic Messages 在 `message_stop` 前断流按 `STREAM_CLOSED` 重试；Responses 面的裸失败帧、`upstream_stream_read_error`、`upstream_error` 与 `stream_error` 归为可重试的 `SERVER_ERROR`，断流发生在工具调用开始之后也不会补成完整调用。
+  - 缓存与压缩：Responses 与 OpenAI 模型的 Chat 面发稳定的 `prompt_cache_key`，Messages 面发 `metadata.user_id`；本地没有可确认的 TTL 或预热契约，因此不发 keepalive、不声称命中率。Responses 面在 GPT / Codex 模型上启用 remote compaction v2（`x-codex-beta-features: remote_compaction_v2`），检查点按 Key 与部署作用域随 assistant 回放；压缩窗口遵循用户覆盖，触发用量以上一次服务端计数加本地估算增量计算，刚压缩的回答不写计数锚点。上游拒绝检查点时删掉该轮检查点、按完整历史重试。Anthropic Messages 在 `message_stop` 前断流按 `STREAM_CLOSED` 重试；Responses 面的裸失败帧、`upstream_stream_read_error`、`upstream_error` 与 `stream_error` 归为可重试的 `SERVER_ERROR`，断流发生在工具调用开始之后也不会补成完整调用。成功生成检查点的回答下方显示只读的「上下文已压缩」UI 行；它只读取该回答的回放元数据，不写 compaction 事件，也不参与 DSH 的压缩状态机。
 - **额度**：推理网关没有套餐用量接口，状态 DTO 里也没有额度字段，卡片明确说明，不画额度条也不显示 0%。
 
 ### 宿主路由（`/sub2api/api`）

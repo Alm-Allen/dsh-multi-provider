@@ -31,6 +31,7 @@ import { dictionaries as claudeApiDicts, NS_CLAUDE_API } from '../src/client/cla
 import { dictionaries as openCodeGoDicts, NS_OPENCODE_GO } from '../src/client/opencode-go/locales.ts'
 import { dictionaries as hubDicts, NS } from '../src/client/locales.ts'
 import { dictionaries as modelChecklistDicts, NS_MODEL_CHECKLIST } from '../src/client/common/model-checklist-labels.ts'
+import { dictionaries as remoteCompactionDicts, NS_REMOTE_COMPACTION } from '../src/client/common/remote-compaction-locales.ts'
 import { dictionaries as longcatDicts, NS_LONGCAT } from '../src/client/longcat/locales.ts'
 import { dictionaries as qianfanDicts, NS_QIANFAN } from '../src/client/qianfan-token-plan/locales.ts'
 import { dictionaries as xiaomiMimoDicts, NS_XIAOMI_MIMO } from '../src/client/xiaomi-mimo/locales.ts'
@@ -46,6 +47,7 @@ import { dictionaries as codeartsDicts, NS_CODEARTS } from '../src/client/codear
 import { dictionaries as vercelTokenPassDicts, NS_VERCEL_TOKEN_PASS } from '../src/client/vercel-token-pass/locales.ts'
 import { dictionaries as composioDicts, NS_COMPOSIO } from '../src/client/composio/locales.ts'
 import { dictionary as composioRu } from '../src/client/locales-ru/composio.ts'
+import { dictionary as remoteCompactionRu } from '../src/client/locales-ru/remote-compaction.ts'
 import { ClaudeSection } from '../src/client/claude/ClaudeSection.tsx'
 import { installLineLocale } from '../src/client/common/line-locale.ts'
 import { RU_LOCALE, installRussianLocale } from '../src/client/locales-ru/index.ts'
@@ -118,6 +120,7 @@ const NAMESPACES = [
   { ns: NS_CODEARTS, zh: codeartsDicts.zh as Record<string, string>, en: codeartsDicts.en as Record<string, string>, ru: codeartsRu },
   { ns: NS_VERCEL_TOKEN_PASS, zh: vercelTokenPassDicts.zh as Record<string, string>, en: vercelTokenPassDicts.en as Record<string, string>, ru: vercelTokenPassRu },
   { ns: NS_COMPOSIO, zh: composioDicts.zh as Record<string, string>, en: composioDicts.en as Record<string, string>, ru: composioRu },
+  { ns: NS_REMOTE_COMPACTION, zh: remoteCompactionDicts.zh as Record<string, string>, en: remoteCompactionDicts.en as Record<string, string>, ru: remoteCompactionRu },
 ]
 
 /** `{name}` placeholders in a template, in the order they appear. */

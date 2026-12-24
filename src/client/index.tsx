@@ -19,6 +19,9 @@ import { installStyles } from './styles.ts'
 import { installHubStyles } from './hub/hub-styles.ts'
 import { installModelChecklistStyles } from './common/model-checklist-styles.ts'
 import { dictionaries as modelChecklistDicts, NS_MODEL_CHECKLIST, type ModelChecklistLocaleKey } from './common/model-checklist-labels.ts'
+import { dictionaries as remoteCompactionDicts, NS_REMOTE_COMPACTION, type RemoteCompactionLocaleKey } from './common/remote-compaction-locales.ts'
+import { registerRemoteCompactionRow } from './common/remote-compaction-row.tsx'
+import { installRemoteCompactionStyles } from './common/remote-compaction-styles.ts'
 import { installPoolStyles } from './common/styles.ts'
 import { dictionaries as claudeDicts, NS_CLAUDE, type ClaudeLocaleKey } from './claude/locales.ts'
 import { installClaudeStyles } from './claude/styles.ts'
@@ -41,6 +44,7 @@ import { installOpenDesignStyles } from './opendesign/styles.ts'
 import { dictionaries as workBuddyDicts, NS_WORKBUDDY, type WorkBuddyLocaleKey } from './workbuddy/locales.ts'
 import { installWorkBuddyStyles } from './workbuddy/styles.ts'
 import { WorkBuddyComposerQuota } from './workbuddy/WorkBuddyComposerQuota.tsx'
+import { CodexComposerQuota } from './CodexComposerQuota.tsx'
 import { dictionaries as qianwenDicts, NS_QIANWEN, type QianwenLocaleKey } from './qianwen-token-plan/locales.ts'
 import { installQianwenStyles } from './qianwen-token-plan/styles.ts'
 import { QianwenTokenPlanComposerQuota } from './qianwen-token-plan/QianwenTokenPlanComposerQuota.tsx'
@@ -95,6 +99,8 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
     'dsh-multi-provider': LocaleKey
     /** The shared model checklist's own split-view wording; not a provider line. */
     'dsh-model-checklist': ModelChecklistLocaleKey
+    /** Shared read-only remote-compaction rows for every provider line that persists checkpoints. */
+    'dsh-multi-provider-compaction': RemoteCompactionLocaleKey
     'dsh-claude': ClaudeLocaleKey
     'dsh-command-code': CommandCodeLocaleKey
     'dsh-kimi-code': KimiCodeLocaleKey
@@ -153,6 +159,7 @@ ctx.effect(() => installHostLocaleMirror(ctx.locale), 'dsh-multi-provider: host 
   // it registers itself as a selectable language and one dictionary per namespace.
   installRussianLocale(ctx)
   ctx.effect(() => ctx.locale.register(NS, dictionaries), 'dsh-multi-provider: dictionaries')
+  ctx.effect(() => ctx.locale.register(NS_REMOTE_COMPACTION, remoteCompactionDicts), 'dsh-multi-provider-compaction: dictionaries')
   const hubText = ctx.locale.bind(NS)
   ctx.effect(() => installStyles(), 'dsh-multi-provider: styles')
   ctx.effect(() => {
@@ -160,6 +167,10 @@ ctx.effect(() => installHostLocaleMirror(ctx.locale), 'dsh-multi-provider: host 
     installModelChecklistStyles()
     return () => {}
   }, 'dsh-multi-provider: hub styles')
+  ctx.effect(() => {
+    installRemoteCompactionStyles()
+    return () => {}
+  }, 'dsh-multi-provider-compaction: styles')
   // The shared checklist owns its six split-view words, so no provider line
   // carries a copy of them; every tab reads them through this namespace.
   ctx.effect(() => ctx.locale.register(NS_MODEL_CHECKLIST, modelChecklistDicts), 'dsh-model-checklist: dictionaries')
@@ -389,6 +400,20 @@ ctx.effect(() => installHostLocaleMirror(ctx.locale), 'dsh-multi-provider: host 
       }
     },
   }, QianwenTokenPlanComposerQuota))
+  // ChatGPT 订阅的 5 小时剩余百分比也排在输入框下方同一统计栏，周额度只在悬停 Tooltip 里
+  ctx.slots.inject('conversation.composer.dock', () => ctx.slots.register({
+    name: 'conversation.composer.dock',
+    id: 'codex-quota',
+    order: 5,
+    locale: NS,
+    inject: (sessionId) => {
+      const directory = ctx.modelDirectories.directoryFor(sessionId as SessionId)
+      return {
+        directory: directory.store,
+        loadModelDirectory: () => { void directory.load().catch(() => undefined) },
+      }
+    },
+  }, CodexComposerQuota))
   ctx.slots.inject('conversation.input.right', () => ctx.slots.register({
     name: 'conversation.input.right',
     id: 'vercel-token-pass-quota',
@@ -403,4 +428,5 @@ ctx.effect(() => installHostLocaleMirror(ctx.locale), 'dsh-multi-provider: host 
     },
   }, VercelTokenPassComposerQuota))
 
+  registerRemoteCompactionRow(ctx)
 }

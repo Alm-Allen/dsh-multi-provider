@@ -20,7 +20,7 @@ import {
   RELAYONE_RESPONSES_URL,
 } from '../src/host/relayone/types.ts'
 import { RELAYONE_PROVIDER_ID } from '../src/shared/relayone-contracts.ts'
-import { resetRelayOneRemoteCompaction } from '../src/host/relayone/remote-compaction.ts'
+import { resetRelayOneRemoteCompaction, shouldCompactRelayOneTokens } from '../src/host/relayone/remote-compaction.ts'
 import { createResponsesAnchorScenario } from './support/responses-context-anchor.ts'
 
 const models = {
@@ -52,6 +52,35 @@ async function collect(stream: AsyncIterable<StreamChunk>): Promise<StreamChunk[
   for await (const chunk of stream) result.push(chunk)
   return result
 }
+function compactionResponse(compact: boolean, encrypted = 'opaque-checkpoint'): Response {
+  const item = compact
+    ? { type: 'compaction', id: 'cp', encrypted_content: encrypted }
+    : { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'ok' }] }
+  const event = { type: 'response.completed', response: { output: [item], usage: { input_tokens: 10, output_tokens: 1 } } }
+  return new Response('data: ' + JSON.stringify(event) + '\n\n')
+}
+
+async function compactionFixture(handle: (compact: boolean, signal: AbortSignal) => Promise<Response>) {
+  const model = 'gpt-6-astra'
+  const settings = { ...defaultRelayOneSettings(), contextWindowOverrides: { [model]: 1_000 } }
+  const stores = fakeStores('sk-test', settings)
+  const requests: string[] = []
+  const fetchFn = catalogFetch(async (_url, init) => {
+    const compact = new Headers(init?.headers).has('x-codex-beta-features')
+    requests.push(compact ? 'compact' : 'main')
+    return handle(compact, init!.signal!)
+  })
+  const catalog = new RelayOneCatalogManager(stores.store, { fetchFn })
+  await catalog.refresh(true)
+  const adapter = new RelayOneAdapter(stores.store, stores.settingsStore, catalog, { fetchFn })
+  const turn: GenerateOptions = {
+    ...options(model), sessionId: 'relay-compact' as GenerateOptions['sessionId'],
+    messages: [{ role: 'user', content: [{ type: 'text', text: 'old-'.repeat(1_000) }] }],
+  }
+  const run = (patch: Partial<GenerateOptions> = {}) => collect(adapter.stream({ ...turn, ...patch }))
+  return { run, requests, turn, settings, stores, catalog }
+}
+
 function fakeStores(key = 'sk-test', initialSettings = defaultRelayOneSettings()) {
   let credentials: RelayOneCredentials | null = { apiKey: key, authenticatedAt: 1 }
   let settings: RelayOneSettings = initialSettings
@@ -443,6 +472,98 @@ describe('RelayOne adapter protocol integration', () => {
 
     await expect(collect(adapter.stream(options(model)))).rejects.toThrow(/requires adaptive thinking/)
     expect(generation).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['gpt-6.2-sol', 272_000],
+    ['gpt-6.3-astra', 272_000],
+    ['gpt-6.3-astra[1m] (0.1x)', 1_000_000],
+  ] as const)('按 %s 向宿主公布的目录默认窗口', async (model, window) => {
+    const stores = fakeStores()
+    const fetchFn = catalogFetch(undefined, { data: [{ id: model }] })
+    const catalog = new RelayOneCatalogManager(stores.store, { fetchFn })
+    await catalog.refresh(true)
+    const adapter = new RelayOneAdapter(stores.store, stores.settingsStore, catalog, { fetchFn })
+    expect(catalog.snapshot().entries[0]?.contextWindow).toBe(window)
+    expect((await adapter.resolveModel(RELAYONE_PROVIDER_ID, model)).context?.contextWindow).toBe(window)
+  })
+
+  it.each([1_000, 128_000, 272_000, 500_000, 1_000_000])('有效上下文窗口为 %i 时都以 90%% 为压缩阈值', contextWindow => {
+    const threshold = Math.floor(contextWindow * 0.9)
+    expect(shouldCompactRelayOneTokens(threshold - 1, contextWindow, 'threshold', 'gpt-6.3-astra')).toBe(false)
+    expect(shouldCompactRelayOneTokens(threshold, contextWindow, 'threshold', 'gpt-6.3-astra')).toBe(true)
+  })
+
+  it('并发的相同输入只压缩一次，主请求各自生成', async () => {
+    const { run, requests } = await compactionFixture(async compact => {
+      await new Promise<void>(resolve => setImmediate(resolve))
+      return compactionResponse(compact)
+    })
+    const replies = await Promise.all([run(), run()])
+    expect(requests).toEqual(['compact', 'main', 'main'])
+    for (const reply of replies) {
+      expect(nativeCheckpointOf(reply.find(chunk => chunk.type === 'finish'))?.id).toBe('cp')
+    }
+  })
+
+  it('主请求暂时失败时复用压缩结果，不能跨输入、会话、网关或凭据复用', async () => {
+    let fail = true
+    const { run, requests, turn, settings, stores, catalog } = await compactionFixture(async compact => {
+      if (!compact && fail) {
+        fail = false
+        return new Response('unavailable', { status: 503 })
+      }
+      return compactionResponse(compact)
+    })
+    await expect(run()).rejects.toMatchObject({ code: 'SERVER_ERROR' })
+    const retried = await run()
+    expect(nativeCheckpointOf(retried.find(chunk => chunk.type === 'finish'))?.id).toBe('cp')
+    expect(requests).toEqual(['compact', 'main', 'main'])
+    requests.length = 0
+    await run({ messages: [...turn.messages, ...options(turn.model).messages] })
+    await run({ sessionId: 'other' as GenerateOptions['sessionId'] })
+    stores.setSettings({ ...settings, endpoint: 'mossbridge' })
+    await run()
+    stores.setKey('sk-other')
+    await catalog.refresh(true)
+    await run()
+    expect(requests).toEqual(Array(4).fill(['compact', 'main']).flat())
+  })
+
+  it('压缩临时失败后短暂冷却，放行主请求和其他会话，过期后可恢复', async () => {
+    const { run, requests, turn } = await compactionFixture(async compact => compact
+      ? new Response('unavailable', { status: 503 }) : compactionResponse(false))
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      await run()
+      await run({ messages: [...turn.messages, ...options(turn.model).messages] })
+      expect(requests).toEqual(['compact', 'main', 'main'])
+      await run({ sessionId: 'other' as GenerateOptions['sessionId'] })
+      vi.advanceTimersByTime(60_001)
+      await run()
+      expect(requests.slice(3)).toEqual(['compact', 'main', 'compact', 'main'])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('一方取消不影响仍在等待相同压缩的请求', async () => {
+    const caller = new AbortController()
+    const { run, requests } = await compactionFixture(async (compact, signal) => {
+      if (compact) {
+        await new Promise<void>(resolve => setImmediate(resolve))
+        caller.abort()
+        await new Promise<void>(resolve => setImmediate(resolve))
+        signal.throwIfAborted()
+      }
+      return compactionResponse(compact)
+    })
+    const [, remaining] = await Promise.all([
+      expect(run({ signal: caller.signal })).rejects.toMatchObject({ code: 'ABORTED' }),
+      run(),
+    ])
+    expect(requests).toEqual(['compact', 'main'])
+    expect(nativeCheckpointOf(remaining.find(chunk => chunk.type === 'finish'))?.id).toBe('cp')
   })
 
   it('runs native compaction with the v2 header and replays the scoped checkpoint', async () => {

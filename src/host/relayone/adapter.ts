@@ -84,6 +84,7 @@ import {
   noteRelayOneRemoteCompactionResult,
   projectFreshRelayOneCompaction,
   relayOneCheckpointFromOutputItems,
+  RelayOneCompactionRequests,
   shouldCompactRelayOneTokens,
   withRelayOneCompactionMetadata,
   withRelayOneCompactionTrigger,
@@ -154,6 +155,7 @@ export async function classifyRelayOneResponse(response: Response, apiKey?: stri
 
 export class RelayOneAdapter extends LlmAdapter {
   private readonly summaries = new GatewaySummaryRequests()
+  private readonly compactions = new RelayOneCompactionRequests()
   private readonly fetchFn: typeof fetch
   private readonly fallbacks = new Map<string, RelayOneProtocol>()
   /** Endpoint/model pairs that definitively refused remote compaction. */
@@ -218,7 +220,8 @@ export class RelayOneAdapter extends LlmAdapter {
     }
     return buildResolvedRegionalModelInfo({
       provider, model: entry.id, name: entry.name, supportsImages: entry.supportsImages,
-      contextWindowOverride: settings.contextWindowOverrides[model], defaultContextWindow: entry.contextWindow,
+      // 目录默认值含 MOSSBRIDGE 的 GPT-6.3-Astra 272K 契约与 [1m] 别名，不能再用原始模型名套通用 GPT 窗口
+      contextWindowOverride: settings.contextWindowOverrides[entry.id] ?? entry.contextWindow, defaultContextWindow: entry.contextWindow,
       declaredMaxOutputTokens: entry.maxOutputTokens, efforts: entry.reasoningEfforts,
       configuredEffort: settings.defaultReasoningEffort, toolUpdate: null,
     })
@@ -415,23 +418,28 @@ export class RelayOneAdapter extends LlmAdapter {
     let body = this.buildRequest(protocol, requestOptions, images, entry, settings, scope, sessionKey, forcedAdaptive)
     const payloadTokens = protocol === 'openai-responses' && requestOptions.purpose === undefined
       ? estimateRelayOnePayloadTokens(body) : undefined
+    const contextWindow = settings.contextWindowOverrides[entry.id] ?? entry.contextWindow
     if (protocol === 'openai-responses'
       && (storedCompaction === null || storedCompaction.index < requestOptions.messages.length - 1)
       && requestOptions.purpose === undefined && !this.unsupportedRemoteCompaction.has(remotePair)
       && payloadTokens !== undefined
       && shouldCompactRelayOneTokens(
         payloadTokens,
-        settings.contextWindowOverrides[entry.id] ?? entry.contextWindow,
+        contextWindow,
         sessionId,
         entry.id,
         latestCodexContextAnchor(requestOptions.messages, entry.id, PROVIDER_ID),
       )) {
       try {
-        nativeCompaction = await this.remoteCompact(body, entry.id, scope, key, settings.endpoint, signal, activity)
-        freshCompaction = nativeCompaction
-        this.unsupportedRemoteCompaction.delete(remotePair)
-        noteRelayOneRemoteCompactionResult(sessionId, entry.id, true)
-        body = projectFreshRelayOneCompaction(body, nativeCompaction)
+        const group = JSON.stringify([scope, settings.endpoint, entry.id, sessionId, contextWindow])
+        freshCompaction = await this.compactions.compact(group, body, signal, activity, (sharedSignal, sharedActivity) =>
+          this.remoteCompact(body, entry.id, scope, key, settings.endpoint, sharedSignal, sharedActivity))
+        if (freshCompaction !== null) {
+          nativeCompaction = freshCompaction
+          this.unsupportedRemoteCompaction.delete(remotePair)
+          noteRelayOneRemoteCompactionResult(sessionId, entry.id, true)
+          body = projectFreshRelayOneCompaction(body, freshCompaction)
+        }
       } catch (error) {
         if (signal.aborted) throw error
         if (isDefiniteRelayOneCompactionFailure(error)) {
