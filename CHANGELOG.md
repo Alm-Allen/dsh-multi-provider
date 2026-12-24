@@ -4,6 +4,19 @@ All notable changes to this package are recorded here.
 
 ## Unreleased
 
+## 2.5.0 - 2026-12-24
+
+### Added
+
+- **ChatGPT 订阅输入框额度。** 选用 `codex-chatgpt` 模型时，输入框下方统计栏在上下文占用之后显示 Lucide Coins 图标与 5 小时剩余百分比（带 `%` 单位）；悬停的 DSH 原生 Tooltip 同时显示 5 小时与每周剩余百分比，点击可刷新。
+- **GPT 线路远程压缩回放行。** `codex-chatgpt`、`sub2api`、`chatgpt-api` 与 MOSSBRIDGE 的成功压缩回答下方显示只读的「上下文已压缩」UI 行，只读该回答的回放元数据，不写 Session 事件，也不参与 DSH 的压缩状态机。
+- **Provider 更新与兼容。** 移植上游 Provider 更新：RelayOne 接入地址选择、全线路图片输入与 Key 状态修复、四线路 Kimi K3.2 Flash 目录与模型事实；统一 MOSSBRIDGE 名称，兼容目标对齐桌面版 DSH 0.3.0-rc.5 与 Web UI 版 0.4.0-alpha.1。
+
+### Changed
+
+- **MOSSBRIDGE 远程压缩请求合并。** 仅合并请求体相同的并发压缩，成功结果可在 3 分钟内复用，临时失败后该组冷却 30 秒，最近 16 条记录只留在内存；不同会话、模型或窗口仍各自独立。
+- **MOSSBRIDGE GPT-6.3-Astra 窗口。** 目录默认值按 272K 计费，不再套用其他 GPT 线路的 500K 默认值，模型上下文覆盖按模型 id 命中。
+
 ## 2.4.1 - 2026-12-23
 
 ### Added
