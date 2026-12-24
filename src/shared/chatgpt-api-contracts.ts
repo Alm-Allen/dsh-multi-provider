@@ -86,6 +86,7 @@ export interface ChatGptApiStatusDto {
   rotationStrategy: AccountRotationStrategy
   models: readonly ChatGptApiModelDto[]
   contextWindowOverrides: Readonly<Record<string, number>>
+  compactionThresholdPercent?: number | null
   defaultReasoningEffort: ChatGptApiReasoningEffort | null
   reasoningSummary: ChatGptApiReasoningSummary | null
   verbosity: ChatGptApiVerbosity | null
@@ -104,6 +105,7 @@ export interface ChatGptApiSettingsUpdateDto {
   baseUrl?: string | null
   enabledModelIds?: string[]
   contextWindowOverrides?: Record<string, number | null>
+  compactionThresholdPercent?: number | null
   defaultReasoningEffort?: ChatGptApiReasoningEffort | null
   reasoningSummary?: ChatGptApiReasoningSummary | null
   verbosity?: ChatGptApiVerbosity | null

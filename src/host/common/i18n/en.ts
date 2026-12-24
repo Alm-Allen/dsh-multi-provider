@@ -7,6 +7,8 @@
 import type { HostLocaleKey } from './zh.ts'
 
 export const en: Record<HostLocaleKey, string> = {
+  'compaction.completed': 'Context compacted by the provider.',
+  'compaction.historyUnavailable': 'Could not read the session history before cloud compaction. Reopen the session and try again.',
   'provider.codex-chatgpt': 'ChatGPT Subscription',
   'provider.claude': 'Claude Subscription',
   'provider.workbuddy': 'WorkBuddy (CodeBuddy Subscription)',

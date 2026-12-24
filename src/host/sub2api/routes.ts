@@ -1,3 +1,4 @@
+import { isCompactionThresholdPercent } from '../../shared/compaction-threshold.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { isSameOriginMutation } from '../common/same-origin.ts'
@@ -94,6 +95,7 @@ export async function getSub2ApiWebStatus(
     accountProtocols: sub2ApiMergedAccountProtocols(settings, data.accounts),
     models,
     contextWindowOverrides: settings.contextWindowOverrides,
+    compactionThresholdPercent: settings.compactionThresholdPercent ?? null,
     defaultReasoningEffort: settings.defaultReasoningEffort,
     catalog: catalog.dto(),
     cacheStats: readSub2ApiCacheStats(),
@@ -147,6 +149,12 @@ function parseSettingsPatch(body: Record<string, unknown>, catalog: Sub2ApiCatal
       overrides[accountId] = mode
     }
     patch.accountProtocols = overrides
+  }
+  if (body.compactionThresholdPercent !== undefined) {
+    if (body.compactionThresholdPercent !== null && !isCompactionThresholdPercent(body.compactionThresholdPercent)) {
+      throw new Error('compactionThresholdPercent must be an integer from 1 to 100, or null to restore the default.')
+    }
+    patch.compactionThresholdPercent = body.compactionThresholdPercent
   }
   return patch
 }

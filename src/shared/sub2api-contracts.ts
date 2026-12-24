@@ -101,6 +101,7 @@ export interface Sub2ApiStatusDto {
   accountProtocols: Readonly<Record<string, AccountProtocolMode<Sub2ApiResolvedProtocol>>>
   models: readonly Sub2ApiModelDto[]
   contextWindowOverrides: Readonly<Record<string, number>>
+  compactionThresholdPercent?: number | null
   defaultReasoningEffort: Sub2ApiReasoningEffort | null
   catalog: Sub2ApiCatalogDto
   cacheStats: Sub2ApiCacheStatsDto
@@ -115,6 +116,7 @@ export interface Sub2ApiSettingsUpdateDto {
   /** An empty array is an explicit all-off selection; null is not accepted by a patch. */
   enabledModelIds?: string[]
   contextWindowOverrides?: Record<string, number | null>
+  compactionThresholdPercent?: number | null
   defaultReasoningEffort?: Sub2ApiReasoningEffort | null
 }
 

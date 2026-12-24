@@ -1,3 +1,4 @@
+import { isCompactionThresholdPercent } from '../shared/compaction-threshold.ts'
 import { isRecord } from './common/json-utils.ts'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Context } from '@deepseek-ai/cordis'
@@ -506,6 +507,12 @@ function readPreferencesUpdate(value: Record<string, unknown>, current: ReturnTy
   if ('searchProvider' in value) {
     if (value.searchProvider !== 'dsh' && value.searchProvider !== 'codex') throw new PreferenceError('searchProvider must be dsh or codex.')
     patch.searchProvider = value.searchProvider
+  }
+  if (value.compactionThresholdPercent !== undefined) {
+    if (value.compactionThresholdPercent !== null && !isCompactionThresholdPercent(value.compactionThresholdPercent)) {
+      throw new PreferenceError('compactionThresholdPercent must be an integer from 1 to 100, or null to restore the default.')
+    }
+    patch.compactionThresholdPercent = value.compactionThresholdPercent
   }
   if ('contextWindowOverrides' in value) {
     if (!isRecord(value.contextWindowOverrides)) throw new PreferenceError('contextWindowOverrides must be an object.')

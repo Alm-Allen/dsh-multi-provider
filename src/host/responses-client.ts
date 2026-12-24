@@ -1,3 +1,4 @@
+import type { ManualRemoteCompaction } from './common/manual-remote-compaction.ts'
 import { createHash } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { CONTEXT_OVERFLOW_CODE, isContextOverflow, isHttpContextOverflow } from './common/context-overflow.ts'
@@ -75,6 +76,7 @@ interface TurnStateEntry {
 }
 
 export interface ResponsesClientOptions {
+  manualCompaction?: ManualRemoteCompaction
   fetchFn?: FetchLike
   localRawImages?: LocalRawImageOptions
   onGenerationFinished?: () => void
@@ -112,8 +114,13 @@ export interface ResponsesClientOptions {
   version?: CodexClientVersionResolver
 }
 
+class CompactionAccountChanged extends Error {}
+
 /** How one request may travel. */
 interface RequestRoute {
+  /** 压缩和摘要优先复用本会话的上一账号，加密检查点只能发给签发方。 */
+  readonly compaction?: { owner?: string }
+  readonly main?: boolean
   /** Bounds the images of what is actually sent; absent when the payload is already bounded. */
   readonly images?: DeferredImageBudget
   /** A main-turn request of a known conversation, which may continue that conversation's WebSocket. */
@@ -191,6 +198,7 @@ export class ResponsesClient {
    * never correctness.
    */
   private readonly turnStates = new Map<string, TurnStateEntry>()
+  private readonly sessionAccounts = new Map<string, string>()
   constructor(
     private readonly oauth: OAuthService,
     private readonly attachments: Pick<AttachmentStore, 'readImage'> & Partial<Pick<AttachmentStore, 'imageLimits' | 'readFileStream' | 'readImageRequest'>>,
@@ -236,6 +244,8 @@ export class ResponsesClient {
     let strippedToolChanges = false
     let nativeCompaction: CodexRemoteCompactionCheckpoint | undefined
     let remoteCompactionAttempted = false
+    let skipManual = false
+    let checkpointOwner: string | undefined
     // 记录实际发出请求的估算值，回答把它与服务端计数一起持久化，供下一请求接着算
     let sentPayloadTokens: number | undefined
     const statesToolChange = (candidate: { readonly messages: readonly { readonly role: string; readonly content?: unknown }[] }): boolean =>
@@ -261,16 +271,21 @@ export class ResponsesClient {
         priorDroppedImageKeys: stickyImages.priorDroppedKeys(sessionId),
         onImageKeysDropped: (keys: ReadonlySet<string>) => stickyImages.record(sessionId, keys),
       }
+      const enabled = codexRemoteCompactionEnabled()
+      const coordinator = enabled && !skipManual ? this.options.manualCompaction : undefined
+      const scope = wireCapabilities.compHash ?? ''
+      const restored = coordinator?.restore(attemptOptions, scope)
+      const wireOptions = restored?.options ?? await this.options.manualCompaction?.fallback(attemptOptions) ?? attemptOptions
       // A WebSocket request bounds its images once the transport knows what it sends: a
       // continuation carries only the new items, and earlier images are already in the connection.
       const built: { payload: ResponsesPayload; images?: DeferredImageBudget } = viaWebSocket
         ? await buildResponsesPayloadDeferringImages(
-          attemptOptions, this.attachments, this.localRawImages, this.outputVerbosity(), this.fastMode(),
+          wireOptions, this.attachments, this.localRawImages, this.outputVerbosity(), this.fastMode(),
           this.reasoningSummary(), promptCacheKeyFor(sessionId), wire,
         )
         : {
           payload: await buildResponsesPayload(
-            attemptOptions,
+            wireOptions,
             this.attachments,
             this.localRawImages,
             this.outputVerbosity(),
@@ -284,40 +299,52 @@ export class ResponsesClient {
         }
       let payload = built.payload
       const images = built.images
-      // 只有主回合会调度原生压缩，也只有它们需要支付估算成本
-      const payloadTokens = options.purpose === undefined && codexRemoteCompactionEnabled()
-        ? estimateCodexPayloadTokens(payload)
-        : undefined
-      if (!remoteCompactionAttempted
-        && nativeCompaction === undefined
-        && payloadTokens !== undefined
-        && shouldCompactCodexTokens(
-          codexCompactionPressure(payloadTokens, latestCodexContextAnchor(attemptOptions.messages, attemptOptions.model)),
-          wireCapabilities,
-        )) {
+      const manual = coordinator?.prepare(attemptOptions, payload, scope)
+      const payloadTokens = options.purpose === undefined && enabled ? estimateCodexPayloadTokens(payload) : undefined
+      const automatic = payloadTokens !== undefined && shouldCompactCodexTokens(
+        codexCompactionPressure(payloadTokens, latestCodexContextAnchor(attemptOptions.messages, attemptOptions.model)),
+        wireCapabilities,
+      )
+      const compaction = options.purpose === 'compaction' || restored || automatic || nativeCompaction
+        ? { owner: checkpointOwner ?? restored?.owner } : undefined
+      if (!remoteCompactionAttempted && nativeCompaction === undefined && (manual || automatic)) {
         remoteCompactionAttempted = true
         try {
           nativeCompaction = await this.remoteCompact(
-            payload,
+            manual?.payload ?? payload,
             sessionId,
             turnKey,
             wireCapabilities,
             options.signal,
             useResponsesLite,
             images,
+            compaction,
+            manual?.recordUsage,
           )
-          payload = projectFreshCodexCompaction(payload, nativeCompaction)
+          checkpointOwner = compaction?.owner
         } catch (error) {
           if (options.signal?.aborted) throw error
-          noteCodexRemoteCompactionFailure(error)
-          // A failed native attempt never fabricates a checkpoint. Send the
-          // original full window; DSH overflow recovery remains the last resort.
+          if (error instanceof CompactionAccountChanged) {
+            skipManual = true
+            continue
+          }
+          if (noteCodexRemoteCompactionFailure(error) && restored) continue
+          // 远程压缩失败时保留原请求，手动事务仍会得到 DSH 的文本摘要。
         }
       }
+      if (manual && nativeCompaction) {
+        this.turnStates.delete(turnKey)
+        options.signal?.throwIfAborted()
+        yield* manual.complete(nativeCompaction.item, checkpointOwner)
+        return
+      }
       try {
+        if (nativeCompaction) payload = projectFreshCodexCompaction(payload, nativeCompaction)
         const opened = await this.send(payload, sessionId, turnKey, options.signal, useResponsesLite, {
           ...(images === undefined ? {} : { images }),
           webSocket: viaWebSocket,
+          compaction,
+          main: options.purpose === undefined,
         })
         response = opened.response
         release = opened.release
@@ -325,19 +352,27 @@ export class ResponsesClient {
         sentPayloadTokens = nativeCompaction === undefined ? payloadTokens : undefined
         break
       } catch (error) {
+        if (error instanceof CompactionAccountChanged) {
+          skipManual = true
+          nativeCompaction = undefined
+          checkpointOwner = undefined
+          continue
+        }
+        if ((nativeCompaction || restored) && noteCodexRemoteCompactionFailure(error)) {
+          // 优先用当前模型重发原文，不能把检查点被拒绝误判为需要换模型。
+          nativeCompaction = undefined
+          checkpointOwner = undefined
+          continue
+        }
         if (error instanceof LlmError && (error.code === 'NOT_FOUND' || (error as unknown as { status?: number }).status === 404)) {
           const fallback = resolveCodexFallbackModel(currentModel)
           if (fallback && fallback.id !== currentModel) {
             currentModel = fallback.id
             attemptOptions = { ...attemptOptions, model: fallback.id }
+            checkpointOwner = undefined
             nativeCompaction = undefined
             continue
           }
-        }
-        if (nativeCompaction !== undefined && noteCodexRemoteCompactionFailure(error)) {
-          nativeCompaction = undefined
-          // Rebuild from the untouched DSH transcript after a definite refusal.
-          continue
         }
         // A backend may refuse the tool-update channel — the `additional_tools`
         // item or a deferred declaration — with a 400 while the rest of the
@@ -397,6 +432,8 @@ export class ResponsesClient {
     signal: AbortSignal | undefined,
     useResponsesLite: boolean,
     images?: DeferredImageBudget,
+    compaction?: RequestRoute['compaction'],
+    onUsage?: (chunk: Extract<StreamChunk, { type: 'usage' }>) => void,
   ): Promise<CodexRemoteCompactionCheckpoint> {
     // The checkpoint request goes over HTTP: it is not a turn the conversation's connection continues.
     const opened = await this.send(
@@ -405,7 +442,7 @@ export class ResponsesClient {
       turnKey,
       signal,
       useResponsesLite,
-      images === undefined ? {} : { images },
+      { images, compaction },
     )
     let checkpoint: CodexRemoteCompactionCheckpoint | null = null
     try {
@@ -417,7 +454,9 @@ export class ResponsesClient {
         'Codex remote compaction',
       )
       for await (const chunk of stream) {
+        if (chunk.type === 'usage') onUsage?.(chunk)
         if (chunk.type !== 'finish') continue
+        if (chunk.reason.kind === 'error' || chunk.reason.kind === 'aborted') break
         const replay = record(chunk.replayState)
         const response = record(replay?.response)
         const items = Array.isArray(response?.outputItems) ? response.outputItems : []
@@ -453,6 +492,7 @@ export class ResponsesClient {
       response = await this.request(payload, credentials, sessionId, turnKey, signal, useResponsesLite, route)
     }
     if (!response.ok) throw await responseError(response)
+    if (route.compaction) route.compaction.owner = authOwnerKey(credentials)
     this.rememberTurnState(response, turnKey, credentials)
     return { response }
   }
@@ -537,7 +577,9 @@ export class ResponsesClient {
     const pool = this.accountPool!
     const tried = new Set<string>()
     while (true) {
-      const selected = await pool.getEffectiveAccount(tried, this.fetchFn)
+      const preferred = route.compaction ? this.sessionAccounts.get(sessionId) : undefined
+      const selected = await pool.getEffectiveAccount(tried, this.fetchFn, false, undefined,
+        preferred ? { preferAccountIds: [preferred] } : undefined)
       const account = selected.account
       let credentials = selected.credentials
       tried.add(account.id)
@@ -560,6 +602,7 @@ export class ResponsesClient {
             credentials = await pool.refreshAccountNow(account.id)
             response = await this.request(payload, credentials, sessionId, turnKey, signal, useResponsesLite, route)
           } catch (error) {
+            if (error instanceof CompactionAccountChanged) throw error
             await pool.markAuthFailed(
               account.id,
               error instanceof Error ? error.message : 'ChatGPT sign-in expired.',
@@ -587,6 +630,12 @@ export class ResponsesClient {
           free()
           throw error
         }
+        if (route.compaction) route.compaction.owner = authOwnerKey(credentials)
+        if (route.main || route.compaction) {
+          this.sessionAccounts.delete(sessionId)
+          this.sessionAccounts.set(sessionId, account.id)
+          if (this.sessionAccounts.size > 512) this.sessionAccounts.delete(this.sessionAccounts.keys().next().value!)
+        }
         this.rememberTurnState(response, turnKey, credentials)
         // The body is still streaming, so the slot stays held; the turn releases
         // it once this stream ends.
@@ -607,6 +656,9 @@ export class ResponsesClient {
     useResponsesLite: boolean = false,
     route: RequestRoute = {},
   ): Promise<Response> {
+    if (route.compaction?.owner && route.compaction.owner !== authOwnerKey(credentials)) {
+      throw new CompactionAccountChanged()
+    }
     await this.version?.warm()
     const clientVersion = this.version?.current().value ?? CODEX_UPSTREAM_VERSION
     this.version?.noteActivity()
@@ -1014,7 +1066,7 @@ export async function* parseResponsesStream(
     if (type === 'response.completed' || type === 'response.incomplete') {
       const completed = record(event.response)
       options?.onUsage?.(completed?.usage)
-      usage = mapUsage(record(completed?.usage))
+      usage = mapResponsesUsage(record(completed?.usage))
       serverInputTokens = number(record(completed?.usage)?.input_tokens)
       const output = completed?.output
       if (Array.isArray(output)) {
@@ -1195,7 +1247,7 @@ function incompleteFinishReason(response: Record<string, unknown> | null): Finis
  * cold prefix look cheaper than it was and hide the cost of a write. A field the
  * service omits is unknown, not zero, so it is simply not reported.
  */
-function mapUsage(value: Record<string, unknown> | null): TokenUsage | null {
+export function mapResponsesUsage(value: Record<string, unknown> | null): TokenUsage | null {
   if (value === null) return null
   const totalInput = number(value.input_tokens) ?? 0
   const outputTokens = number(value.output_tokens) ?? 0

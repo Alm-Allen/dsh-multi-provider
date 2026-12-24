@@ -9,6 +9,7 @@ import type {} from '@deepseek-ai/dsh-web'
 import type {} from '@deepseek-ai/dsh-settings'
 import type {} from '@deepseek-ai/cordis-plugin-loader'
 import { CodexChatGptAdapter, PROVIDER_ID } from './host/adapter.ts'
+import { ManualRemoteCompaction } from './host/common/manual-remote-compaction.ts'
 import { loadCodexCatalog } from './host/codex-catalog.ts'
 import { CodexAccountPool, codexAccountQuota } from './host/codex-account-pool.ts'
 import { createCodexFetchProvider } from './host/codex-fetch.ts'
@@ -418,6 +419,18 @@ export const inject = ['webServer', 'llm', 'attachments', 'tools', 'settings', '
 
 export function apply(ctx: Context, pluginConfig: Config = {}): void {
   const promptCacheOverrides = parsePromptCacheOverrides(pluginConfig.promptCacheOverrides)
+  const manualCompaction = new ManualRemoteCompaction(undefined, id => ctx.get?.('sessions')?.get(id))
+  const remoteProviders = new Set<string>([PROVIDER_ID, RELAYONE_PROVIDER_ID, SUB2API_PROVIDER_ID, CHATGPT_API_PROVIDER_ID])
+  ctx.on?.('llm/stream', (options, next) => {
+    if (remoteProviders.has(options.provider) || !manualCompaction.needsFallback(options)) return next()
+    return manualCompaction.otherProvider(options, next, request => ctx.llm.stream(request))
+  }, { global: true })
+  ctx.on?.('session/event', (session, event) => {
+    manualCompaction.observe(session.id, event,
+      () => ctx.get?.('agents')?.get(session.id)?.model?.current?.(),
+      () => session.requestHeader?.()?.config,
+    )
+  }, { global: true })
   // The language every Host-side composer answers in. Created once per apply and
   // published to the module-level slot, because thirteen adapters and the route
   // table all speak without sharing a constructor: they read the language at the
@@ -997,6 +1010,7 @@ export function apply(ctx: Context, pluginConfig: Config = {}): void {
     })
     const relayOneQuota = new RelayOneQuotaReader(relayOnePool, { fetchFn: proxyFetchFor(RELAYONE_PROVIDER_ID), endpoint: relayOneEndpoint })
     const relayOneAdapter = new RelayOneAdapter(relayOneStore, relayOneSettings, relayOneCatalog, {
+      manualCompaction,
       fetchFn: modelFetch[RELAYONE_PROVIDER_ID],
       attachments: ctx.attachments,
       promptCache: promptCacheOverrides[RELAYONE_PROVIDER_ID],
@@ -1314,6 +1328,7 @@ export function apply(ctx: Context, pluginConfig: Config = {}): void {
     const sub2ApiPool = new Sub2ApiAccountPool()
     const sub2ApiCatalog = new Sub2ApiCatalogManager()
     const sub2ApiAdapter = new Sub2ApiAdapter(sub2ApiPool, sub2ApiSettings, sub2ApiCatalog, {
+      manualCompaction,
       fetchFn: modelFetch[SUB2API_PROVIDER_ID],
       attachments: ctx.attachments,
       accountPool: sub2ApiPool,
@@ -1337,6 +1352,7 @@ export function apply(ctx: Context, pluginConfig: Config = {}): void {
       onChanged: () => ctx.emit?.('llm/adapters-updated'),
     })
     const chatgptApiAdapter = new ChatGptApiAdapter(chatgptApiPool, chatgptApiSettings, chatgptApiCatalog, {
+      manualCompaction,
       fetchFn: modelFetch[CHATGPT_API_PROVIDER_ID],
       attachments: ctx.attachments,
       cacheStats: chatgptApiCacheStats,
@@ -1388,6 +1404,7 @@ export function apply(ctx: Context, pluginConfig: Config = {}): void {
       logger: ctx.logger,
     })
     const responses = new ResponsesClient(oauth, ctx.attachments, {
+      manualCompaction,
       fetchFn: modelFetch['codex-chatgpt'],
       accountPool: codexAccountPool,
       localRawImages: { baseUrl: ctx.webServer.getOrigin() },

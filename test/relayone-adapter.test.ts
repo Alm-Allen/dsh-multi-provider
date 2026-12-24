@@ -1,3 +1,4 @@
+import { manualScenario } from './support/manual-compaction.ts'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs/promises'
 import os from 'node:os'
@@ -488,10 +489,12 @@ describe('RelayOne adapter protocol integration', () => {
     expect((await adapter.resolveModel(RELAYONE_PROVIDER_ID, model)).context?.contextWindow).toBe(window)
   })
 
-  it.each([1_000, 128_000, 272_000, 500_000, 1_000_000])('有效上下文窗口为 %i 时都以 90%% 为压缩阈值', contextWindow => {
-    const threshold = Math.floor(contextWindow * 0.9)
+  it.each([1_000, 128_000, 272_000, 500_000, 1_000_000])('有效上下文窗口为 %i 时都以 80%% 为压缩阈值', contextWindow => {
+    const threshold = Math.floor(contextWindow * 0.8)
     expect(shouldCompactRelayOneTokens(threshold - 1, contextWindow, 'threshold', 'gpt-6.3-astra')).toBe(false)
     expect(shouldCompactRelayOneTokens(threshold, contextWindow, 'threshold', 'gpt-6.3-astra')).toBe(true)
+    expect(shouldCompactRelayOneTokens(threshold, contextWindow, 'threshold', 'openai/gpt-6.3-astra[1m]')).toBe(true)
+    expect(shouldCompactRelayOneTokens(threshold, contextWindow, 'threshold', 'other/claude-opus-5')).toBe(false)
   })
 
   it('并发的相同输入只压缩一次，主请求各自生成', async () => {
@@ -653,6 +656,30 @@ describe('RelayOne adapter protocol integration', () => {
     ])
   })
 
+  it.each(['compact', 'checkpoint'] as const)('MOSSBRIDGE 拒绝 %s 时沿用同一会话和原始前缀回退', async refusal => {
+    const scenario = manualScenario(RELAYONE_PROVIDER_ID, 'gpt-6-astra', refusal)
+    const fetchFn = catalogFetch(scenario.fetchFn)
+    const stores = fakeStores()
+    const catalog = new RelayOneCatalogManager(stores.store, { fetchFn })
+    await catalog.refresh(true)
+    const adapter = new RelayOneAdapter(stores.store, stores.settingsStore, catalog, { fetchFn, manualCompaction: scenario.manualCompaction })
+    await scenario.verifyFallback(turn => adapter.stream(turn))
+  })
+
+  it('MOSSBRIDGE 在手动事务中低于阈值仍远程压缩，宿主提交后才回放', async () => {
+    const scenario = manualScenario(RELAYONE_PROVIDER_ID, 'gpt-6-astra')
+    const fetchFn = catalogFetch(scenario.fetchFn)
+    const stores = fakeStores()
+    const catalog = new RelayOneCatalogManager(stores.store, { fetchFn })
+    await catalog.refresh(true)
+    const adapter = new RelayOneAdapter(stores.store, stores.settingsStore, catalog, { fetchFn, manualCompaction: scenario.manualCompaction })
+    await scenario.verify(turn => adapter.stream(turn))
+    stores.setKey('sk-new')
+    await catalog.refresh(true)
+    await collect(adapter.stream(scenario.next))
+    expect(JSON.stringify(scenario.bodies.at(-1))).toContain('history before compression')
+  })
+
   it('MOSSBRIDGE Responses 按服务端计数调度压缩，刚压缩的回答不写锚点', async () => {
     const model = 'gpt-6-astra'
     const scenario = createResponsesAnchorScenario(RELAYONE_PROVIDER_ID, model)
@@ -661,8 +688,8 @@ describe('RelayOne adapter protocol integration', () => {
     const catalog = new RelayOneCatalogManager(stores.store, { fetchFn })
     await catalog.refresh(true)
     const adapter = new RelayOneAdapter(stores.store, stores.settingsStore, catalog, { fetchFn })
-    await scenario.verify((turn, contextWindow) => {
-      stores.setSettings({ ...defaultRelayOneSettings(), contextWindowOverrides: { [model]: contextWindow } })
+    await scenario.verify((turn, contextWindow, compactionThresholdPercent) => {
+      stores.setSettings({ ...defaultRelayOneSettings(), compactionThresholdPercent, contextWindowOverrides: { [model]: contextWindow } })
       return adapter.stream(turn)
     })
   })

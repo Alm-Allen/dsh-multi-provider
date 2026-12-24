@@ -1,3 +1,4 @@
+import { isCompactionThresholdPercent } from '../../shared/compaction-threshold.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { isSameOriginMutation } from '../common/same-origin.ts'
@@ -110,6 +111,7 @@ export async function getRelayOneWebStatus(
     models: optionsModels.filter(model => model.kind === 'chat'),
     mediaModels: optionsModels.filter(model => model.kind !== 'chat'),
     contextWindowOverrides: settings.contextWindowOverrides,
+    compactionThresholdPercent: settings.compactionThresholdPercent ?? null,
     defaultReasoningEffort: settings.defaultReasoningEffort,
     imageModel: settings.imageModel,
     videoModel: settings.videoModel,
@@ -160,6 +162,12 @@ function parseSettingsPatch(
   if (body.videoModel !== undefined) {
     if (body.videoModel !== null && (typeof body.videoModel !== 'string' || !videoIds.has(body.videoModel))) throw new Error('invalid video model')
     patch.videoModel = body.videoModel
+  }
+  if (body.compactionThresholdPercent !== undefined) {
+    if (body.compactionThresholdPercent !== null && !isCompactionThresholdPercent(body.compactionThresholdPercent)) {
+      throw new Error('compactionThresholdPercent must be an integer from 1 to 100, or null to restore the default.')
+    }
+    patch.compactionThresholdPercent = body.compactionThresholdPercent
   }
   return patch
 }

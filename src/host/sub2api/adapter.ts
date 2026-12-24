@@ -1,3 +1,5 @@
+import type { ManualRemoteCompaction } from '../common/manual-remote-compaction.ts'
+import { SessionEffortMemory } from '../common/session-effort-memory.ts'
 import {
   LlmAdapter,
   resolveRetryPolicy,
@@ -17,7 +19,7 @@ import { STREAM_IDLE_TIMEOUT_CODE, STREAM_IDLE_TIMEOUT_MS, wrapStreamWithWatchdo
 import { LlmError, normalizeGenerateOptions, type GenerateOptions as NormalizedGenerateOptions, type TokenUsage } from '../common/llm-compat.ts'
 import { sharedPrefixGroupKey, withStaticPrefixOrdering } from '../common/prefix-stability.ts'
 import { promptCachePolicyOf, type PromptCacheOverride } from '../common/prompt-cache-policy.ts'
-import { fetchWithPrefixCoordination, isAuxiliaryRequest, PrefixRequestCoordinator } from '../common/prefix-request-coordinator.ts'
+import { fetchWithPrefixCoordination, PrefixRequestCoordinator } from '../common/prefix-request-coordinator.ts'
 import { requestImageTargetOrOriginal, offloadOldestRequestImages, resolveRequestImages, type AttachmentImageReader } from '../common/request-images.ts'
 import { buildResolvedRegionalModelInfo, toRegionalModelInfo } from '../common/regional-adapter.ts'
 import { CONTEXT_OVERFLOW_CODE, isHttpContextOverflow } from '../common/context-overflow.ts'
@@ -45,6 +47,7 @@ import {
   estimateSub2ApiPayloadTokens,
   projectFreshSub2ApiCompaction,
   shouldCompactSub2ApiTokens,
+  sub2ApiRemoteCompactionOwns,
   sub2ApiCheckpointFromOutputItems,
   withSub2ApiCompactionMetadata,
   withSub2ApiCompactionTrigger,
@@ -71,6 +74,7 @@ interface ClassifiedError extends LlmError {
 }
 
 export interface Sub2ApiAdapterOptions {
+  manualCompaction?: ManualRemoteCompaction
   fetchFn?: typeof fetch
   attachments?: AttachmentImageReader
   promptCache?: PromptCacheOverride
@@ -111,6 +115,7 @@ function withSub2ApiProvider(chunk: StreamChunk): StreamChunk {
 export class Sub2ApiAdapter extends LlmAdapter {
   private readonly summaries = new GatewaySummaryRequests()
   private readonly fetchFn: typeof fetch
+  private readonly effortMemory = new SessionEffortMemory()
   private readonly pool: Sub2ApiAccountPool
   private readonly settingsStore: Sub2ApiSettingsStore
   private readonly catalog: Sub2ApiCatalogManager
@@ -291,12 +296,14 @@ export class Sub2ApiAdapter extends LlmAdapter {
     signal: AbortSignal,
     activity?: StreamActivity,
     affinity?: string,
+    onUsage?: (chunk: Extract<StreamChunk, { type: 'usage' }>) => void,
   ): Promise<Sub2ApiRemoteCompactionCheckpoint> {
     const response = await this.openRequest(credentials, 'responses', model, withSub2ApiCompactionTrigger(body), signal, true, affinity)
     if (!response.ok) throw await classifySub2ApiResponse(response, credentials.apiKey)
     let checkpoint: Sub2ApiRemoteCompactionCheckpoint | null = null
     try {
       for await (const chunk of parseResponsesStream(response, signal, undefined, activity)) {
+        if (chunk.type === 'usage') onUsage?.(chunk)
         if (chunk.type !== 'finish') continue
         if (chunk.reason.kind === 'error' || chunk.reason.kind === 'aborted') { checkpoint = null; continue }
         const replay = chunk.replayState as { response?: { outputItems?: unknown } } | undefined
@@ -452,12 +459,11 @@ export class Sub2ApiAdapter extends LlmAdapter {
         throw error
       }
       const settings = await this.settingsStore.read()
-      const normalized = withStaticPrefixOrdering(PROVIDER_ID, normalizeGenerateOptions(options) as NormalizedGenerateOptions, this.options.promptCache)
-      const images = await resolveRequestImages(normalized, this.options.attachments, signal)
-      const requestOptions = offloadOldestRequestImages(normalized, SUB2API_MAX_REQUEST_IMAGE_BYTES, images)
+      const followed = options.purpose === undefined || options.purpose === 'compaction' ? this.effortMemory.follow(options) : options
+      const normalized = withStaticPrefixOrdering(PROVIDER_ID, normalizeGenerateOptions(followed) as NormalizedGenerateOptions, this.options.promptCache)
       const scope = sub2ApiCredentialFingerprint(credentials)
-      const sessionId = requestOptions.sessionId?.trim()
-      const sessionKey = sessionId !== undefined && sessionId !== '' && !isAuxiliaryRequest(requestOptions)
+      const sessionId = normalized.sessionId?.trim()
+      const sessionKey = sessionId && (normalized.purpose === undefined || normalized.purpose === 'compaction')
         && promptCachePolicyOf(PROVIDER_ID, this.options.promptCache).mode !== 'none'
         ? stableSessionId(JSON.stringify([PROVIDER_ID, scope, entry.id, sessionId])) : undefined
       const resolved = sub2ApiEffectiveProtocol(settings, credentials, account.id, entry.protocol)
@@ -467,37 +473,48 @@ export class Sub2ApiAdapter extends LlmAdapter {
       let protocol = resolved.strict ? selected : this.fallbacks.get(fallbackKey) ?? selected
       noteSub2ApiModelProtocol(entry.id, protocol)
       noteSub2ApiSessionProtocol(sessionId, entry.id, protocol)
-      const remotePair = account.id + ':' + entry.id
-      const storedCompaction = protocol === 'responses' ? latestSub2ApiCompaction(requestOptions.messages, entry.id, scope) : null
-      let checkpoint = storedCompaction?.checkpoint ?? null
-      // 复用的 checkpoint 已经有持久来源，只有这次新压出来的那份才该记进回复
-      let freshCompaction: Sub2ApiRemoteCompactionCheckpoint | null = null
+      const remotePair = scope + ':' + entry.id
       if (protocol !== 'responses') {
         noteSub2ApiRemoteCompactionResult(sessionId, entry.id, false)
       } else if (!this.unsupportedRemoteCompaction.has(remotePair)) {
         // 切换协议后 Responses 重新具备远程压缩资格，除非这个组合确实拒绝过。
         noteSub2ApiRemoteCompactionResult(sessionId, entry.id, true)
       }
-      let body = this.buildBody(protocol, requestOptions, images, entry, settings, protocol === 'responses' ? scope : undefined, sessionKey)
+      const remote = protocol === 'responses' && !this.unsupportedRemoteCompaction.has(remotePair)
+        && sub2ApiRemoteCompactionOwns(sessionId, entry.id)
+      const coordinator = remote ? this.options.manualCompaction : undefined
+      const restored = coordinator?.restore(normalized, scope)
+      const original = async () => await this.options.manualCompaction?.fallback(normalized) ?? normalized
+      const wire = restored?.options ?? await original()
+      const images = await resolveRequestImages(wire, this.options.attachments, signal)
+      const requestOptions = offloadOldestRequestImages(wire, SUB2API_MAX_REQUEST_IMAGE_BYTES, images)
+      const rebuild = async () => {
+        const history = restored ? await original() : wire
+        const resolvedImages = history === wire ? images : await resolveRequestImages(history, this.options.attachments, signal)
+        const request = offloadOldestRequestImages(history, SUB2API_MAX_REQUEST_IMAGE_BYTES, resolvedImages)
+        return this.buildBody(protocol, request, resolvedImages, entry, settings, undefined, sessionKey)
+      }
+      const storedCompaction = remote ? latestSub2ApiCompaction(requestOptions.messages, entry.id, scope) : null
+      let checkpoint = storedCompaction?.checkpoint ?? null
+      let freshCompaction: Sub2ApiRemoteCompactionCheckpoint | null = null
+      let body = this.buildBody(protocol, requestOptions, images, entry, settings, remote ? scope : undefined, sessionKey)
+      const manual = coordinator?.prepare(requestOptions, body, scope)
       const payloadTokens = protocol === 'responses' && requestOptions.purpose === undefined
         ? estimateSub2ApiPayloadTokens(body) : undefined
-      if (protocol === 'responses' && (storedCompaction === null || storedCompaction.index < requestOptions.messages.length - 1)
-        && requestOptions.purpose === undefined
-        && !this.unsupportedRemoteCompaction.has(remotePair)
-        && payloadTokens !== undefined
+      const automatic = remote && payloadTokens !== undefined
+        && (storedCompaction === null || storedCompaction.index < requestOptions.messages.length - 1)
         && shouldCompactSub2ApiTokens(
-          payloadTokens,
-          settings.contextWindowOverrides[entry.id] ?? entry.contextWindow,
-          sessionId,
-          entry.id,
+          payloadTokens, settings.contextWindowOverrides[entry.id] ?? entry.contextWindow, sessionId, entry.id,
           latestCodexContextAnchor(requestOptions.messages, entry.id, PROVIDER_ID),
-        )) {
+          process.env, settings.compactionThresholdPercent,
+        )
+      if (manual || automatic) {
         try {
-          checkpoint = await this.remoteCompact(credentials, body, entry.id, scope, signal, activity, sessionKey)
+          checkpoint = await this.remoteCompact(credentials, manual?.payload ?? body, entry.id, scope, signal, activity, sessionKey, manual?.recordUsage)
           freshCompaction = checkpoint
           this.unsupportedRemoteCompaction.delete(remotePair)
           noteSub2ApiRemoteCompactionResult(sessionId, entry.id, true)
-          body = projectFreshSub2ApiCompaction(body, checkpoint)
+          if (!manual) body = projectFreshSub2ApiCompaction(body, checkpoint)
         } catch (error) {
           if (signal.aborted) throw error
           if (isDefiniteSub2ApiCompactionFailure(error)) {
@@ -505,6 +522,14 @@ export class Sub2ApiAdapter extends LlmAdapter {
             noteSub2ApiRemoteCompactionResult(sessionId, entry.id, false)
           }
         }
+      }
+      if (manual && freshCompaction) {
+        signal.throwIfAborted()
+        for (const chunk of manual.complete(freshCompaction.item)) {
+          if (chunk.type === 'usage') recordSub2ApiUsage(chunk.usage)
+          yield chunk
+        }
+        return
       }
       let response: Response | null = null
       let retryAccount = false
@@ -520,7 +545,7 @@ export class Sub2ApiAdapter extends LlmAdapter {
           noteSub2ApiRemoteCompactionResult(sessionId, entry.id, false)
           checkpoint = null
           freshCompaction = null
-          body = this.buildBody(protocol, requestOptions, images, entry, settings, undefined, sessionKey)
+          body = await rebuild()
           continue
         }
         if (protocol !== 'chat' && isProtocolUnsupported(classified.sub2ApiStatus ?? 0, classified.sub2ApiDetail ?? '')) {
@@ -539,7 +564,7 @@ export class Sub2ApiAdapter extends LlmAdapter {
           noteSub2ApiRemoteCompactionResult(sessionId, entry.id, false)
           noteSub2ApiModelProtocol(entry.id, 'chat')
           noteSub2ApiSessionProtocol(sessionId, entry.id, 'chat')
-          body = this.buildBody('chat', requestOptions, images, entry, settings, undefined, sessionKey)
+          body = await rebuild()
           continue
         }
         if (classified.sub2ApiStatus === 401 || classified.sub2ApiStatus === 403) {

@@ -1,3 +1,4 @@
+import { isCompactionThresholdPercent } from '../shared/compaction-threshold.ts'
 import z from '@deepseek-ai/schemastery'
 import { FilePreferencesStore, preferencesPath } from './common/file-preferences.ts'
 import { readLegacyPreferences } from './common/legacy-preferences.ts'
@@ -73,6 +74,7 @@ export function registerPreferenceStore(settings?: unknown): PreferenceStoreHand
       z.const(SEARCH_PROVIDER_CODEX),
     ]).default(DEFAULT_PREFERENCES.searchProvider),
     contextWindowOverrides,
+    compactionThresholdPercent: z.union([z.number().step(1).min(1).max(100), z.const(null)]).default(null),
     proxyMode: z.union([z.const('auto'), z.const('custom'), z.const('direct')]).default(DEFAULT_PREFERENCES.proxyMode),
     customProxyUrl: z.union([z.string(), z.const(null)]).default(DEFAULT_PREFERENCES.customProxyUrl),
     // Canonical on the way in, so a document the schema accepts is also one
@@ -193,6 +195,12 @@ class SettingsPreferenceStore implements PreferenceStoreHandle {
     if (patch.searchProvider !== undefined) {
       if (!isSearchProviderPreference(patch.searchProvider)) throw new PreferenceError('Unsupported search provider preference.')
       normalized.searchProvider = patch.searchProvider
+    }
+    if (patch.compactionThresholdPercent !== undefined) {
+      if (patch.compactionThresholdPercent !== null && !isCompactionThresholdPercent(patch.compactionThresholdPercent)) {
+        throw new PreferenceError('compactionThresholdPercent must be an integer from 1 to 100, or null to restore the default.')
+      }
+      normalized.compactionThresholdPercent = patch.compactionThresholdPercent
     }
     if (patch.contextWindowOverrides !== undefined) {
       normalized.contextWindowOverrides = mergeContextWindowOverrides(

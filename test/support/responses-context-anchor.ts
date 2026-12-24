@@ -35,7 +35,7 @@ export function createResponsesAnchorScenario(provider: string, model: string) {
     })
   }
 
-  const verify = async (stream: (options: GenerateOptions, window: number) => AsyncIterable<StreamChunk>) => {
+  const verify = async (stream: (options: GenerateOptions, window: number, percent?: number) => AsyncIterable<StreamChunk>) => {
     const turn: GenerateOptions = {
       provider, model, sessionId: `${provider}-anchor-session` as GenerateOptions['sessionId'],
       messages: [{ role: 'user', content: [{ type: 'text', text: 'x'.repeat(48_000) }] }],
@@ -56,7 +56,7 @@ export function createResponsesAnchorScenario(provider: string, model: string) {
         { role: 'user', content: [{ type: 'text', text: 'next task' }] },
       ],
     })
-    // 本地估算超过 9K，服务端的 2K 加本轮增量仍未到阈值
+    // 本地估算超过 8K，服务端的 2K 加本轮增量仍未到阈值
     bodyList.length = 0
     await readReplayState(stream(next(turn, replayState), 10_000))
     expect(bodyList).toHaveLength(1)
@@ -83,10 +83,16 @@ export function createResponsesAnchorScenario(provider: string, model: string) {
       provider, model, contextAnchor: { inputTokens: 2_000, payloadTokens: estimateCodexPayloadTokens(bodyList[0]!) },
     })
 
-    // 本地估算不足 18K 时，服务端计数也能单独触发压缩
-    const highUsage = { ...withoutAnchor, contextAnchor: { inputTokens: 19_000, payloadTokens } }
+    // 本地估算不足 16K 时，服务端计数也能单独触发压缩
+    const highUsage = { ...withoutAnchor, contextAnchor: { inputTokens: 16_000, payloadTokens } }
     bodyList.length = 0
     await readReplayState(stream(next(turn, { response: highUsage }), 20_000))
+    expect(bodyList).toHaveLength(2)
+    expect((bodyList[0]!.input as unknown[]).at(-1)).toEqual(trigger)
+
+    // 仍然是服务端 2K 的上下文，自定义阈值使这次请求越过 1.8K。
+    bodyList.length = 0
+    await readReplayState(stream(next(turn, replayState), 12_000, 15))
     expect(bodyList).toHaveLength(2)
     expect((bodyList[0]!.input as unknown[]).at(-1)).toEqual(trigger)
   }

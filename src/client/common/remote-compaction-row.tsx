@@ -47,7 +47,7 @@ function nonEmptyString(value: unknown): string | null {
 
 function isCompactionItem(value: unknown): boolean {
   const item = asRecord(value)
-  return item?.type === 'compaction' && typeof item.encrypted_content === 'string' && item.encrypted_content !== ''
+  return item?.type === 'compaction' && typeof item.encrypted_content === 'string' && item.encrypted_content.trim() !== ''
 }
 
 function isCompactionProvider(value: unknown): value is RemoteCompactionProvider {
@@ -55,7 +55,7 @@ function isCompactionProvider(value: unknown): value is RemoteCompactionProvider
 }
 
 function readCompaction(event: Parameters<ConversationNodeDefinition<RemoteCompactionRowData>['match']>[0]): RemoteCompactionRowData | null {
-  if (event.type !== 'assistant/message') return null
+  if (event.type !== 'assistant/message' || (event.surfaceOp !== undefined && event.surfaceOp !== 'append')) return null
   const message = asRecord(asRecord(event.data)?.message)
   const source = asRecord(message?.source)
   if (source?.kind !== 'model' || !isCompactionProvider(source.provider)) return null

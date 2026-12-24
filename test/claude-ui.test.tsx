@@ -272,7 +272,7 @@ describe('claude model and context settings', () => {
     // 'Restore default' sends null, which is the host's "delete this override"
     // and survives the route's own normalization.
     const reset = node.querySelector<HTMLButtonElement>(
-      `button[aria-label="Claude Opus 4.6 ${zh.contextWindowReset}"]`,
+      'button[aria-label="Claude Opus 4.6 重置"]',
     )
     expect(reset?.disabled).toBe(false)
     await act(async () => reset?.click())

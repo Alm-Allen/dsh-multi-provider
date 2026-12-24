@@ -181,11 +181,13 @@ export function resolveCodexWireCapabilities(
   model: string,
   live?: readonly CodexCatalogEntry[],
   overrides?: Readonly<Record<string, number>>,
+  compactionThresholdPercent?: number | null,
 ): CodexWireCapabilities {
   const liveEntry = live?.find(candidate => candidate.id === model)
   return {
     useResponsesLite: liveEntry?.useResponsesLite ?? codexModelUsesResponsesLite(model),
     contextWindow: codexContextWindow(model, overrides, live),
+    compactionThresholdPercent,
     autoCompactTokenLimit: liveEntry?.autoCompactTokenLimit ?? null,
     compHash: liveEntry?.compHash ?? null,
   }

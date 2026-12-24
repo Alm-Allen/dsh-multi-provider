@@ -29,6 +29,7 @@ export const DEFAULT_PREFERENCES: Omit<SubscriptionPreferencesDto, 'writable'> =
   // Empty until the user overrides one: an absent key means "use the catalog
   // default", so a restored default stores nothing at all.
   contextWindowOverrides: {},
+  compactionThresholdPercent: null,
   proxyMode: 'auto',
   customProxyUrl: null,
   // No card-managed bypass list until the user types one; the host still

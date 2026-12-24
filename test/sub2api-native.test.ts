@@ -1,3 +1,4 @@
+import { manualScenario } from './support/manual-compaction.ts'
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { GenerateOptions } from '@deepseek-ai/dsh-llm'
 import { Sub2ApiAdapter } from '../src/host/sub2api/adapter.ts'
@@ -136,6 +137,24 @@ describe('Sub2ApiAdapter native protocols', () => {
     expect(readSub2ApiCacheStats()).toMatchObject({ requests: 3, cacheReadTokens: 12 })
   })
 
+  it.each(['compact', 'checkpoint'] as const)('Sub2API 拒绝 %s 时沿用同一会话和原始前缀回退', async refusal => {
+    const entry = modelEntry({ id: 'gpt-6-astra', vendor: 'openai', protocol: 'responses' })
+    const pool = new Sub2ApiAccountPool({ backend: memoryBackend() })
+    await pool.addAccount(nativeCredentials('responses'), '原生 GPT')
+    const scenario = manualScenario('sub2api', entry.id, refusal)
+    const adapter = new Sub2ApiAdapter(pool, store(), catalog([entry]), { accountPool: pool, ...scenario })
+    await scenario.verifyFallback(turn => adapter.stream(turn))
+  })
+
+  it('Sub2API 在实际选中 Responses 时强制手动压缩并回放', async () => {
+    const entry = modelEntry({ id: 'gpt-6-astra', vendor: 'openai', protocol: 'responses' })
+    const pool = new Sub2ApiAccountPool({ backend: memoryBackend() })
+    await pool.addAccount(nativeCredentials('responses'), '原生 GPT')
+    const scenario = manualScenario('sub2api', entry.id)
+    const adapter = new Sub2ApiAdapter(pool, store(), catalog([entry]), { accountPool: pool, ...scenario })
+    await scenario.verify(turn => adapter.stream(turn))
+  })
+
   it('Sub2API Responses 按服务端计数调度压缩，刚压缩的回答不写锚点', async () => {
     const entry = modelEntry({ id: 'gpt-6-astra', vendor: 'openai', protocol: 'responses' })
     const pool = new Sub2ApiAccountPool({ backend: memoryBackend() })
@@ -143,7 +162,8 @@ describe('Sub2ApiAdapter native protocols', () => {
     const scenario = createResponsesAnchorScenario('sub2api', entry.id)
     const currentSettings = settings()
     const adapter = new Sub2ApiAdapter(pool, store(currentSettings), catalog([entry]), { accountPool: pool, fetchFn: scenario.fetchFn })
-    await scenario.verify((turn, contextWindow) => {
+    await scenario.verify((turn, contextWindow, percent) => {
+      currentSettings.compactionThresholdPercent = percent
       currentSettings.contextWindowOverrides[entry.id] = contextWindow
       return adapter.stream(turn)
     })

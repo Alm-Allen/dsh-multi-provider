@@ -1,3 +1,4 @@
+import { isCompactionThresholdPercent } from '../../shared/compaction-threshold.ts'
 import path from 'node:path'
 import { isRecord } from '../common/json-utils.ts'
 import { dshHomeDir } from '../common/home.ts'
@@ -27,6 +28,7 @@ export interface ChatGptApiSettings {
   /** null 表示全部实时模型；[] 表示用户显式关掉了全部。 */
   enabledModelIds: string[] | null
   contextWindowOverrides: Record<string, number>
+  compactionThresholdPercent?: number | null
   defaultReasoningEffort: ChatGptApiReasoningEffort | null
   /** null 关闭推理摘要；auto 让模型自己选详细程度。 */
   reasoningSummary: ChatGptApiReasoningSummary | null
@@ -44,6 +46,7 @@ export interface ChatGptApiSettingsPatch {
   baseUrl?: string | null
   enabledModelIds?: string[]
   contextWindowOverrides?: ContextWindowOverridePatch
+  compactionThresholdPercent?: number | null
   defaultReasoningEffort?: ChatGptApiReasoningEffort | null
   reasoningSummary?: ChatGptApiReasoningSummary | null
   verbosity?: ChatGptApiVerbosity | null
@@ -62,6 +65,7 @@ export function defaultChatGptApiSettings(): ChatGptApiSettings {
     baseUrl: CHATGPT_API_DEFAULT_BASE_URL,
     enabledModelIds: null,
     contextWindowOverrides: {},
+    compactionThresholdPercent: null,
     defaultReasoningEffort: null,
     reasoningSummary: 'auto',
     verbosity: null,
@@ -80,6 +84,7 @@ export function parseChatGptApiSettings(value: unknown): ChatGptApiSettings {
     baseUrl: baseUrl.ok ? baseUrl.value : fallback.baseUrl,
     enabledModelIds: parseNullableModelIdList(value.enabledModelIds),
     contextWindowOverrides: parsePositiveContextOverrides(value.contextWindowOverrides, 10_000_000),
+    compactionThresholdPercent: isCompactionThresholdPercent(value.compactionThresholdPercent) ? value.compactionThresholdPercent : null,
     defaultReasoningEffort: isChatGptApiReasoningEffort(value.defaultReasoningEffort) ? value.defaultReasoningEffort : null,
     reasoningSummary: value.reasoningSummary === null
       ? null
@@ -96,6 +101,7 @@ export function mergeChatGptApiSettings(current: ChatGptApiSettings, patch: Chat
     ...current,
     ...patch,
     baseUrl: patch.baseUrl === undefined ? current.baseUrl : patch.baseUrl === null ? CHATGPT_API_DEFAULT_BASE_URL : patch.baseUrl,
+    compactionThresholdPercent: patch.compactionThresholdPercent === undefined ? current.compactionThresholdPercent : patch.compactionThresholdPercent,
     contextWindowOverrides: patch.contextWindowOverrides === undefined
       ? current.contextWindowOverrides
       : mergeContextWindowOverrides(current.contextWindowOverrides, patch.contextWindowOverrides),

@@ -1,3 +1,4 @@
+import { isCompactionThresholdPercent } from '../../shared/compaction-threshold.ts'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
@@ -43,6 +44,7 @@ export interface Sub2ApiSettings {
   /** null = every currently listed model; [] = explicitly none. */
   enabledModelIds: string[] | null
   contextWindowOverrides: Record<string, number>
+  compactionThresholdPercent?: number | null
   /** Global preference; a model that does not offer it keeps its own default. */
   defaultReasoningEffort: Sub2ApiReasoningEffort | null
 }
@@ -55,6 +57,7 @@ export interface Sub2ApiSettingsPatch {
   removeAccountProtocols?: readonly string[]
   enabledModelIds?: string[]
   contextWindowOverrides?: ContextWindowOverridePatch
+  compactionThresholdPercent?: number | null
   defaultReasoningEffort?: Sub2ApiReasoningEffort | null
 }
 
@@ -122,7 +125,7 @@ export function sub2ApiCredentialFingerprint(credentials: Sub2ApiPoolCredentials
 }
 
 export function defaultSub2ApiSettings(): Sub2ApiSettings {
-  return { enabled: true, protocol: 'auto', accountProtocols: {}, enabledModelIds: null, contextWindowOverrides: {}, defaultReasoningEffort: null }
+  return { enabled: true, protocol: 'auto', accountProtocols: {}, enabledModelIds: null, contextWindowOverrides: {}, compactionThresholdPercent: null, defaultReasoningEffort: null }
 }
 
 export function parseSub2ApiSettings(value: unknown): Sub2ApiSettings {
@@ -143,6 +146,7 @@ export function parseSub2ApiSettings(value: unknown): Sub2ApiSettings {
       ? [...new Set(record.enabledModelIds.filter((id): id is string => typeof id === 'string' && id.trim() !== '').map(id => id.trim()))]
       : null,
     contextWindowOverrides: overrides,
+    compactionThresholdPercent: isCompactionThresholdPercent(record.compactionThresholdPercent) ? record.compactionThresholdPercent : null,
     defaultReasoningEffort: isSub2ApiReasoningEffort(record.defaultReasoningEffort) ? record.defaultReasoningEffort : null,
   }
 }
@@ -155,6 +159,7 @@ export function mergeSub2ApiSettings(current: Sub2ApiSettings, patch: Sub2ApiSet
     ...patch,
     protocol: patch.protocol === undefined ? current.protocol : patch.protocol,
     accountProtocols,
+    compactionThresholdPercent: patch.compactionThresholdPercent === undefined ? current.compactionThresholdPercent : patch.compactionThresholdPercent,
     contextWindowOverrides: patch.contextWindowOverrides === undefined
       ? current.contextWindowOverrides
       : mergeContextWindowOverrides(current.contextWindowOverrides, patch.contextWindowOverrides),

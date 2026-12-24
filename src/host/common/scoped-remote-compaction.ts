@@ -47,7 +47,7 @@ export function createScopedRemoteCompaction(config: {
   const isEnabled = (env: NodeJS.ProcessEnv = process.env): boolean =>
     !DISABLED_ENV_VALUES.has((env[config.envVar] ?? '').trim().toLowerCase())
 
-  const isCompactionModel = (model: string): boolean => GPT_COMPACTION_MODEL_RE.test(model)
+  const isCompactionModel = (model: string): boolean => GPT_COMPACTION_MODEL_RE.test(model.slice(model.lastIndexOf('/') + 1))
 
   const noteModelProtocol = (model: string, protocol: string): void => {
     if (protocol === 'responses') responsesModels.add(model)
@@ -96,8 +96,9 @@ export function createScopedRemoteCompaction(config: {
     model: string,
     env: NodeJS.ProcessEnv = process.env,
     anchor: CodexContextAnchor | null = null,
+    compactionThresholdPercent?: number | null,
   ): boolean => {
-    return shouldCompactTokens(estimateCodexPayloadTokens(payload), contextWindow, sessionId, model, anchor, env)
+    return shouldCompactTokens(estimateCodexPayloadTokens(payload), contextWindow, sessionId, model, anchor, env, compactionThresholdPercent)
   }
 
   /** 调用方可把实际发出请求的估算值随回答写入锚点；刚投影的压缩回答不传，因它的尾部不同 */
@@ -108,9 +109,10 @@ export function createScopedRemoteCompaction(config: {
     model: string,
     anchor: CodexContextAnchor | null = null,
     env: NodeJS.ProcessEnv = process.env,
+    compactionThresholdPercent?: number | null,
   ): boolean => {
     if (!owns(sessionId, model, env)) return false
-    const threshold = codexRemoteCompactionThreshold({ contextWindow })
+    const threshold = codexRemoteCompactionThreshold({ contextWindow, compactionThresholdPercent })
     return threshold !== null && codexCompactionPressure(payloadTokens, anchor) >= threshold
   }
 

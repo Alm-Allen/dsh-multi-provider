@@ -1,3 +1,4 @@
+import { compactionThresholdTokens, isCompactionThresholdPercent } from '../shared/compaction-threshold.ts'
 import { isRecord } from './common/json-utils.ts'
 import type { Message } from './common/llm-compat.ts'
 
@@ -5,6 +6,7 @@ import type { Message } from './common/llm-compat.ts'
 export interface CodexRemoteCompactionCapabilities {
   contextWindow?: number | null
   autoCompactTokenLimit?: number | null
+  compactionThresholdPercent?: number | null
   compHash?: string | null
 }
 
@@ -42,7 +44,7 @@ export function noteCodexRemoteCompactionFailure(error: unknown): boolean {
   const status = typeof value.status === 'number'
     ? value.status
     : typeof failure?.status === 'number' ? failure.status : undefined
-  if (status !== 400 && status !== 404 && value.code !== 'NOT_FOUND') return false
+  if (status !== 400 && status !== 404 && status !== 405 && status !== 422 && value.code !== 'NOT_FOUND') return false
   rejected = true
   return true
 }
@@ -52,16 +54,18 @@ export function resetCodexRemoteCompaction(): void {
   rejected = false
 }
 
-/** Official catalog thresholds win; otherwise Codex derives 90% of the window. */
+// 指定百分比时使用本次请求的有效窗口，恢复默认后再按目录与 80% 中的较小值触发
 export function codexRemoteCompactionThreshold(
   capabilities: CodexRemoteCompactionCapabilities,
 ): number | null {
   const window = positive(capabilities.contextWindow)
   const automatic = positive(capabilities.autoCompactTokenLimit)
-  if (automatic !== null) {
-    return Math.max(1, Math.floor(window === null ? automatic : Math.min(automatic, window * 0.9)))
+  if (window === null) return automatic
+  if (isCompactionThresholdPercent(capabilities.compactionThresholdPercent)) {
+    return compactionThresholdTokens(window, capabilities.compactionThresholdPercent)
   }
-  return window === null ? null : Math.max(1, Math.floor(window * 0.9))
+  const threshold = compactionThresholdTokens(window)
+  return automatic === null ? threshold : Math.min(automatic, threshold)
 }
 
 /** Conservative, transport-independent estimate used only to schedule compaction. */
@@ -248,7 +252,7 @@ export function isCompactionItem(value: unknown): value is Record<string, unknow
   return isRecord(value)
     && value.type === 'compaction'
     && typeof value.encrypted_content === 'string'
-    && value.encrypted_content.length > 0
+    && value.encrypted_content.trim().length > 0
 }
 
 function isUserItem(item: Record<string, unknown>): boolean {

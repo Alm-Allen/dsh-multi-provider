@@ -142,7 +142,7 @@ function contextInput(section: HTMLElement, modelName: string): HTMLInputElement
 
 function resetButton(section: HTMLElement, modelName: string): HTMLButtonElement | null {
   return section.querySelector<HTMLButtonElement>(
-    `button[aria-label="${modelName} ${zh.contextWindowReset}"]`,
+    `button[aria-label="${modelName} 重置"]`,
   )
 }
 

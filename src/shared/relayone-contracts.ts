@@ -106,6 +106,7 @@ export interface RelayOneStatusDto {
   models: readonly RelayOneModelDto[]
   mediaModels: readonly RelayOneModelDto[]
   contextWindowOverrides: Readonly<Record<string, number>>
+  compactionThresholdPercent?: number | null
   defaultReasoningEffort: RelayOneReasoningEffort | null
   imageModel: string | null
   videoModel: string | null
@@ -125,6 +126,7 @@ export interface RelayOneSettingsUpdateDto {
   /** An empty array is an explicit all-off selection; null is not accepted by a patch. */
   enabledModelIds?: string[]
   contextWindowOverrides?: Record<string, number | null>
+  compactionThresholdPercent?: number | null
   defaultReasoningEffort?: RelayOneReasoningEffort | null
   imageModel?: string | null
   videoModel?: string | null

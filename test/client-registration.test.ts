@@ -238,8 +238,8 @@ describe('client registration', () => {
     try {
       const { container, fetchMock } = harness
       expect(container.querySelector<HTMLInputElement>('input[aria-label="5.6 Sol 上下文窗口"]')?.value).toBe('500K')
-      const modified = container.querySelector<HTMLButtonElement>('button[aria-label="5.6 Sol 恢复默认"]')
-      const untouched = container.querySelector<HTMLButtonElement>('button[aria-label="5.6 Terra 恢复默认"]')
+      const modified = container.querySelector<HTMLButtonElement>('button[aria-label="5.6 Sol 重置"]')
+      const untouched = container.querySelector<HTMLButtonElement>('button[aria-label="5.6 Terra 重置"]')
       expect(modified?.className).toContain('dsha-context-reset')
       expect(modified?.disabled).toBe(false)
       expect(untouched).toBeNull()
@@ -247,7 +247,7 @@ describe('client registration', () => {
       await act(async () => modified?.click())
       expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body))).toEqual({ contextWindowOverrides: { 'gpt-5.6-sol': null } })
       expect(container.querySelector<HTMLInputElement>('input[aria-label="5.6 Sol 上下文窗口"]')?.value).toBe('272K')
-      expect(container.querySelector<HTMLButtonElement>('button[aria-label="5.6 Sol 恢复默认"]')).toBeNull()
+      expect(container.querySelector<HTMLButtonElement>('button[aria-label="5.6 Sol 重置"]')).toBeNull()
     } finally {
       await harness.teardown()
     }

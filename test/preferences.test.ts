@@ -52,6 +52,19 @@ function createPreferenceStore(initial: unknown = {}) {
 }
 
 describe('subscription preferences', () => {
+  it('Codex 用户指定的压缩比例持久化，拒绝越界和小数并支持恢复自动', async () => {
+    const store = registerPreferenceStore(undefined)
+    await store.hydrate()
+    await store.update({ compactionThresholdPercent: 86 })
+    for (const compactionThresholdPercent of [0, 101, 2.5, NaN]) {
+      await expect(store.update({ compactionThresholdPercent })).rejects.toThrow('compactionThresholdPercent')
+    }
+    const restarted = registerPreferenceStore(undefined)
+    await restarted.hydrate()
+    expect(restarted.status().compactionThresholdPercent).toBe(86)
+    expect((await restarted.update({ compactionThresholdPercent: null })).compactionThresholdPercent).toBeNull()
+  })
+
   it('Codex 图片预算可按字节保存、重启后读取并恢复默认值', async () => {
     const store = registerPreferenceStore(undefined)
     await store.hydrate()

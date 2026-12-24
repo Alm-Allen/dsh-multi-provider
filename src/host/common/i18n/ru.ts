@@ -8,6 +8,8 @@
 import type { HostLocaleKey } from './zh.ts'
 
 export const ru: Record<HostLocaleKey, string> = {
+  'compaction.completed': 'Контекст сжат на сервере.',
+  'compaction.historyUnavailable': 'Не удалось прочитать историю до сжатия на сервере. Откройте сеанс заново и повторите попытку.',
   'provider.codex-chatgpt': 'Codex (подписка ChatGPT)',
   'provider.claude': 'Claude (подписка)',
   'provider.workbuddy': 'WorkBuddy (подписка CodeBuddy)',

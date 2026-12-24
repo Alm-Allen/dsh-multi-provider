@@ -7,7 +7,7 @@ import { formatCapacity, parsePositiveCapacity } from '../src/client/common/form
 
 interface Model { id: string; name: string; def: number }
 const MODELS: Model[] = [{ id: 'a', name: 'Alpha', def: 1_000_000 }, { id: 'b', name: 'Beta', def: 1_000_000 }]
-const LABELS = { tokens: 'tokens', save: '保存', saving: '保存中...', reset: '恢复默认', resetAll: '全部恢复默认', empty: '没有模型' }
+const LABELS = { tokens: 'tokens', save: '保存', saving: '保存中...', reset: '重置', resetAll: '全部恢复默认', empty: '没有模型' }
 
 let container: HTMLDivElement
 let root: Root
@@ -102,6 +102,11 @@ describe('ContextWindowEditor DSH editing card', () => {
     expect([...container.querySelectorAll('.dsha-context-state')].map((node) => node.textContent)).toEqual(['已覆盖', '已覆盖'])
     expect(container.querySelector('.dsha-context-editor-count')?.textContent).toBe('2 项已覆盖')
     expect(container.querySelectorAll('.dsha-context-reset')).toHaveLength(2)
+    expect(container.querySelectorAll('.dsha-context-identity .dsha-context-reset')).toHaveLength(2)
+    expect(container.querySelector('.dsha-context-item-actions')).toBeNull()
+    expect(container.querySelectorAll('.dsha-context-state.dsha-badge')).toHaveLength(2)
+    expect(container.querySelector('button.dsha-context-reset')?.textContent).toBe('重置')
+    expect(container.querySelector('button.dsha-context-reset')?.getAttribute('aria-label')).toBe('Alpha 重置')
     await act(async () => (container.querySelector('button.dsha-context-reset') as HTMLButtonElement).click())
     expect(resets).toEqual(['a'])
     expect(inputFor('Alpha').value).toBe('1M')

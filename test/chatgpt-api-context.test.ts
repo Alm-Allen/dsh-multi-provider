@@ -8,8 +8,8 @@ import type { PoolData } from '../src/host/common/account-pool.ts'
 
 describe('ChatGPT API 上下文覆盖', () => {
   it.each([
-    { model: 'gpt-6.9-new', currentWindow: 872_000, currentThreshold: 784_800 },
-    { model: 'gpt-6.3-astra', currentWindow: 300_000, currentThreshold: 270_000 },
+    { model: 'gpt-6.9-new', currentWindow: 872_000, currentThreshold: 697_600 },
+    { model: 'gpt-6.3-astra', currentWindow: 300_000, currentThreshold: 240_000 },
   ])('$model 已准备的请求保留报告给 DSH 的窗口，直接调用读取最新设置', async ({ model, currentWindow, currentThreshold }) => {
     let poolData: PoolData<ChatGptApiPoolAccount> | null = null
     const pool = new ChatGptApiAccountPool({ backend: {
@@ -36,9 +36,12 @@ describe('ChatGPT API 上下文覆盖', () => {
     for await (const _chunk of prepared.stream(options)) { /* 读完整条流 */ }
     expect((await adapter.resolveModel(options.provider, model)).context?.contextWindow).toBe(currentWindow)
     for await (const _chunk of adapter.stream(options)) { /* 读完整条流 */ }
+    await settingsStore.update({ compactionThresholdPercent: 75 })
+    for await (const _chunk of adapter.stream(options)) { /* 读完整条流 */ }
     expect(fetchFn.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).context_management)).toEqual([
-      [{ type: 'compaction', compact_threshold: 784_800 }],
+      [{ type: 'compaction', compact_threshold: 697_600 }],
       [{ type: 'compaction', compact_threshold: currentThreshold }],
+      [{ type: 'compaction', compact_threshold: currentWindow * 0.75 }],
     ])
   })
 })

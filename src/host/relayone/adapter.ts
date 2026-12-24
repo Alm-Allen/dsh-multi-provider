@@ -1,3 +1,4 @@
+import type { ManualRemoteCompaction } from '../common/manual-remote-compaction.ts'
 import {
   LlmAdapter,
   type GenerateOptions,
@@ -24,7 +25,6 @@ import {
 } from '../common/request-images.ts'
 import { withStaticPrefixOrdering } from '../common/prefix-stability.ts'
 import { promptCachePolicyOf, type PromptCacheOverride } from '../common/prompt-cache-policy.ts'
-import { isAuxiliaryRequest } from '../common/prefix-request-coordinator.ts'
 import { SessionEffortMemory } from '../common/session-effort-memory.ts'
 import { stableSessionId } from '../wire-auth.ts'
 import { fetchWithContextBudgetRecovery } from '../common/context-budget-fetch.ts'
@@ -86,6 +86,7 @@ import {
   relayOneCheckpointFromOutputItems,
   RelayOneCompactionRequests,
   shouldCompactRelayOneTokens,
+  relayOneRemoteCompactionOwns,
   withRelayOneCompactionMetadata,
   withRelayOneCompactionTrigger,
   type RelayOneRemoteCompactionCheckpoint,
@@ -97,6 +98,7 @@ const RETRY_POLICY = createPooledKeyRetryPolicy(
 )
 
 export interface RelayOneAdapterOptions {
+  manualCompaction?: ManualRemoteCompaction
   fetchFn?: typeof fetch
   attachments?: AttachmentImageReader
   promptCache?: PromptCacheOverride
@@ -351,11 +353,13 @@ export class RelayOneAdapter extends LlmAdapter {
     endpoint: RelayOneEndpointId | undefined,
     signal: AbortSignal,
     activity?: StreamActivity,
+    onUsage?: (chunk: Extract<StreamChunk, { type: 'usage' }>) => void,
   ): Promise<RelayOneRemoteCompactionCheckpoint> {
     const response = await this.openRequest('openai-responses', withRelayOneCompactionTrigger(body), key, endpoint, signal, true)
     let checkpoint: RelayOneRemoteCompactionCheckpoint | null = null
     try {
       for await (const chunk of parseResponsesStream(response, signal, undefined, activity)) {
+        if (chunk.type === 'usage') onUsage?.(chunk)
         if (chunk.type !== 'finish') continue
         if (chunk.reason.kind === 'error' || chunk.reason.kind === 'aborted') {
           checkpoint = null
@@ -384,14 +388,12 @@ export class RelayOneAdapter extends LlmAdapter {
     const { apiKey: key, accountId } = await this.resolveKey()
     const credentials: RelayOneCredentials = { apiKey: key, authenticatedAt: 0 }
     const normalized = withStaticPrefixOrdering(PROVIDER_ID, normalizeGenerateOptions(rawOptions), this.options.promptCache)
-    const images = await resolveRequestImages(normalized, this.options.attachments, signal)
-    const requestOptions = offloadOldestRequestImages(normalized, RELAYONE_MAX_REQUEST_IMAGE_BYTES, images)
     const scope = relayOneCredentialFingerprint(credentials)
     // Never generate a random fallback or key on prompt content: a retry, tool reply, or
     // compaction belongs to the same DSH session. Do not send its local ID to the gateway.
-    const sessionId = requestOptions.sessionId?.trim()
-    const sessionKey = sessionId && !isAuxiliaryRequest(requestOptions)
-      && !requestOptions.messages.some(message => String(message.source?.kind) === 'dsh-session-title-llm')
+    const sessionId = normalized.sessionId?.trim()
+    const sessionKey = sessionId && (normalized.purpose === undefined || normalized.purpose === 'compaction')
+      && !normalized.messages.some(message => String(message.source?.kind) === 'dsh-session-title-llm')
       && promptCachePolicyOf(PROVIDER_ID, this.options.promptCache).mode !== 'none'
       ? stableSessionId(JSON.stringify([PROVIDER_ID, scope, entry.id, sessionId])) : undefined
     const primary = entry.protocol
@@ -401,44 +403,56 @@ export class RelayOneAdapter extends LlmAdapter {
     const fallbackKey = scope + ':' + entry.id + ':' + primary
     // Locks ignore older automatic fallback discoveries; automatic mode keeps its learned fallback.
     let protocol = strict ? resolved.protocol : this.fallbacks.get(fallbackKey) ?? primary
-    const remotePair = scope + ':' + entry.id
+    const remotePair = JSON.stringify([scope, settings.endpoint, entry.id])
     const adaptivePair = scope + ':' + entry.id
     let forcedAdaptive = this.forcedAdaptiveThinking.has(adaptivePair)
-    const storedCompaction = protocol === 'openai-responses'
-      ? latestRelayOneCompaction(requestOptions.messages, entry.id, scope) : null
-    let nativeCompaction = storedCompaction?.checkpoint ?? null
-    // Reused checkpoints already have a durable origin; only a fresh one may be recorded again.
-    let freshCompaction: RelayOneRemoteCompactionCheckpoint | null = null
     if (protocol !== 'openai-responses') {
       noteRelayOneRemoteCompactionResult(sessionId, entry.id, false)
     } else if (!this.unsupportedRemoteCompaction.has(remotePair)) {
       // A protocol switch makes Responses eligible again unless this pair actually refused compaction.
       noteRelayOneRemoteCompactionResult(sessionId, entry.id, true)
     }
-    let body = this.buildRequest(protocol, requestOptions, images, entry, settings, scope, sessionKey, forcedAdaptive)
+    const remote = protocol === 'openai-responses' && !this.unsupportedRemoteCompaction.has(remotePair)
+      && relayOneRemoteCompactionOwns(sessionId, entry.id)
+    const coordinator = remote ? this.options.manualCompaction : undefined
+    const restored = coordinator?.restore(normalized, scope, settings.endpoint)
+    const original = async () => await this.options.manualCompaction?.fallback(normalized) ?? normalized
+    const wire = restored?.options ?? await original()
+    const images = await resolveRequestImages(wire, this.options.attachments, signal)
+    const requestOptions = offloadOldestRequestImages(wire, RELAYONE_MAX_REQUEST_IMAGE_BYTES, images)
+    const rebuild = async () => {
+      const history = restored ? await original() : wire
+      const resolvedImages = history === wire ? images : await resolveRequestImages(history, this.options.attachments, signal)
+      const request = offloadOldestRequestImages(history, RELAYONE_MAX_REQUEST_IMAGE_BYTES, resolvedImages)
+      return this.buildRequest(protocol, request, resolvedImages, entry, settings, undefined, sessionKey, forcedAdaptive)
+    }
+    const storedCompaction = remote ? latestRelayOneCompaction(requestOptions.messages, entry.id, scope) : null
+    let nativeCompaction = storedCompaction?.checkpoint ?? null
+    let freshCompaction: RelayOneRemoteCompactionCheckpoint | null = null
+    let body = this.buildRequest(protocol, requestOptions, images, entry, settings, remote ? scope : undefined, sessionKey, forcedAdaptive)
+    const manual = coordinator?.prepare(requestOptions, body, scope, settings.endpoint)
     const payloadTokens = protocol === 'openai-responses' && requestOptions.purpose === undefined
       ? estimateRelayOnePayloadTokens(body) : undefined
     const contextWindow = settings.contextWindowOverrides[entry.id] ?? entry.contextWindow
-    if (protocol === 'openai-responses'
+    const automatic = remote && payloadTokens !== undefined
       && (storedCompaction === null || storedCompaction.index < requestOptions.messages.length - 1)
-      && requestOptions.purpose === undefined && !this.unsupportedRemoteCompaction.has(remotePair)
-      && payloadTokens !== undefined
       && shouldCompactRelayOneTokens(
-        payloadTokens,
-        contextWindow,
-        sessionId,
-        entry.id,
+        payloadTokens, contextWindow, sessionId, entry.id,
         latestCodexContextAnchor(requestOptions.messages, entry.id, PROVIDER_ID),
-      )) {
+        process.env, settings.compactionThresholdPercent,
+      )
+    if (manual || automatic) {
       try {
         const group = JSON.stringify([scope, settings.endpoint, entry.id, sessionId, contextWindow])
-        freshCompaction = await this.compactions.compact(group, body, signal, activity, (sharedSignal, sharedActivity) =>
-          this.remoteCompact(body, entry.id, scope, key, settings.endpoint, sharedSignal, sharedActivity))
+        freshCompaction = manual
+          ? await this.remoteCompact(manual.payload, entry.id, scope, key, settings.endpoint, signal, activity, manual.recordUsage)
+          : await this.compactions.compact(group, body, signal, activity, (sharedSignal, sharedActivity) =>
+            this.remoteCompact(body, entry.id, scope, key, settings.endpoint, sharedSignal, sharedActivity))
         if (freshCompaction !== null) {
           nativeCompaction = freshCompaction
           this.unsupportedRemoteCompaction.delete(remotePair)
           noteRelayOneRemoteCompactionResult(sessionId, entry.id, true)
-          body = projectFreshRelayOneCompaction(body, freshCompaction)
+          if (!manual) body = projectFreshRelayOneCompaction(body, freshCompaction)
         }
       } catch (error) {
         if (signal.aborted) throw error
@@ -449,6 +463,12 @@ export class RelayOneAdapter extends LlmAdapter {
         // A failed side request never fabricates a checkpoint. Send the original
         // full window; DSH pressure/overflow compaction remains the fallback.
       }
+    }
+    if (manual && freshCompaction) {
+      signal.throwIfAborted()
+      if (accountId !== null && this.pool !== null) await this.pool.recordModel(accountId, entry.id).catch(() => undefined)
+      yield* manual.complete(freshCompaction.item)
+      return
     }
     // At most one extra request per call, before any chunk is yielded; a successful shape is remembered by key/model.
     const open = async (): Promise<Response> => {
@@ -479,7 +499,7 @@ export class RelayOneAdapter extends LlmAdapter {
         noteRelayOneRemoteCompactionResult(sessionId, entry.id, false)
         nativeCompaction = null
         freshCompaction = null
-        body = this.buildRequest(protocol, requestOptions, images, entry, settings, undefined, sessionKey, forcedAdaptive)
+        body = await rebuild()
         response = await open()
       } else {
         const refusal = isRelayOneProtocolUnsupported(classified.relayOneStatus ?? classified.status ?? 0, classified.relayOneDetail ?? '')
@@ -494,7 +514,7 @@ export class RelayOneAdapter extends LlmAdapter {
         nativeCompaction = null
         freshCompaction = null
         noteRelayOneRemoteCompactionResult(sessionId, entry.id, false)
-        body = this.buildRequest(protocol, requestOptions, images, entry, settings, undefined, sessionKey, forcedAdaptive)
+        body = await rebuild()
         response = await open()
       }
     }

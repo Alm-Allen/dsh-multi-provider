@@ -20,6 +20,7 @@ import {
 } from '../../shared/chatgpt-api-contracts.ts'
 import { AccountPoolSection } from '../common/AccountPoolSection.tsx'
 import { ContextWindowEditor } from '../common/ContextWindowEditor.tsx'
+import { RemoteCompactionThreshold } from '../common/RemoteCompactionThreshold.tsx'
 import { ModelChecklist } from '../common/ModelChecklist.tsx'
 import { formatCapacity, formatTokenCount } from '../common/format.ts'
 import { LineProxySection } from '../common/LineProxySection.tsx'
@@ -150,6 +151,12 @@ export function ChatGptApiSection(props: ChatGptApiSectionProps = {}): React.JSX
 
     <section className="dsha-group dshgpt-context dsha-context-group" data-hub-detail-category="models">
 
+      <RemoteCompactionThreshold
+        percent={status?.compactionThresholdPercent}
+        disabled={busy !== null || status === null}
+        serverCompaction={status?.serverCompaction}
+        onSave={compactionThresholdPercent => void view.change({ compactionThresholdPercent }).catch(() => undefined)}
+      />
       <ContextWindowEditor title={t.contextSection} hint={t.contextHint}
         rows={enabledModels.map(model => ({
           id: model.id,

@@ -27,6 +27,7 @@ export interface CodexWireCapabilities {
   contextWindow?: number | null
   /** Catalog-provided automatic compaction threshold, when present. */
   autoCompactTokenLimit?: number | null
+  compactionThresholdPercent?: number | null
   /** Opaque model-configuration compatibility key for native checkpoints. */
   compHash?: string | null
 }

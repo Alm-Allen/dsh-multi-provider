@@ -72,6 +72,7 @@ interface ContextWindowCopy {
   fieldLabel: string
   helpLabel: string
   overridden: string
+  resetAction: string
   pending: string
   catalogDefault(value: string): string
   overrideCount(count: number): string
@@ -85,9 +86,9 @@ interface ContextWindowCopy {
 // same three shipped languages as the rest of the client, selected from the
 // already-localized save label so every card stays in its own language.
 const CONTEXT_WINDOW_COPY: Record<'zh' | 'en' | 'ru', ContextWindowCopy> = {
-  zh: { fieldLabel: '上下文窗口', helpLabel: '关于上下文窗口', overridden: '已覆盖', pending: '待保存', catalogDefault: (value) => `目录默认 ${value}`, overrideCount: (count) => `${count} 项已覆盖`, unchanged: '未修改', unsaved: (count) => `有 ${count} 项未保存的修改`, undo: '撤销', saveChanges: '保存更改' },
-  en: { fieldLabel: 'Context window', helpLabel: 'About context windows', overridden: 'Overridden', pending: 'Unsaved', catalogDefault: (value) => `Catalog default ${value}`, overrideCount: (count) => `${count} overridden`, unchanged: 'No changes', unsaved: (count) => `${count} unsaved change${count === 1 ? '' : 's'}`, undo: 'Undo', saveChanges: 'Save changes' },
-  ru: { fieldLabel: 'Контекстное окно', helpLabel: 'О контекстном окне', overridden: 'Переопределено', pending: 'Не сохранено', catalogDefault: (value) => `По умолчанию ${value}`, overrideCount: (count) => `Переопределено: ${count}`, unchanged: 'Нет изменений', unsaved: (count) => `Несохранённых изменений: ${count}`, undo: 'Отменить', saveChanges: 'Сохранить изменения' },
+  zh: { fieldLabel: '上下文窗口', helpLabel: '关于上下文窗口', overridden: '已覆盖', resetAction: '重置', pending: '待保存', catalogDefault: (value) => `目录默认 ${value}`, overrideCount: (count) => `${count} 项已覆盖`, unchanged: '未修改', unsaved: (count) => `有 ${count} 项未保存的修改`, undo: '撤销', saveChanges: '保存更改' },
+  en: { fieldLabel: 'Context window', helpLabel: 'About context windows', overridden: 'Overridden', resetAction: 'Reset', pending: 'Unsaved', catalogDefault: (value) => `Catalog default ${value}`, overrideCount: (count) => `${count} overridden`, unchanged: 'No changes', unsaved: (count) => `${count} unsaved change${count === 1 ? '' : 's'}`, undo: 'Undo', saveChanges: 'Save changes' },
+  ru: { fieldLabel: 'Контекстное окно', helpLabel: 'О контекстном окне', overridden: 'Переопределено', resetAction: 'Сбросить', pending: 'Не сохранено', catalogDefault: (value) => `По умолчанию ${value}`, overrideCount: (count) => `Переопределено: ${count}`, unchanged: 'Нет изменений', unsaved: (count) => `Несохранённых изменений: ${count}`, undo: 'Отменить', saveChanges: 'Сохранить изменения' },
 }
 
 function copyFor(labels: ContextWindowLabels): ContextWindowCopy {
@@ -167,7 +168,8 @@ export function ContextWindowEditor({
                 {mark && <BrandMark mark={mark} size={18} />}
                 <span>{name}{row.meta !== undefined ? <span className={metaClassName}>{row.meta}</span> : null}</span>
               </span>
-              <span className={`dsha-context-state${dirty || row.hasOverride ? ' is-accent' : ''}`}>{stateText}</span>
+              <span className={`dsha-context-state${dirty ? ' is-accent' : row.hasOverride ? ' dsha-badge' : ''}`}>{stateText}</span>
+              {row.hasOverride && !dirty ? <button type="button" className="dsha-context-text-action dsha-context-reset" aria-label={`${name} ${copy.resetAction}`} disabled={blocked} onClick={() => onReset(row.id)}>{copy.resetAction}</button> : null}
             </span>
             <label className="dsha-context-field">
               <span className="dsha-context-field-label">{copy.fieldLabel}</span>
@@ -178,9 +180,6 @@ export function ContextWindowEditor({
                 <span className="dsha-context-unit">{labels.tokens}</span>
               </span>
             </label>
-            <span className="dsha-context-item-actions">
-              {row.hasOverride && !dirty ? <button type="button" className="dsha-context-text-action dsha-context-reset" aria-label={`${name} ${labels.reset}`} disabled={blocked} onClick={() => onReset(row.id)}>{labels.reset}</button> : null}
-            </span>
           </div>
         })}
       </div>

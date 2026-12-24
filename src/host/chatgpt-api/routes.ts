@@ -1,3 +1,4 @@
+import { isCompactionThresholdPercent } from '../../shared/compaction-threshold.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import {
   CHATGPT_API_DEFAULT_BASE_URL,
@@ -61,6 +62,7 @@ export async function getChatGptApiWebStatus(
     rotationStrategy: data?.rotationStrategy ?? 'sequential',
     models: chatGptApiModelOptions(snapshot.entries, settings, snapshot.live),
     contextWindowOverrides: settings.contextWindowOverrides,
+    compactionThresholdPercent: settings.compactionThresholdPercent ?? null,
     defaultReasoningEffort: settings.defaultReasoningEffort,
     reasoningSummary: settings.reasoningSummary,
     verbosity: settings.verbosity,
@@ -92,6 +94,12 @@ function parseSettingsPatch(body: Record<string, unknown>, catalog: ChatGptApiCa
   if (body.cacheTtl !== undefined) {
     if (!isChatGptApiCacheTtl(body.cacheTtl)) throw new Error('invalid cacheTtl')
     patch.cacheTtl = body.cacheTtl
+  }
+  if (body.compactionThresholdPercent !== undefined) {
+    if (body.compactionThresholdPercent !== null && !isCompactionThresholdPercent(body.compactionThresholdPercent)) {
+      throw new Error('compactionThresholdPercent must be an integer from 1 to 100, or null to restore the default.')
+    }
+    patch.compactionThresholdPercent = body.compactionThresholdPercent
   }
   return patch
 }

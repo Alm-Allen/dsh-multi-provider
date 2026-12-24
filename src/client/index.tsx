@@ -130,7 +130,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
    * bundle cannot import, so the part read here is restated locally.
    */
   interface SlotMap {
-    'sidebar.panellist': { kind: 'list'; scope: 'root'; owner: { readonly size: number; readonly active: boolean } }
+    'sidebar.panellist': { kind: 'list'; scope: 'root'; owner: { size: number; active: boolean } }
     'main': { kind: 'keyed'; scope: 'root' }
   }
 }

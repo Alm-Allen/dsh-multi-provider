@@ -45,6 +45,7 @@ function mockFetch(initial: RelayOneStatusDto) {
     calls.push({ url, ...(body === undefined ? {} : { body }) })
     if (url.endsWith('/relayone/api/settings') && typeof body === 'object' && body !== null) {
       const patch = body as Record<string, unknown>
+      if ('compactionThresholdPercent' in patch) current = { ...current, compactionThresholdPercent: patch.compactionThresholdPercent as number | null }
       if (Array.isArray(patch.enabledModelIds)) {
         const selected = patch.enabledModelIds as string[]
         current = { ...current, models: current.models.map(model => ({ ...model, enabled: selected.includes(model.id) })) }
@@ -83,6 +84,27 @@ describe('RelayOne settings section', () => {
     expect(container.textContent).toContain('当前 Key 没有可用媒体模型')
     expect(container.querySelectorAll('.dshro-account .dsha-grouphead button')).toHaveLength(1)
   })
+  it('云端压缩阈值校验整数，回车保存并恢复默认', async () => {
+    const calls = mockFetch(status())
+    await render()
+    const input = container.querySelector<HTMLInputElement>('input[aria-label="云端压缩阈值 (%)"]')!
+    const change = async (value: string) => act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value)
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    })
+    const changes = () => calls.filter(call => call.url.endsWith('/relayone/api/settings')).map(call => call.body)
+    expect(input.value).toBe('80')
+    await change('90.5')
+    expect(input.getAttribute('aria-invalid')).toBe('true')
+    expect(changes()).toEqual([])
+    await change('68')
+    expect(changes()).toEqual([{ compactionThresholdPercent: 68 }])
+    await act(async () => input.parentElement!.querySelector<HTMLButtonElement>('.dsha-context-reset')!.click())
+    expect(changes().at(-1)).toEqual({ compactionThresholdPercent: null })
+    expect(input.value).toBe('80')
+  })
+
   it('commits an explicit all-off selection through the shared checklist', async () => {
     const calls = mockFetch(status())
     await render()

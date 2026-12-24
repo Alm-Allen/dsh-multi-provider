@@ -12,6 +12,7 @@ import {
 import { AccountPoolSection } from '../common/AccountPoolSection.tsx'
 import { ModelChecklist } from '../common/ModelChecklist.tsx'
 import { ContextWindowEditor } from '../common/ContextWindowEditor.tsx'
+import { RemoteCompactionThreshold } from '../common/RemoteCompactionThreshold.tsx'
 import { formatCapacity } from '../common/format.ts'
 import { LineProxySection } from '../common/LineProxySection.tsx'
 import { AccountProtocolSelect, LineProtocolSection } from '../common/LineProtocolSection.tsx'
@@ -170,6 +171,11 @@ export function RelayOneSection(props: RelayOneSectionProps = {}): React.JSX.Ele
 
     <section className="dsha-group dshro-context dsha-context-group" data-hub-detail-category="models">
 
+      <RemoteCompactionThreshold
+        percent={status?.compactionThresholdPercent}
+        disabled={busy !== null || status === null}
+        onSave={compactionThresholdPercent => void view.update({ compactionThresholdPercent }).catch(() => undefined)}
+      />
       <ContextWindowEditor title={t.contextSection} hint={t.contextHint} rows={enabledModels.map(model => ({ id: model.id, name: model.name, defaultContextWindow: model.defaultContextWindow, contextWindow: status?.contextWindowOverrides[model.id] ?? model.defaultContextWindow, draft: view.contextDrafts[model.id] ?? '', meta: model.contextWindow !== model.defaultContextWindow ? formatCapacity(model.contextWindow) : undefined, inputLabel: model.name + ' ' + t.contextSection, hasOverride: status?.contextWindowOverrides[model.id] !== undefined, saving: view.savingModel === model.id }))} labels={{ tokens: t.tokens, save: t.save, saving: t.saving, reset: t.reset, resetAll: t.resetAll, empty: t.contextEmpty }} busy={busy !== null} overrideCount={Object.keys(status?.contextWindowOverrides ?? {}).length} metaClassName="dshro-model-meta" onDraftChange={view.setContextDraft} onCommit={id => view.saveContextWindow(id)} onReset={id => void view.resetContextWindow(id)} onResetAll={() => void view.resetAllContextWindows().catch(() => undefined)} />
     </section>
     <LineProxySection line="relayone" />

@@ -1,3 +1,5 @@
+import type { ManualRemoteCompaction } from '../common/manual-remote-compaction.ts'
+import { SessionEffortMemory } from '../common/session-effort-memory.ts'
 import { createHash } from 'node:crypto'
 import {
   LlmAdapter,
@@ -26,7 +28,9 @@ import {
   type AttachmentImageReader,
 } from '../common/request-images.ts'
 import { promptCachePolicyOf, type PromptCacheOverride } from '../common/prompt-cache-policy.ts'
-import { parseResponsesStream } from '../responses-client.ts'
+import { mapResponsesUsage, parseResponsesStream } from '../responses-client.ts'
+import { isCompactionItem } from '../codex-remote-compaction.ts'
+import { isRecord } from '../common/json-utils.ts'
 import { ChatGptApiRequestCompressor, fetchWithChatGptApiRequestCompression } from './request-compression.ts'
 import {
   chatGptApiContextWindow,
@@ -35,7 +39,7 @@ import {
   resolveChatGptApiModel,
   type ChatGptApiModelEntry,
 } from './model-catalog.ts'
-import { ChatGptApiAccountPool, type ChatGptApiPoolAccount } from './account-pool.ts'
+import { chatGptApiAccountKey, ChatGptApiAccountPool, type ChatGptApiPoolAccount } from './account-pool.ts'
 import { ChatGptApiCatalogManager } from './catalog-manager.ts'
 import type { ChatGptApiSettings, ChatGptApiSettingsStore } from './token-store.ts'
 import { buildChatGptApiHeaders, classifyChatGptApiResponse } from './client.ts'
@@ -63,6 +67,7 @@ const serverCompactionRejected = new Set<string>()
 export function resetChatGptApiServerCompactionLatch(): void { serverCompactionRejected.clear() }
 
 export interface ChatGptApiAdapterOptions {
+  manualCompaction?: ManualRemoteCompaction
   fetchFn?: typeof fetch
   attachments?: AttachmentImageReader
   cacheStats?: ChatGptApiCacheStats
@@ -114,6 +119,7 @@ function finishWithProvider(chunk: StreamChunk, model?: string): StreamChunk {
 }
 
 export class ChatGptApiAdapter extends LlmAdapter {
+  private readonly effortMemory = new SessionEffortMemory()
   private readonly pool: ChatGptApiAccountPool
   private readonly fetchFn: typeof fetch
   private readonly cacheStats: ChatGptApiCacheStats
@@ -219,7 +225,8 @@ export class ChatGptApiAdapter extends LlmAdapter {
     // DSH delivers each result as a role:'tool' message. Normalize at the
     // adapter boundary so the mapper answers that call with function_call_output
     // instead of forwarding an unsupported 'tool' role to the Responses API.
-    const normalized = normalizeGenerateOptions(options)
+    const followed = options.purpose === undefined || options.purpose === 'compaction' ? this.effortMemory.follow(options) : options
+    const normalized = normalizeGenerateOptions(followed)
     const images = this.options.attachments === undefined
       ? NO_RESOLVED_IMAGES
       : await resolveRequestImages(normalized, this.options.attachments, signal, undefined, MAX_REQUEST_IMAGE_BYTES)
@@ -240,9 +247,10 @@ export class ChatGptApiAdapter extends LlmAdapter {
       tried.add(account.id)
       let emitted = false
       try {
-        const response = await this.openWithCompactionFallback(commonOptions, images, entry, settings, credentials, cacheKey, signal, account)
+        const response = await this.openWithCompactionFallback(commonOptions, images, entry, settings, credentials, cacheKey, signal)
         if (useAffinity && sessionId !== undefined) this.affinity.set(sessionId, account.id)
-        for await (const chunk of parseResponsesStream(response, signal, new Set(), activity)) {
+        const stream = Array.isArray(response) ? response : parseResponsesStream(response, signal, new Set(), activity)
+        for await (const chunk of stream) {
           if (chunk.type === 'usage') this.cacheStats.record(chunk.usage)
           if (chunk.type !== 'usage') emitted = true
           yield finishWithProvider(chunk, options.model)
@@ -280,13 +288,24 @@ export class ChatGptApiAdapter extends LlmAdapter {
     credentials: ChatGptApiPoolAccount['credentials'],
     cacheKey: string | undefined,
     signal: AbortSignal,
-    _account: ChatGptApiPoolAccount,
-  ): Promise<Response> {
-    const send = async (serverCompaction: boolean): Promise<StreamFailure> => {
-      const body = buildChatGptApiRequest(options, images, {
+  ): Promise<Response | StreamChunk[]> {
+    const url = credentials.baseUrl.replace(/\/+$/, '') + CHATGPT_API_RESPONSES_PATH
+    const compactionScope = credentials.baseUrl + '\n' + entry.id
+    const enabled = settings.serverCompaction && entry.supportsServerCompaction && !serverCompactionRejected.has(compactionScope)
+    const scope = enabled ? chatGptApiAccountKey(credentials) : ''
+    const coordinator = enabled ? this.options.manualCompaction : undefined
+    const restored = coordinator?.restore(options, scope)
+    const original = async () => await this.options.manualCompaction?.fallback(options) ?? options
+    const wireOptions = restored?.options ?? await original()
+    const build = async (request: CommonGenerateOptions, serverCompaction: boolean) => {
+      const resolved = request !== options && request !== restored?.options && this.options.attachments
+        ? await resolveRequestImages(request, this.options.attachments, signal, undefined, MAX_REQUEST_IMAGE_BYTES) : images
+      return buildChatGptApiRequest(offloadOldestRequestImages(request, MAX_REQUEST_IMAGE_BYTES, resolved), resolved, {
         entry, settings: { ...settings, serverCompaction }, ...(cacheKey === undefined ? {} : { promptCacheKey: cacheKey }),
       })
-      const response = await this.fetchFn(credentials.baseUrl.replace(/\/+$/, '') + CHATGPT_API_RESPONSES_PATH, {
+    }
+    const send = async (body: Record<string, unknown>): Promise<StreamFailure> => {
+      const response = await this.fetchFn(url, {
         method: 'POST',
         headers: buildChatGptApiHeaders(credentials.apiKey, true),
         body: JSON.stringify(body),
@@ -298,12 +317,42 @@ export class ChatGptApiAdapter extends LlmAdapter {
       if (response.ok) return { response, body: '' }
       return { response, body: await response.text().catch(() => '') }
     }
-    const compactionScope = credentials.baseUrl + '\n' + entry.id
-    const compactionEnabled = settings.serverCompaction && !serverCompactionRejected.has(compactionScope)
-    let result = await send(compactionEnabled)
-    if (!result.response.ok && result.response.status === 400 && compactionEnabled && isCompactionUnsupported(result.body)) {
+
+    const body = await build(wireOptions, enabled && options.purpose !== 'compaction')
+    const manual = coordinator?.prepare(options, body, scope)
+    if (manual) {
+      // 独立压缩端点只收历史和指令，不接受流参数，也不依赖自动压缩阈值。
+      try {
+        const compact = await this.fetchFn(url + '/compact', {
+          method: 'POST', headers: buildChatGptApiHeaders(credentials.apiKey), signal,
+          body: JSON.stringify({ model: body.model, input: manual.payload.input, instructions: body.instructions }),
+        })
+        if (compact.ok) {
+          const data: unknown = await compact.json()
+          if (!signal.aborted && isRecord(data) && Array.isArray(data.output) && data.output.every(isRecord)) {
+            const checkpoints = data.output.filter(isCompactionItem)
+            if (checkpoints.length === 1) {
+              const usage = mapResponsesUsage(isRecord(data.usage) ? data.usage : null)
+              if (usage) manual.recordUsage({ type: 'usage', usage })
+              return manual.complete(checkpoints[0]!, undefined, data.output)
+            }
+          }
+        } else {
+          await compact.body?.cancel()
+        }
+      } catch {
+        // 兼容网关可能只支持 context_management，保留其自动压缩能力。
+      }
+      if (signal.aborted) throw new LlmError('ChatGPT API request was aborted.', 'ABORTED')
+    }
+    let result = await send(body)
+    if (!result.response.ok && restored && [400, 404, 405, 422].includes(result.response.status)) {
+      restored.reject()
+      const history = await original()
+      result = await send(await build(history, false))
+    } else if (result.response.status === 400 && body.context_management && isCompactionUnsupported(result.body)) {
       serverCompactionRejected.add(compactionScope)
-      result = await send(false)
+      result = await send(await build(wireOptions, false))
     }
     if (!result.response.ok) {
       const error = classifyChatGptApiResponse(result.response, credentials.apiKey, result.body) as ClassifiedError

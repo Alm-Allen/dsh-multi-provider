@@ -1,3 +1,4 @@
+import { compactionThresholdTokens } from '../../shared/compaction-threshold.ts'
 import { isRecord } from '../common/json-utils.ts'
 import type { ContentBlock, GenerateOptions, Message } from '../common/llm-compat.ts'
 import { extractSystemText, leadingSystemEndIndex } from '../common/llm-compat.ts'
@@ -160,8 +161,8 @@ function cacheControls(settings: ChatGptApiSettings, id: string): Record<string,
   return {}
 }
 
-export function chatGptApiCompactionThreshold(contextWindow: number): number {
-  return Math.max(1000, Math.min(Math.floor(contextWindow * 0.9), 10_000_000))
+export function chatGptApiCompactionThreshold(contextWindow: number, percent?: number | null): number {
+  return Math.max(1000, Math.min(compactionThresholdTokens(contextWindow, percent), 10_000_000))
 }
 
 /**
@@ -278,7 +279,7 @@ export function buildChatGptApiRequest(
     ...(supportsPromptCacheOptions(entry.id) || context.promptCacheKey === undefined
       ? {} : { prompt_cache_key: context.promptCacheKey }),
     ...cacheControls(settings, entry.id),
-    ...(compaction ? { context_management: [{ type: 'compaction', compact_threshold: chatGptApiCompactionThreshold(chatGptApiContextWindow(entry, settings.contextWindowOverrides)) }] } : {}),
+    ...(compaction ? { context_management: [{ type: 'compaction', compact_threshold: chatGptApiCompactionThreshold(chatGptApiContextWindow(entry, settings.contextWindowOverrides), settings.compactionThresholdPercent) }] } : {}),
   }
   return request
 }

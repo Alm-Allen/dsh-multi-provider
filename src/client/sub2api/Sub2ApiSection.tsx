@@ -10,6 +10,7 @@ import {
 } from '../../shared/sub2api-contracts.ts'
 import { AccountPoolSection } from '../common/AccountPoolSection.tsx'
 import { ContextWindowEditor } from '../common/ContextWindowEditor.tsx'
+import { RemoteCompactionThreshold } from '../common/RemoteCompactionThreshold.tsx'
 import { ModelChecklist } from '../common/ModelChecklist.tsx'
 import { formatCapacity, formatDate, formatTokenCount } from '../common/format.ts'
 import { LineProxySection } from '../common/LineProxySection.tsx'
@@ -190,6 +191,11 @@ export function Sub2ApiSection(props: Sub2ApiSectionProps = {}): React.JSX.Eleme
 
     <section className="dsha-group dshs2-context dsha-context-group" data-hub-detail-category="models">
 
+      <RemoteCompactionThreshold
+        percent={status?.compactionThresholdPercent}
+        disabled={busy !== null || status === null}
+        onSave={compactionThresholdPercent => void view.saveSettings({ compactionThresholdPercent })}
+      />
       <ContextWindowEditor title={t.contextSection} hint={t.contextHint}
         rows={enabledModels.map(model => ({
           id: model.id,

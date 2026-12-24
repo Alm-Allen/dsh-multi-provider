@@ -1,3 +1,4 @@
+import { manualScenario } from './support/manual-compaction.ts'
 import { zstdDecompressSync } from 'node:zlib'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
@@ -33,10 +34,13 @@ const capabilities = {
 describe('Codex remote compaction v2', () => {
   beforeEach(() => resetCodexRemoteCompaction())
 
-  it('derives the official threshold and caps a catalog override at 90% of the window', () => {
-    expect(codexRemoteCompactionThreshold({ contextWindow: 1000, autoCompactTokenLimit: null, compHash: null })).toBe(900)
-    expect(codexRemoteCompactionThreshold({ contextWindow: 1000, autoCompactTokenLimit: 2000, compHash: null })).toBe(900)
+  it('derives the official threshold and caps a catalog override at 80% of the window', () => {
+    expect(codexRemoteCompactionThreshold({ contextWindow: 1000, autoCompactTokenLimit: null, compHash: null })).toBe(800)
+    expect(codexRemoteCompactionThreshold({ contextWindow: 1000, autoCompactTokenLimit: 2000, compHash: null })).toBe(800)
     expect(codexRemoteCompactionThreshold({ contextWindow: null, autoCompactTokenLimit: null, compHash: null })).toBeNull()
+    expect(codexRemoteCompactionThreshold({ ...capabilities, compactionThresholdPercent: 95 })).toBe(950)
+    expect(codexRemoteCompactionThreshold({ ...capabilities, compactionThresholdPercent: null })).toBe(1)
+    expect(codexRemoteCompactionThreshold({ contextWindow: 999, compactionThresholdPercent: 33 })).toBe(329)
   })
 
   it('budgets inline images by detail, not transfer size, without changing the wire payload', () => {
@@ -68,15 +72,15 @@ describe('Codex remote compaction v2', () => {
     expect(codexCompactionPressure(90_000, { inputTokens: 120_000, payloadTokens: 100_000 })).toBe(110_000)
   })
 
-  it('按校正后的压力判断是否达到窗口的 90%，保留目录给出的更低阈值', () => {
+  it('按校正后的压力判断是否达到窗口的 80%，保留目录给出的更低阈值', () => {
     const payload = { input: [{ role: 'user', content: 'x'.repeat(4_000) }] }
     const payloadTokens = estimateCodexPayloadTokens(payload)
     const window = { contextWindow: 1_000 }
     expect(shouldCompactCodexPayload(payload, window, {})).toBe(true)
-    expect(shouldCompactCodexPayload(payload, window, {}, { inputTokens: 899, payloadTokens })).toBe(false)
-    expect(shouldCompactCodexPayload(payload, window, {}, { inputTokens: 900, payloadTokens })).toBe(true)
-    expect(shouldCompactCodexPayload(payload, { ...window, autoCompactTokenLimit: 800 }, {}, { inputTokens: 800, payloadTokens })).toBe(true)
-    expect(shouldCompactCodexPayload(payload, { contextWindow: 2_000 }, {}, { inputTokens: 1_800, payloadTokens })).toBe(true)
+    expect(shouldCompactCodexPayload(payload, window, {}, { inputTokens: 799, payloadTokens })).toBe(false)
+    expect(shouldCompactCodexPayload(payload, window, {}, { inputTokens: 800, payloadTokens })).toBe(true)
+    expect(shouldCompactCodexPayload(payload, { ...window, autoCompactTokenLimit: 700 }, {}, { inputTokens: 700, payloadTokens })).toBe(true)
+    expect(shouldCompactCodexPayload(payload, { contextWindow: 2_000 }, {}, { inputTokens: 1_600, payloadTokens })).toBe(true)
   })
 
   it('只认最近一次回答，换线路、换模型或缺失有效计数时不回溯旧锚点', () => {
@@ -239,11 +243,44 @@ describe('Codex remote compaction v2', () => {
     expect(JSON.stringify(thirdInput)).toContain('next task')
   })
 
+  it.each(['compact', 'checkpoint'] as const)('Codex 拒绝 %s 时沿用同一会话和原始前缀回退', async refusal => {
+    const scenario = manualScenario('codex-chatgpt', 'gpt-6.2-astra', refusal)
+    const client = await clientWith(scenario.fetchFn, scenario.manualCompaction)
+    await scenario.verifyFallback(turn => client.stream(turn, () => ({
+      ...capabilities, contextWindow: 500_000, autoCompactTokenLimit: null,
+    })))
+  })
+
+  it('Codex 更换凭据后从 DSH 恢复原始历史，不发送其他账号的检查点', async () => {
+    const scenario = manualScenario('codex-chatgpt', 'gpt-6.2-astra')
+    const store = new MemoryTokenStore()
+    const save = (accessToken: string) => store.save({ accessToken, refreshToken: 'refresh', expiresAt: Date.now() + 3_600_000 })
+    await save('test-account-a')
+    const client = new ResponsesClient(new OAuthService(store), { readImage: async () => { throw new Error('unused') } }, scenario)
+    const resolve = () => ({ ...capabilities, contextWindow: 500_000, autoCompactTokenLimit: null })
+    scenario.start()
+    await collect(client.stream(scenario.summary, resolve))
+    scenario.end()
+    await save('test-account-b')
+    await collect(client.stream(scenario.next, resolve))
+    expect(scenario.bodies).toHaveLength(2)
+    expect(scenario.bodies.at(-1)?.input).not.toContainEqual(scenario.checkpoint)
+    expect(JSON.stringify(scenario.bodies.at(-1))).toContain('history before compression')
+  })
+
+  it.each([false, true])('Codex 手动压缩只请求一次并回放已提交的检查点，Lite=%s', async useResponsesLite => {
+    const scenario = manualScenario('codex-chatgpt', 'gpt-6.2-astra')
+    const client = await clientWith(scenario.fetchFn, scenario.manualCompaction)
+    await scenario.verify(turn => client.stream(turn, () => ({
+      ...capabilities, useResponsesLite, contextWindow: 500_000, autoCompactTokenLimit: null,
+    })))
+  })
+
   it('Codex Responses 按服务端计数调度压缩，刚压缩的回答不写锚点', async () => {
     const scenario = createResponsesAnchorScenario('codex-chatgpt', 'gpt-6.2-astra')
     const client = await clientWith(scenario.fetchFn)
-    await scenario.verify((turn, contextWindow) => client.stream(turn, () => ({
-      ...capabilities, contextWindow, autoCompactTokenLimit: null,
+    await scenario.verify((turn, contextWindow, compactionThresholdPercent) => client.stream(turn, () => ({
+      ...capabilities, contextWindow, compactionThresholdPercent, autoCompactTokenLimit: null,
     })))
   })
 
@@ -309,13 +346,13 @@ function options(text: string): GenerateOptions {
   } as unknown as GenerateOptions
 }
 
-async function clientWith(fetchFn: typeof fetch): Promise<ResponsesClient> {
+async function clientWith(fetchFn: typeof fetch, manualCompaction?: ReturnType<typeof manualScenario>['manualCompaction']): Promise<ResponsesClient> {
   const store = new MemoryTokenStore()
   await store.save({ accessToken: 'access', refreshToken: 'refresh', expiresAt: Date.now() + 3_600_000 })
   return new ResponsesClient(
     new OAuthService(store),
     { readImage: async () => { throw new Error('unused') } },
-    { fetchFn },
+    { fetchFn, manualCompaction },
   )
 }
 

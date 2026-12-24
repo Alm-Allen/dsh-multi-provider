@@ -82,7 +82,9 @@ export class CodexChatGptAdapter extends LlmAdapter {
     // request whose shape was decided by a catalog that is no longer current.
     const catalog = await this.catalog(signal)
     // 与本次列表一起读取覆盖值，原生压缩按与 DSH 计量相同的窗口调度
-    const overrides = { ...this.contextWindowOverrides() }
+    const preferences = this.preferences?.status()
+    const overrides = { ...preferences?.contextWindowOverrides }
+    const compactionThresholdPercent = preferences?.compactionThresholdPercent
     return {
       model: resolveCodexModel(model, this.preferences, catalog),
       // The resolver takes the model, because a 404 fallback moves the request
@@ -90,7 +92,7 @@ export class CodexChatGptAdapter extends LlmAdapter {
       // Follow the session's effort here, before the mapper builds the body.
       stream: (options) => this.client.stream(
         this.effortMemory.follow(options),
-        (id) => resolveCodexWireCapabilities(id, catalog, overrides),
+        (id) => resolveCodexWireCapabilities(id, catalog, overrides, compactionThresholdPercent),
       ),
     }
   }
@@ -101,12 +103,11 @@ export class CodexChatGptAdapter extends LlmAdapter {
     // still outranks the shipped table.
     return this.client.stream(
       this.effortMemory.follow(options),
-      (id) => resolveCodexWireCapabilities(id, getCachedCatalog(), this.contextWindowOverrides()),
+      (id) => {
+        const preferences = this.preferences?.status()
+        return resolveCodexWireCapabilities(id, getCachedCatalog(), preferences?.contextWindowOverrides, preferences?.compactionThresholdPercent)
+      },
     )
-  }
-
-  private contextWindowOverrides(): Readonly<Record<string, number>> | undefined {
-    return this.preferences?.status().contextWindowOverrides
   }
 }
 

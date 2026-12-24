@@ -76,6 +76,19 @@ async function fixture() {
 }
 
 describe('RelayOne HTTP routes', () => {
+  it('只允许同源保存 1 至 100 的整数压缩比例，跨重启保留且可恢复默认', async () => {
+    const f = await fixture()
+    const patch = (compactionThresholdPercent: unknown, origin?: string) => f.invoke('PATCH', '/settings', { compactionThresholdPercent }, origin)
+    expect((await patch(70, 'https://other.example')).status).toBe(403)
+    for (const value of [1, 100, 72]) expect((await patch(value)).json.value.compactionThresholdPercent).toBe(value)
+    for (const value of [0, -1, 101, 1.5, '50', false]) expect((await patch(value)).status).toBe(400)
+    const restored = new RelayOneSettingsStore(path.join(home, 'storages', 'settings.json'))
+    expect((await restored.read()).compactionThresholdPercent).toBe(72)
+    expect((await patch(null)).json.value.compactionThresholdPercent).toBeNull()
+    expect(f.fetchFn).not.toHaveBeenCalled()
+    f.dispose()
+  })
+
   it('rejects a cross-origin credential mutation before storage or network', async () => {
     const f = await fixture()
     const response = await f.invoke('PUT', '/credentials', { apiKey: 'sk-cross-origin' }, 'https://evil.example')

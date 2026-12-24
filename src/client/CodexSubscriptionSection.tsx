@@ -13,6 +13,7 @@ import { AccountPoolSection, type AccountPoolLabels } from './common/AccountPool
 import { formatPoolLabel } from './common/account-pool-labels.ts'
 import { ModelChecklist } from './common/ModelChecklist.tsx'
 import { ContextWindowEditor } from './common/ContextWindowEditor.tsx'
+import { RemoteCompactionThreshold } from './common/RemoteCompactionThreshold.tsx'
 import { createQuotaFollowUp, type QuotaFollowUp } from './common/quota-follow-up.ts'
 import type { AccountRotationStrategy } from '../shared/account-pool-contracts.ts'
 import { NS } from './locales.ts'
@@ -781,6 +782,12 @@ export function CodexSubscriptionSection({ t }: Props): React.JSX.Element {
         />
       </Section>
       <section className="dsha-group dsha-context-group" data-hub-detail-category="models">
+        <RemoteCompactionThreshold
+          percent={preferences?.compactionThresholdPercent}
+          disabled={busy !== null || !preferences?.writable}
+          codex
+          onSave={compactionThresholdPercent => void updatePreferences({ compactionThresholdPercent })}
+        />
         <ContextWindowEditor
           title={t('contextWindows')}
           hint={t('contextWindowsHint')}

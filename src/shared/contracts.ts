@@ -247,6 +247,7 @@ export interface SubscriptionPreferencesDto {
   visibleModelIds: string[]
   searchProvider: SearchProviderPreference
   contextWindowOverrides: CodexContextWindowOverridesDto
+  compactionThresholdPercent?: number | null
   proxyMode: ProxyMode
   customProxyUrl: string | null
   /**
@@ -280,6 +281,7 @@ export interface SubscriptionPreferencesUpdateDto {
   visibleModelIds?: string[]
   searchProvider?: SearchProviderPreference
   contextWindowOverrides?: CodexContextWindowOverridesUpdateDto
+  compactionThresholdPercent?: number | null
   proxyMode?: ProxyMode
   customProxyUrl?: string | null
   /** Replace the bypass list; `null` (or an empty string) clears it. */

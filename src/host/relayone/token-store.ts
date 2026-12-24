@@ -1,3 +1,4 @@
+import { isCompactionThresholdPercent } from '../../shared/compaction-threshold.ts'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { isRecord } from '../common/json-utils.ts'
@@ -41,6 +42,7 @@ export interface RelayOneSettings {
   accountProtocols?: Record<string, AccountProtocolMode<RelayOneProtocol>>
   enabledModelIds: string[] | null
   contextWindowOverrides: Record<string, number>
+  compactionThresholdPercent?: number | null
   defaultReasoningEffort: RelayOneReasoningEffort | null
   imageModel: string | null
   videoModel: string | null
@@ -55,6 +57,7 @@ export interface RelayOneSettingsPatch {
   accountProtocolRemovals?: readonly string[]
   enabledModelIds?: string[]
   contextWindowOverrides?: ContextWindowOverridePatch
+  compactionThresholdPercent?: number | null
   defaultReasoningEffort?: RelayOneReasoningEffort | null
   imageModel?: string | null
   videoModel?: string | null
@@ -90,7 +93,7 @@ export class RelayOneCredentialStore extends VerifiedCredentialStore<RelayOneCre
 }
 
 export function defaultRelayOneSettings(): RelayOneSettings {
-return { enabled: true, endpoint: RELAYONE_DEFAULT_ENDPOINT, protocol: 'auto', accountProtocols: {}, enabledModelIds: null, contextWindowOverrides: {}, defaultReasoningEffort: null, imageModel: null, videoModel: null }
+  return { enabled: true, endpoint: RELAYONE_DEFAULT_ENDPOINT, protocol: 'auto', accountProtocols: {}, enabledModelIds: null, contextWindowOverrides: {}, compactionThresholdPercent: null, defaultReasoningEffort: null, imageModel: null, videoModel: null }
 }
 
 export function parseRelayOneSettings(value: unknown): RelayOneSettings {
@@ -102,6 +105,7 @@ export function parseRelayOneSettings(value: unknown): RelayOneSettings {
     accountProtocols: parseAccountProtocolOverrides(value.accountProtocols, RELAYONE_PROTOCOLS),
     enabledModelIds: parseNullableModelIdList(value.enabledModelIds),
     contextWindowOverrides: parsePositiveContextOverrides(value.contextWindowOverrides, 10_000_000),
+    compactionThresholdPercent: isCompactionThresholdPercent(value.compactionThresholdPercent) ? value.compactionThresholdPercent : null,
     defaultReasoningEffort: isRelayOneReasoningEffort(value.defaultReasoningEffort) ? value.defaultReasoningEffort : null,
     imageModel: typeof value.imageModel === 'string' && value.imageModel.trim() !== '' ? value.imageModel.trim() : null,
     videoModel: typeof value.videoModel === 'string' && value.videoModel.trim() !== '' ? value.videoModel.trim() : null,
@@ -117,6 +121,7 @@ export function mergeRelayOneSettings(current: RelayOneSettings, patch: RelayOne
     endpoint: patch.endpoint === undefined ? current.endpoint : patch.endpoint,
     protocol: patch.protocol === undefined ? current.protocol : patch.protocol,
     accountProtocols,
+    compactionThresholdPercent: patch.compactionThresholdPercent === undefined ? current.compactionThresholdPercent : patch.compactionThresholdPercent,
     contextWindowOverrides: patch.contextWindowOverrides === undefined
       ? current.contextWindowOverrides
       : mergeContextWindowOverrides(current.contextWindowOverrides, patch.contextWindowOverrides),

@@ -56,6 +56,14 @@ afterEach(async () => {
 })
 
 describe('ChatGPT API settings section', () => {
+  it('关闭服务端压缩时保留已保存的百分比并禁用编辑', async () => {
+    globalThis.fetch = vi.fn(async () => Response.json({ ok: true, value: { ...status(), serverCompaction: false, compactionThresholdPercent: 71 } }))
+    await act(async () => root.render(createElement(ChatGptApiSection)))
+    const threshold = container.querySelector<HTMLInputElement>('input[aria-label="云端压缩阈值 (%)"]')!
+    expect(threshold.disabled).toBe(true)
+    expect(threshold.value).toBe('71')
+  })
+
   it('renders the account, model list, reasoning and compaction controls', async () => {
     await act(async () => root.render(createElement(ChatGptApiSection)))
     await act(async () => { await Promise.resolve() })

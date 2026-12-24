@@ -144,7 +144,7 @@ describe('ChatGPT API request mapper', () => {
     const input = body.input as Array<Record<string, unknown>>
     expect(input[0]).toMatchObject({ type: 'message', role: 'developer' })
     expect(JSON.stringify(input[0])).toContain('You are DSH.')
-    expect(body.context_management).toEqual([{ type: 'compaction', compact_threshold: Math.floor(entry.contextWindow * 0.9) }])
+    expect(body.context_management).toEqual([{ type: 'compaction', compact_threshold: Math.floor(entry.contextWindow * 0.8) }])
     expect(JSON.stringify(body)).not.toContain('Bearer ')
     expect((body.tools as Array<Record<string, unknown>>)[0]).toMatchObject({ type: 'function', name: 'read_file', strict: false })
   })

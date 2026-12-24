@@ -30,7 +30,7 @@ export function sub2ApiRemoteCompactionEnabled(env: NodeJS.ProcessEnv = process.
 
 /** Compaction is a GPT/Codex feature; other Responses models keep the full transcript. */
 export function sub2ApiRemoteCompactionModel(model: string): boolean {
-  return /^(?:gpt-|o[134](?:-|$)|codex)/i.test(model)
+  return /^(?:gpt-|o[134](?:-|$)|codex)/i.test(model.slice(model.lastIndexOf('/') + 1))
 }
 
 export function noteSub2ApiModelProtocol(model: string, protocol: string): void {
@@ -100,8 +100,9 @@ export function shouldCompactSub2ApiPayload(
   model: string,
   env: NodeJS.ProcessEnv = process.env,
   anchor: CodexContextAnchor | null = null,
+  compactionThresholdPercent?: number | null,
 ): boolean {
-  return shouldCompactSub2ApiTokens(estimateSub2ApiPayloadTokens(payload), contextWindow, sessionId, model, anchor, env)
+  return shouldCompactSub2ApiTokens(estimateSub2ApiPayloadTokens(payload), contextWindow, sessionId, model, anchor, env, compactionThresholdPercent)
 }
 
 export function shouldCompactSub2ApiTokens(
@@ -111,9 +112,10 @@ export function shouldCompactSub2ApiTokens(
   model: string,
   anchor: CodexContextAnchor | null = null,
   env: NodeJS.ProcessEnv = process.env,
+  compactionThresholdPercent?: number | null,
 ): boolean {
   if (!sub2ApiRemoteCompactionOwns(sessionId, model, env)) return false
-  const threshold = codexRemoteCompactionThreshold({ contextWindow })
+  const threshold = codexRemoteCompactionThreshold({ contextWindow, compactionThresholdPercent })
   return threshold !== null && codexCompactionPressure(payloadTokens, anchor) >= threshold
 }
 

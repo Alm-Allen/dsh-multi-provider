@@ -10,6 +10,8 @@
 export const zh = {
   // Provider names as the model picker and the hub show them. These are the
   // values the plugin always registered; see '../i18n/provider-name.ts'.
+  'compaction.completed': '上下文已在云端压缩。',
+  'compaction.historyUnavailable': '无法读取云端压缩前的会话历史，请重新打开该会话后重试。',
   'provider.codex-chatgpt': 'Codex（ChatGPT 订阅）',
   'provider.claude': 'Claude（订阅）',
   'provider.workbuddy': 'WorkBuddy（CodeBuddy 订阅）',

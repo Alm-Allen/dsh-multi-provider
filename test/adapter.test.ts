@@ -198,7 +198,7 @@ describe('CodexChatGptAdapter', () => {
 
   it('Codex 已准备的调用保留原窗口，直接调用按最新设置调度压缩', async () => {
     const model = 'gpt-6.3-astra'
-    const preferences = { ...DEFAULT_PREFERENCES, writable: true, contextWindowOverrides: { [model]: 872_000 } }
+    const preferences = { ...DEFAULT_PREFERENCES, writable: true, compactionThresholdPercent: 55, contextWindowOverrides: { [model]: 872_000 } }
     const client = new ResponsesClient(new OAuthService(new MemoryTokenStore()), {
       readImage: async () => { throw new Error('unused') },
     })
@@ -211,12 +211,15 @@ describe('CodexChatGptAdapter', () => {
     const prepared = await adapter.prepareCall(PROVIDER_ID, model)
     expect(prepared.model.context?.contextWindow).toBe(872_000)
     preferences.contextWindowOverrides[model] = 300_000
+    preferences.compactionThresholdPercent = 80
     const options = { provider: PROVIDER_ID, model, messages: [] }
     for await (const _chunk of prepared.stream(options)) { /* 读完整条流 */ }
     expect(stream.mock.calls[0]?.[1]?.(model).contextWindow).toBe(872_000)
+    expect(stream.mock.calls[0]?.[1]?.(model).compactionThresholdPercent).toBe(55)
     expect(stream.mock.calls[0]?.[1]?.('gpt-6.2-astra').contextWindow).toBe(500_000)
     for await (const _chunk of adapter.stream(options)) { /* 读完整条流 */ }
     expect(stream.mock.calls[1]?.[1]?.(model).contextWindow).toBe(300_000)
+    expect(stream.mock.calls[1]?.[1]?.(model).compactionThresholdPercent).toBe(80)
   })
 
   it('内置模型和实时目录模型在 DSH 与原生压缩中使用相同的窗口', () => {

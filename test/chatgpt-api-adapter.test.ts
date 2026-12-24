@@ -1,3 +1,4 @@
+import { manualScenario } from './support/manual-compaction.ts'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs/promises'
 import { zstdDecompressSync } from 'node:zlib'
@@ -67,6 +68,23 @@ afterEach(async () => {
 })
 
 describe('ChatGPT API adapter', () => {
+  it.each(['compact', 'checkpoint'] as const)('ChatGPT API 拒绝 %s 时沿用同一会话和原始前缀回退', async refusal => {
+    await pool.saveAccount({ baseUrl: 'https://api.example.com', apiKey: 'sk-one' })
+    const scenario = manualScenario('chatgpt-api', MODEL, refusal)
+    const adapter = new ChatGptApiAdapter(pool, settingsStore, catalog, scenario)
+    await scenario.verifyFallback(turn => adapter.stream(turn))
+  })
+
+  it('ChatGPT API 的手动事务调用独立压缩端点并回放已提交的检查点', async () => {
+    await pool.saveAccount({ baseUrl: 'https://api.example.com', apiKey: 'sk-one' })
+    const scenario = manualScenario('chatgpt-api', MODEL)
+    const adapter = new ChatGptApiAdapter(pool, settingsStore, catalog, scenario)
+    await scenario.verify(turn => adapter.stream(turn))
+    await settingsStore.update({ serverCompaction: false })
+    await collect(adapter.stream(scenario.next))
+    expect(JSON.stringify(scenario.bodies.at(-1))).toContain('history before compression')
+  })
+
   it('posts to the versioned Responses endpoint with bearer auth and compaction control', async () => {
     await pool.saveAccount({ baseUrl: 'https://api.openai.com', apiKey: 'sk-one' })
     const fetchFn = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => sse('hello'))
@@ -80,7 +98,7 @@ describe('ChatGPT API adapter', () => {
     expect(body.model).toBe(MODEL)
     expect(body.stream).toBe(true)
     expect(body.store).toBe(false)
-    expect(body.context_management).toEqual([{ type: 'compaction', compact_threshold: 450_000 }])
+    expect(body.context_management).toEqual([{ type: 'compaction', compact_threshold: 400_000 }])
   })
 
   it('按图片预算向宿主申请请求版本，并把派生的 WebP 发到 Responses', async () => {

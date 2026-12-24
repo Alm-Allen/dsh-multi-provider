@@ -71,6 +71,15 @@ describe('Sub2API routes', () => {
     return { status, json: text === '' ? null : JSON.parse(text) }
   }
 
+  it('Sub2API 保存、校验并清空独立的压缩阈值', async () => {
+    setup(vi.fn())
+    const patch = (compactionThresholdPercent: unknown) => call('PATCH', '/sub2api/api/settings', { compactionThresholdPercent })
+    expect((await patch(63)).json.value.compactionThresholdPercent).toBe(63)
+    expect((await patch(0.5)).status).toBe(400)
+    expect((await settingsStore.read()).compactionThresholdPercent).toBe(63)
+    expect((await patch(null)).json.value.compactionThresholdPercent).toBeNull()
+  })
+
   it('adds a verified deployment without returning its key and keeps the catalog usable', async () => {
     const { emit, pool } = setup(async url => {
       expect(String(url)).toBe(BASE_URL + '/v1/models')
