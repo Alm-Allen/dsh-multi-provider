@@ -14,6 +14,7 @@ import {
   type CacheWaitWorkReader,
 } from '../src/host/kimi-code/cache-wait.ts'
 import { CACHE_TTL_MS, MIN_TOKENS_TO_HINT } from '../src/host/kimi-code/cache-hint.ts'
+import { sessionCacheState } from '../src/host/kimi-code/session-cache-state.ts'
 
 class ManualClock {
   now = 0
@@ -329,6 +330,48 @@ describe('KimiCacheWaitController', () => {
     expect(activity).toHaveBeenCalledWith(PARENT, 'kimi-code', 'k3.1-pro')
     expect(clock.pending).toBe(0)
     controller.dispose()
+  })
+
+  it('uses the default activity only when the recorded request model matches the current model', async () => {
+    const activeAt = 1_000_000
+    const write = (sessionId: string, model: string) => sessionCacheState.write(sessionId, {
+      lastActiveAt: activeAt,
+      totalTokens: MIN_TOKENS_TO_HINT,
+      requests: 1,
+      cachedTokens: 0,
+      freshTokens: MIN_TOKENS_TO_HINT,
+      outputTokens: 1,
+      cacheWriteTokens: 0,
+      cacheWrite5mTokens: 0,
+      cacheWrite1hTokens: 0,
+      updatedAt: activeAt,
+      recentRequests: [{
+        id: 'req-1', startedAt: activeAt, endedAt: activeAt, model, wire: 'openai', outcome: 'success', accountChanged: false, attempts: [],
+        usage: { freshTokens: MIN_TOKENS_TO_HINT, cacheReadTokens: 0, cacheWriteTokens: 0, outputTokens: 1, reasoningTokens: 0 },
+      }],
+    })
+    const getScheduled = async (sessionId: string, model: string) => {
+      const clock = new ManualClock()
+      clock.now = activeAt
+      const controller = new KimiCacheWaitController({
+        now: () => clock.now, timer: clock.timer, warmup: true,
+        agents: { get: () => ({ id: sessionId, steer: vi.fn() }) },
+        authoritativeWork: async () => activeChild(),
+        kimiSession: isKimiCacheWaitSession,
+      })
+      const parent = { ...session(sessionId, 'kimi-code'), requestHeader: () => ({ config: { provider: 'kimi-code', model } }) }
+      controller.observe(parent, catalog())
+      controller.observe(parent, turn('turn/end'))
+      await new Promise(resolve => setTimeout(resolve, 0))
+      const scheduled = controller.snapshot(sessionId).scheduled
+      controller.dispose()
+      return scheduled
+    }
+
+    write('parent-cache-wait-same-model', 'k3.1-pro')
+    expect(await getScheduled('parent-cache-wait-same-model', 'k3.1-pro')).toBe(true)
+    write('parent-cache-wait-other-model', 'k3.1-pro')
+    expect(await getScheduled('parent-cache-wait-other-model', 'k3.2-flash')).toBe(false)
   })
 
   it('contains warmup failures and refuses a second attempt in the same batch', () => {

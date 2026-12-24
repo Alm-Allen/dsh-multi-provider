@@ -313,9 +313,12 @@ export function defaultTimer(): CacheWaitTimer {
   }
 }
 
-function defaultActivity(sessionId: string, provider: string = 'kimi-code'): CacheWaitActivity | undefined {
+function defaultActivity(sessionId: string, provider: string = 'kimi-code', model?: string): CacheWaitActivity | undefined {
   if (provider !== 'kimi-code') return promptCacheActivityStore(provider).read(sessionId)
   const durable = sessionCacheState.read(sessionId)
+  // 换模型后旧记录的时钟不能为新模型授权续热，对齐上游 cacheWarmupModelChanged
+  const lastModel = durable?.recentRequests?.filter(request => request.usage !== undefined).at(-1)?.model
+  if (model !== undefined && lastModel !== undefined && lastModel !== model.trim()) return undefined
   const memory = sessionLastActiveAt(sessionId)
   const lastActiveAt = memory ?? durable?.lastActiveAt
   if (lastActiveAt === undefined) return undefined
