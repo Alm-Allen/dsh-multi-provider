@@ -5,7 +5,7 @@
 插件最初为接入 ChatGPT Plus / Pro / Business 订阅的 Codex 模型而建，现在是一个统一的多订阅服务中枢：在单一插件包内提供 **30 条相互隔离的模型供应线路**、跨平台加密多账号池、逐线路网络代理与额度展示。
 
 - **跨平台**：Windows、macOS、Linux（含无桌面密钥环的远程服务器部署模式）
-- **宿主面向**：当前最新 DSH 开发基线为 `@deepseek-ai/dsh` `0.3.0-rc.2`；不声明 DSH 版本兼容范围，也不做版本白名单校验
+- **宿主面向**：同时兼容桌面版 DSH `@deepseek-ai/dsh` `0.3.0-rc.5` 与 Web UI 版 `0.4.0-alpha.1`；不声明 DSH 版本兼容范围，也不做版本白名单校验
 - **全栈多语言**：Web 设置中心与宿主侧提示、报错完整支持 **简体中文（`zh`）/ English（`en`）/ Русский（`ru`）**
 
 本包只做供应商接入：注册模型供应线路、凭据存储、模型目录、设置卡与额度展示。它不向 Agent 注册工具（Cline Pass 可选开启的 `cline_pass_*` 管理工具除外）、不改写提示词、不接管上下文压缩与缓存策略。
@@ -46,7 +46,7 @@
 | `opendesign` | OpenDesign（Go / Plus / Pro / Max） | OpenAI Chat Completions | AMR 浏览器设备授权（控制 Key + 运行时 Key）/ 粘贴 API Key | 随包模型表 + AMR 控制面与实时 `/v1/models` |
 | `workbuddy-subscription` | WorkBuddy（CodeBuddy 国区 / 国际区） | OpenAI Chat Completions / Responses / Anthropic Messages / Gemini Generate Content | 浏览器轮询授权 / 只读采纳 CodeBuddy 桌面登录态 | 实时 `/v3/config` + 本地快照与随包兜底 |
 | `qianwen-token-plan` | Qwen Token Plan（千问） | OpenAI Chat Completions | 单个套餐专属 API Key（主机加密存储，无账号池） | 官方个人版 / 团队版静态能力表 |
-| `relayone` | MOSBRIDGE | Responses / Chat Completions / Anthropic Messages 自动选择 | 多个 API Key（主机加密存储，手动切换） | 当前 Key 的 `/v1/models` + 公开分组与协议元数据 + 凭据隔离快照 |
+| `relayone` | MOSSBRIDGE | Responses / Chat Completions / Anthropic Messages 自动选择 | 多个 API Key（主机加密存储，手动切换） | 当前 Key 的 `/v1/models` + 公开分组与协议元数据 + 凭据隔离快照 |
 | `opencode-go` | OpenCode Go 订阅 | 按模型：Chat Completions / Responses / Anthropic Messages / Gemini generateContent | OpenCode Console API Key（可多个，独立账号池） | 当前账号的 `/v1/models` + 按账号隔离快照 |
 | `copilot` | GitHub Copilot（订阅） | OpenAI Chat Completions | GitHub 设备码 OAuth（Copilot 编辑器同款 OAuth App）；加密账号池 | 实时 `api.githubcopilot.com/models` + 落盘快照 + 随包兜底 |
 | `volcengine-ark` | 火山方舟 Ark 套餐（Coding / Agent） | OpenAI Chat Completions | 套餐专属推理 Key（主机加密存储，无账号池）；额度可选账号 AccessKey | 随包套餐表（15 条，两套端点） |
@@ -78,7 +78,7 @@
 - **账号卡片**：「主账号」表示首选账号，「当前使用」表示当前选中的账号，两者可能不同。用「设为主账号」修改首选账号。遇到限流时，账号和模型分别显示剩余冷却时间。
 - **模型与上下文**：搜索模型名或厂商，逐个勾选或按厂商批量选择。上下文窗口可以逐个恢复默认值，改完后点「保存更改」统一提交。Kimi 模型旁的 ⓘ 可查看简介、可选思考档位和默认值，不会改变勾选。
 - **统一号池内核**：支持账号池的线路共享同一套实现，提供 **顺序耗尽（`sequential`）/ 轮流使用（`round-robin`）/ 固定当前（`sticky`）** 三种策略；账号级 429 按重置窗口冷却换号，全局瞬时过载原地指数退避，避免把号池抽干；401 把账号标记为失效。
-- **可配置 API 协议**：Sub2API、OpenCode Go、OpenCode Zen、MOSBRIDGE 与 WorkBuddy 支持线路级协议选择。除 OpenCode Zen 外，其余四条还可在账号卡片上单独指定协议，或选择「继承线路设置」。
+- **可配置 API 协议**：Sub2API、OpenCode Go、OpenCode Zen、MOSSBRIDGE 与 WorkBuddy 支持线路级协议选择。除 OpenCode Zen 外，其余四条还可在账号卡片上单独指定协议，或选择「继承线路设置」。
 - **本机登录态零侵入收编**：支持只读导入本机已登录的 Codex CLI、Claude Code、ZCode、StepCode、Qoder CLI、CodeBuddy 桌面端凭据，以及复用 MiniMax Code 桌面端登录态。导入前只做 `stat` 存在性检查，绝不修改或删除第三方客户端文件，也不跨进程抢刷单次轮换令牌。
 - **桌面与无头服务器双存储模式**：默认使用系统加密密钥环（`keyring`：Windows DPAPI / macOS Keychain / Linux Secret Service）；没有桌面环境的 Linux 服务器可切换到 DSH 标准凭据库（`credentials`：`$DSH_HOME/.credentials.yaml`，POSIX 下强制 `0600`）。
 
@@ -109,12 +109,12 @@
 - **视觉**：图片支持 `detail=low/auto/high` 与可选 `max_pixels`，输入框旁的 ⓘ 可查看允许范围。
 - **套餐余额**：进入「代理 → 千问 → 账号 → 套餐余额」，点击「登录官方 Qwen 账号」，在浏览器完成设备授权。无需安装 CLI，也不需要粘贴 Cookie。此登录仅用于查询余额，不替代模型调用的 API Key。余额显示在账号页和对话输入区，查询失败时不会以零代替。
 
-### 5. MOSBRIDGE：动态分组与三协议中转
+### 5. MOSSBRIDGE：动态分组与三协议中转
 
 - 支持保存多个 API Key，手动切换后，模型目录和余额都跟随当前选中的 Key。
 - **协议自动选择**：OpenAI 优先 `/v1/responses`，Claude 优先 `/v1/messages`，其余对话模型走 `/v1/chat/completions`；只在协议明确不支持且尚未产生流式输出时回退。设置页可选择线路默认协议并做账号级覆盖，手动锁定后严格按所选协议发送、不自动回退。
 - **动态目录**：可用模型由当前 Key 的 `/v1/models` 决定，公开 `/api/pricing` 只补充分组、端点与 vendor 元数据；快照按 Key 指纹隔离，内容变化才通知模型选择器。
-- **查看余额**：选用 MOSBRIDGE 模型后，底部状态栏中**紧挨在上下文占用右侧**显示当前 Key 的余额数字：左侧是 Lucide Coins 图标，后面是钱币符号和余额，像这一栏其他元素一样使用普通文字样式，没有毛玻璃、渐变或阴影。它和缓存命中、上下文占用在同一条居中统计行里，间隔沿用全栏统一间距；同内容的隐藏同宽占位会抵消插入宽度，其他元素的位置不变。悬停通过 DSH 原生 Tooltip 气泡查看授予、已用与过期提示。页面可见时每 5 秒刷新一次，也可点击余额手动刷新。
+- **查看余额**：选用 MOSSBRIDGE 模型后，底部状态栏中**紧挨在上下文占用右侧**显示当前 Key 的余额数字：左侧是 Lucide Coins 图标，后面是钱币符号和余额，像这一栏其他元素一样使用普通文字样式，没有毛玻璃、渐变或阴影。它和缓存命中、上下文占用在同一条居中统计行里，间隔沿用全栏统一间距；同内容的隐藏同宽占位会抵消插入宽度，其他元素的位置不变。悬停通过 DSH 原生 Tooltip 气泡查看授予、已用与过期提示。页面可见时每 5 秒刷新一次，也可点击余额手动刷新。
 - **余额数字轮**：状态栏和设置页首次显示余额时，数字依次滚入；刷新时只有新增或变化的数位滚动。数字槽、货币符号与小数点共用同一个 20px 行高（随字号差值伸缩），动画只改 `transform` 和 `opacity`，结束后不留位移，跳动过程中与落定后都和缓存命中、上下文占用的数字保持同一水平线。开启系统的「减少动态效果」后，余额直接更新。
 - **会话粘性**：同一 Key、模型与 DSH 会话使用稳定的匿名标识，Responses 及 Chat 回退发送 `prompt_cache_key`，Anthropic Messages 发送 `metadata.user_id`。
 - **GPT 本地策略**：GPT-6.2 / 6.3 默认上下文 500K，其他已知 GPT 按目录值或 272K 水位；推理档位原值透传，覆盖值作为独立元数据显示，不改变模型名。支持的模型默认请求推理摘要，网关拒绝时自动降级为不带摘要的请求。
@@ -141,7 +141,7 @@
 
 - **操作系统**：Windows（需内置 PowerShell 以支持 CurrentUser DPAPI）、macOS 或 Linux
 - **运行时**：Node.js **≥ 22.19**（内置 `undici` 8 的下限，已写入 `package.json` 的 `engines`；建议 24 LTS）与 npm
-- **宿主版本**：当前最新 DSH 开发基线为 DeepSeek Harness `@deepseek-ai/dsh` **`0.3.0-rc.2`**。本项目不声明任何 DSH 版本兼容范围，不设置 `engines.dsh`，不声明 DSH 包的 `peerDependencies`，也不做宿主版本白名单校验；主要适配最新 DSH，不主动适配旧版本。
+- **宿主版本**：同时兼容桌面版 DSH DeepSeek Harness `@deepseek-ai/dsh` **`0.3.0-rc.5`** 与 Web UI 版 **`0.4.0-alpha.1`**。本项目不声明任何 DSH 版本兼容范围，不设置 `engines.dsh`，不声明 DSH 包的 `peerDependencies`，也不做宿主版本白名单校验；主要适配最新 DSH，不主动适配旧版本。
 
 ---
 

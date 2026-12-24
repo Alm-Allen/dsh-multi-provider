@@ -74,7 +74,7 @@ All notable changes to this package are recorded here.
 ### Changed
 
 - **WorkBuddy credential renewal.** Desktop CodeBuddy credentials are read-only to the plugin (no refresh or write-back); plugin-managed accounts share a per-account, per-generation single-flight renewal that only commits the current token generation. Account pool, check-in and adapter retries follow the shared flow.
-- **Composer balance tooltips.** WorkBuddy and MOSBRIDGE now use the DSH native Tooltip for their status-bar balance hints instead of the browser's default title bubble.
+- **Composer balance tooltips.** WorkBuddy and MOSSBRIDGE now use the DSH native Tooltip for their status-bar balance hints instead of the browser's default title bubble.
 
 ### Fixed
 
@@ -94,13 +94,13 @@ All notable changes to this package are recorded here.
 
 - **Provider catalog updates.** Ported the refreshed Alibaba Cloud Bailian Token Plan catalog (24 models, team-only and deprecated metadata, per-model reasoning ladders and budgets) and its `none` → `enable_thinking: false` mapping. Added Gemini Helium (`google/gemini-helium`) with `xhigh` support and updated its display name and capability tier.
 - **Sub2API DeepSeek prompt-cache fix.** Sub2API now sends `prompt_cache_key` only for OpenAI-family models on the Responses wire and stops sending the Chat `x-session-affinity` alias for DeepSeek, avoiding the gateway copying either into an unsupported DeepSeek `prompt_cache_key` field and returning HTTP 400.
-- **MOSBRIDGE balance display.** The MOSBRIDGE balance sits immediately to the right of the context-occupancy meter in the centred bottom status bar, with an equal-size hidden spacer keeping the other stats in their original positions. It uses a plain Lucide Coins icon plus currency symbol and balance amount, with no glass blur, gradient or shadow. Per-digit rolling is restored in the status bar and kept on the settings page: digit slots, currency symbols and punctuation share one line box, so the reading stays aligned while the digits turn and after they settle.
+- **MOSSBRIDGE balance display.** The MOSSBRIDGE balance sits immediately to the right of the context-occupancy meter in the centred bottom status bar, with an equal-size hidden spacer keeping the other stats in their original positions. It uses a plain Lucide Coins icon plus currency symbol and balance amount, with no glass blur, gradient or shadow. Per-digit rolling is restored in the status bar and kept on the settings page: digit slots, currency symbols and punctuation share one line box, so the reading stays aligned while the digits turn and after they settle.
 
 ## 1.53.2 - 2026-12-18
 
 ### Changed
 
-- **MOSBRIDGE balance.** The composer capsule and settings page now roll digits into view on first display. Subsequent refreshes animate only new or changed digits. Currency symbols and decimal points stay still, and the animation respects the system’s reduced-motion setting.
+- **MOSSBRIDGE balance.** The composer capsule and settings page now roll digits into view on first display. Subsequent refreshes animate only new or changed digits. Currency symbols and decimal points stay still, and the animation respects the system’s reduced-motion setting.
 - **Model names.** The model picker and settings now use consistent capitalization across all 28 provider lines, including `GPT-6.3-Astra`, `DeepSeek-V4.1-Flash 1214` and `Qwen`. Hover over a model in the settings checklist to see its original ID.
 - **Reasoning effort.** English effort labels now start with a capital letter, such as `Low`, `Medium`, `High` and `Xhigh`. Model IDs, effort values and saved selections are unchanged. No configuration changes are required.
 
@@ -108,8 +108,8 @@ All notable changes to this package are recorded here.
 
 ### Added
 
-- **MOSBRIDGE composer balance capsule.** A liquid-glass capsule to the left of the model selector shows the remaining MOSBRIDGE balance when that line is selected. It displays the balance reading as text without a refresh icon, exposes granted/used/stale details, refreshes only quota every five visible seconds without overlapping requests, and supports click-to-refresh.
-- **Provider protocol selection.** Sub2API, OpenCode Go, OpenCode Zen, MOSBRIDGE and WorkBuddy now offer line-level and per-account API protocol choices. Automatic routing remains the default; a manual choice is strict and does not fall back.
+- **MOSSBRIDGE composer balance capsule.** A liquid-glass capsule to the left of the model selector shows the remaining MOSSBRIDGE balance when that line is selected. It displays the balance reading as text without a refresh icon, exposes granted/used/stale details, refreshes only quota every five visible seconds without overlapping requests, and supports click-to-refresh.
+- **Provider protocol selection.** Sub2API, OpenCode Go, OpenCode Zen, MOSSBRIDGE and WorkBuddy now offer line-level and per-account API protocol choices. Automatic routing remains the default; a manual choice is strict and does not fall back.
 - **Codex Responses WebSocket and CLI version sync.** Codex main-turn requests use the official Responses WebSocket incremental transport with connection-lifecycle recovery, and the CLI version follows verified npm releases (0.177.4 audited default).
 - **WorkBuddy multi-protocol and quota updates.** The international deployment adds OpenAI Responses and Gemini Generate Content, prefers international accounts in mixed pools, shows CN credit expiry, and retries a bare 401 after renewal on another account before cooling the original one.
 - **Request compression for supported providers.** Large JSON requests to official endpoints on Codex, Claude, Claude API, ChatGPT API, OpenCode Go/Zen and Sub2API use gzip or zstd and retry as plain text when rejected.
@@ -153,8 +153,8 @@ All notable changes to this package are recorded here.
 
 ### Changed
 
-- **MOSBRIDGE display brand.** The existing `relayone` line now presents as
-  MOSBRIDGE in the hub, settings cards, provider names and errors. Its provider
+- **MOSSBRIDGE display brand.** The existing `relayone` line now presents as
+  MOSSBRIDGE in the hub, settings cards, provider names and errors. Its provider
   id, `/relayone/api` route, configuration keys, credential pool and storage
   names are unchanged; this is not a new provider line.
 - **Responses summaries and interrupted-stream recovery.** GPT routes that

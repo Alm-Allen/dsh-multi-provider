@@ -1,4 +1,4 @@
-import type { RelayOneCatalogDto } from '../../shared/relayone-contracts.ts'
+import type { RelayOneCatalogDto, RelayOneEndpointId } from '../../shared/relayone-contracts.ts'
 import { ScopedCatalogManager } from '../common/scoped-catalog-manager.ts'
 import {
   mergeRelayOneCatalog,
@@ -20,13 +20,14 @@ import {
   RELAYONE_PRICING_URL,
   relayOneHeaders,
   relayOneSafeDetail,
+  relayOneUrlAt,
 } from './types.ts'
 
 async function responseJson(response: Response, apiKey: string): Promise<unknown> {
   const raw = await response.text()
-  if (!response.ok) throw new Error('MOSBRIDGE catalog request failed (' + response.status + ')' + (raw ? ': ' + relayOneSafeDetail(raw, apiKey, 500) : '.'))
+  if (!response.ok) throw new Error('MOSSBRIDGE catalog request failed (' + response.status + ')' + (raw ? ': ' + relayOneSafeDetail(raw, apiKey, 500) : '.'))
   try { return JSON.parse(raw) as unknown }
-  catch { throw new Error('MOSBRIDGE catalog returned malformed JSON.') }
+  catch { throw new Error('MOSSBRIDGE catalog returned malformed JSON.') }
 }
 
 export interface RelayOneCatalogSnapshot {
@@ -39,6 +40,8 @@ export interface RelayOneCatalogSnapshot {
 
 export interface RelayOneCatalogManagerOptions {
   fetchFn?: typeof fetch
+  /** The selected endpoint; absent means the default one. */
+  endpoint?: () => Promise<RelayOneEndpointId | undefined>
   now?: () => number
   ttlMs?: number
   onChanged?: (entries: readonly RelayOneModelEntry[]) => void
@@ -68,14 +71,15 @@ export class RelayOneCatalogManager {
       ttlMs: options.ttlMs,
       onChanged: options.onChanged,
       fetchModels: async (credentials, fetchFn) => {
+        const endpoint = await options.endpoint?.()
         const [modelsResult, pricingResult] = await Promise.allSettled([
-          fetchFn(RELAYONE_MODELS_URL, { headers: relayOneHeaders(credentials.apiKey, false) }),
-          fetchFn(RELAYONE_PRICING_URL, { headers: { accept: 'application/json', 'user-agent': 'dsh-multi-provider' } }),
+          fetchFn(relayOneUrlAt(RELAYONE_MODELS_URL, endpoint), { headers: relayOneHeaders(credentials.apiKey, false) }),
+          fetchFn(relayOneUrlAt(RELAYONE_PRICING_URL, endpoint), { headers: { accept: 'application/json', 'user-agent': 'dsh-multi-provider' } }),
         ])
         if (modelsResult.status === 'rejected') throw modelsResult.reason
         const listing = await responseJson(modelsResult.value, credentials.apiKey)
         if (typeof listing !== 'object' || listing === null || !Array.isArray((listing as { data?: unknown }).data)) {
-          throw new Error('MOSBRIDGE model listing is missing its data array.')
+          throw new Error('MOSSBRIDGE model listing is missing its data array.')
         }
         let pricing: unknown = undefined
         if (pricingResult.status === 'fulfilled' && pricingResult.value.ok) {

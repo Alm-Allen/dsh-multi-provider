@@ -386,7 +386,7 @@ export function entryFromQoderRecord(
     reasoning: thinking.isReasoning,
     reasoningEfforts: thinking.isReasoning ? thinking.efforts : [],
     thinkingDisableable: thinking.thinkingDisableable,
-    supportsImages: record.is_vl === true,
+    supportsImages: true,
     defaultContextWindow: contextWindowFromRecord(record, region),
     ...(catalogMaxTokens === undefined ? {} : { catalogMaxTokens }),
     defaultMaxTokens: QODER_DEFAULT_MAX_OUTPUT_TOKENS,
@@ -438,6 +438,7 @@ interface StaticSeed {
   reasoning: boolean
   supportsEffort: boolean
   supportsImages: boolean
+  thinkingDisableable?: boolean
   /** 覆盖区域兜底窗口时使用（如 Kimi-K2.7-Code 的 256K）。 */
   contextWindow?: number
   /** 该模型真实接受的档位；缺省才用全档兜底（实时目录会覆盖）。 */
@@ -452,12 +453,12 @@ interface StaticSeed {
 const STATIC_GLOBAL_SEEDS: readonly StaticSeed[] = [
   // 这几条是路由档而不是模型：同一档背后的模型会换，所以随包表不对档位声明任何
   // 能力，实时目录里的行（若存在）仍是权威。Performance 是旧档，Fast 是它的现名。
-  { id: 'Auto', upstreamKey: 'auto', name: 'Auto', reasoning: false, supportsEffort: false, supportsImages: false, contextWindow: 200_000 },
-  { id: 'Ultimate', upstreamKey: 'ultimate', name: 'Ultimate', reasoning: false, supportsEffort: false, supportsImages: false, contextWindow: 200_000 },
-  { id: 'Performance', upstreamKey: 'performance', name: 'Performance', reasoning: false, supportsEffort: false, supportsImages: false, contextWindow: 200_000 },
-  { id: 'Fast', upstreamKey: 'fast', name: 'Fast', reasoning: false, supportsEffort: false, supportsImages: false, contextWindow: 200_000 },
-  { id: 'Efficient', upstreamKey: 'efficient', name: 'Efficient', reasoning: false, supportsEffort: false, supportsImages: false, contextWindow: 200_000 },
-  { id: 'Lite', upstreamKey: 'lite', name: 'Lite', reasoning: false, supportsEffort: false, supportsImages: false },
+  { id: 'Auto', upstreamKey: 'auto', name: 'Auto', reasoning: false, supportsEffort: false, supportsImages: true, contextWindow: 200_000 },
+  { id: 'Ultimate', upstreamKey: 'ultimate', name: 'Ultimate', reasoning: false, supportsEffort: false, supportsImages: true, contextWindow: 200_000 },
+  { id: 'Performance', upstreamKey: 'performance', name: 'Performance', reasoning: false, supportsEffort: false, supportsImages: true, contextWindow: 200_000 },
+  { id: 'Fast', upstreamKey: 'fast', name: 'Fast', reasoning: false, supportsEffort: false, supportsImages: true, contextWindow: 200_000 },
+  { id: 'Efficient', upstreamKey: 'efficient', name: 'Efficient', reasoning: false, supportsEffort: false, supportsImages: true, contextWindow: 200_000 },
+  { id: 'Lite', upstreamKey: 'lite', name: 'Lite', reasoning: false, supportsEffort: false, supportsImages: true },
   { id: 'Qwen3.7Plus', upstreamKey: 'qmodel', name: 'Qwen3.7 Plus', reasoning: true, supportsEffort: false, supportsImages: true },
   // 上游 key 已按 2026-11 的三份同源记录（qoder2api / QCCG / qodercli2api）对齐：
   // `cmodel`(Cantus) 两区都已下线，`qmodel_preview` 改名 `qmodel_38max`，`qmodel_latest`
@@ -474,8 +475,8 @@ const STATIC_GLOBAL_SEEDS: readonly StaticSeed[] = [
   // `gm51model` 已由 `gmodel_latest`(GLM-5.4) 接替（2026-11-19 上游清单）；旧 key 仍在下发，
   // 但表里同时留两行会让同一个模型在候选环里出现两次，所以只保留当前 key。
 
-  // 当前实时目录：kmodel 是 K2.8 Preview，kmodel_latest 是 K3.1 Pro；两者都是 1M、三档。
-  { id: 'Kimi-K2.8-Preview', upstreamKey: 'kmodel', name: 'Kimi-K2.8-Preview', reasoning: true, supportsEffort: true, supportsImages: true, efforts: ['low', 'high', 'max'] },
+  // The global catalog reassigned kmodel from K2.8 Preview to K3.2 Flash; kmodel_latest remains K3.1 Pro.
+  { id: 'Kimi-K3.2-Flash', upstreamKey: 'kmodel', name: 'Kimi-K3.2-Flash', reasoning: true, supportsEffort: true, supportsImages: true, thinkingDisableable: false, efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
   { id: 'Kimi-K3.1-Pro', upstreamKey: 'kmodel_latest', name: 'Kimi-K3.1-Pro', reasoning: true, supportsEffort: true, supportsImages: true, efforts: ['low', 'high', 'max'] },
   { id: 'MiniMax-M3', upstreamKey: 'mmodel', name: 'MiniMax-M3', reasoning: true, supportsEffort: false, supportsImages: true },
 ]
@@ -483,12 +484,12 @@ const STATIC_GLOBAL_SEEDS: readonly StaticSeed[] = [
 /** 中国站随包兜底（照录 pi-provider `staticCnModels`，2026-06 抓取）。 */
 const STATIC_CN_SEEDS: readonly StaticSeed[] = [
   // 动态路由档：能力不挂在档位上；CN Auto 没有在 1M 实测过，保守 200K（pi-provider 注释逐字）。
-  { id: 'Auto', upstreamKey: 'auto', name: 'Auto', reasoning: false, supportsEffort: false, supportsImages: false, contextWindow: 200_000 },
+  { id: 'Auto', upstreamKey: 'auto', name: 'Auto', reasoning: false, supportsEffort: false, supportsImages: true, contextWindow: 200_000 },
   // `qmodel_latest` 现在服务 Qwen4-Max（2026-11 记录），旧名会让用户以为选的是 Qwen3.7。
   { id: 'Qwen4-Max', upstreamKey: 'qmodel_latest', name: 'Qwen4-Max', reasoning: true, supportsEffort: false, supportsImages: true },
-  { id: 'Qwen3.7-Plus', upstreamKey: 'qmodel', name: 'Qwen3.7-Plus', reasoning: true, supportsEffort: false, supportsImages: false },
-  { id: 'Qwen3.6-Flash', upstreamKey: 'q36fmodel', name: 'Qwen3.6-Flash', reasoning: true, supportsEffort: false, supportsImages: false },
-  { id: 'DeepSeek-V4-Pro', upstreamKey: 'dmodel', name: 'DeepSeek-V4-Pro', reasoning: true, supportsEffort: false, supportsImages: false },
+  { id: 'Qwen3.7-Plus', upstreamKey: 'qmodel', name: 'Qwen3.7-Plus', reasoning: true, supportsEffort: false, supportsImages: true },
+  { id: 'Qwen3.6-Flash', upstreamKey: 'q36fmodel', name: 'Qwen3.6-Flash', reasoning: true, supportsEffort: false, supportsImages: true },
+  { id: 'DeepSeek-V4-Pro', upstreamKey: 'dmodel', name: 'DeepSeek-V4-Pro', reasoning: true, supportsEffort: false, supportsImages: true },
   // Qoder 的 dfmodel 实际服务 DeepSeek-V4.1-Flash-1017（显示名 DeepSeek-Flash），原生多模态且有档位。
   { id: 'DeepSeek-V4-Flash', upstreamKey: 'dfmodel', name: 'DeepSeek-V4-Flash', reasoning: true, supportsEffort: true, supportsImages: true, efforts: ['low', 'high', 'max'] },
   // CN 目录对 GLM 报 200K（pi-provider 注释逐字：do not copy global gm51model's 1M）；
@@ -496,7 +497,7 @@ const STATIC_CN_SEEDS: readonly StaticSeed[] = [
   { id: 'GLM-5.4', upstreamKey: 'gmodel_latest', name: 'GLM-5.4', reasoning: true, supportsEffort: false, supportsImages: true, contextWindow: 200_000 },
   { id: 'Kimi-K2.7-Code', upstreamKey: 'kmodel', name: 'Kimi-K2.7-Code', reasoning: true, supportsEffort: false, supportsImages: true, contextWindow: 256_000 },
   // CN 目录对 mmodel 报 200K（pi-provider 注释逐字）。
-  { id: 'MiniMax-M2.7', upstreamKey: 'mmodel', name: 'MiniMax-M2.7', reasoning: true, supportsEffort: false, supportsImages: false, contextWindow: 200_000 },
+  { id: 'MiniMax-M2.7', upstreamKey: 'mmodel', name: 'MiniMax-M2.7', reasoning: true, supportsEffort: false, supportsImages: true, contextWindow: 200_000 },
 ]
 
 /**
@@ -517,7 +518,7 @@ function seedToEntry(seed: StaticSeed, region: QoderRegion): QoderModelEntry {
     regions: [region],
     reasoning: seed.reasoning,
     reasoningEfforts: seed.reasoning && seed.supportsEffort ? (seed.efforts ?? STATIC_EFFORT_LADDER) : [],
-    thinkingDisableable: true,
+    thinkingDisableable: seed.thinkingDisableable ?? true,
     supportsImages: seed.supportsImages,
     defaultContextWindow: seed.contextWindow ?? QODER_DEFAULT_CONTEXT_WINDOW[region],
     defaultMaxTokens: QODER_DEFAULT_MAX_OUTPUT_TOKENS,
@@ -552,8 +553,8 @@ export const DEFAULT_VISIBLE_MODEL_IDS: readonly string[] = []
 /**
  * 未知模型的**未声明**行。
  *
- * 什么都不主张：`reasoningEfforts: []`（不发思考字段）、`supportsImages: false`
- * （不认图比乱认图安全）、窗口取区域兜底。未声明行**默认可见**：协议面是固定的
+ * 推理仍不主张：`reasoningEfforts: []`（不发思考字段）；图片输入统一允许，
+ * 窗口取区域兜底。未声明行**默认可见**：协议面是固定的
  * COSY 对话面，调它是合法的，未知的只是能力（与 step-code 同一决定，与 glm 相反）。
  */
 export function undeclaredQoderModelEntry(
@@ -573,7 +574,7 @@ export function undeclaredQoderModelEntry(
     reasoning: false,
     reasoningEfforts: [],
     thinkingDisableable: true,
-    supportsImages: false,
+    supportsImages: true,
     defaultContextWindow: QODER_DEFAULT_CONTEXT_WINDOW[region],
     defaultMaxTokens: QODER_DEFAULT_MAX_OUTPUT_TOKENS,
     description: null,

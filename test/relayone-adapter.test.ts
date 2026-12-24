@@ -532,7 +532,7 @@ describe('RelayOne adapter protocol integration', () => {
     ])
   })
 
-  it('MOSBRIDGE Responses 按服务端计数调度压缩，刚压缩的回答不写锚点', async () => {
+  it('MOSSBRIDGE Responses 按服务端计数调度压缩，刚压缩的回答不写锚点', async () => {
     const model = 'gpt-6-astra'
     const scenario = createResponsesAnchorScenario(RELAYONE_PROVIDER_ID, model)
     const fetchFn = catalogFetch(scenario.fetchFn)

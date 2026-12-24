@@ -70,7 +70,7 @@ describe('parseQoderModelListing', () => {
     expect(entries[0]).toMatchObject({
       id: 'Lite',
       upstreamKey: 'lite',
-      supportsImages: false,
+      supportsImages: true,
       reasoning: false,
       // 目录里的 1M 被收紧到可用的工作预算（见 model-catalog 的 capQoderContextWindow）。
       defaultContextWindow: 500_000,
@@ -126,12 +126,12 @@ describe('随包兜底表与未声明行', () => {
     expect(bundledQoderCatalog('cn')).toBe(QODER_MODEL_CATALOG_CN)
   })
 
-  it('未声明行什么都不主张：不发档位、不认图、窗口走区域兜底', () => {
+  it('未声明行不发档位、仍允许图片、窗口走区域兜底', () => {
     const entry = undeclaredQoderModelEntry('future-model', { region: 'cn' })
     expect(entry).toMatchObject({
       reasoning: false,
       reasoningEfforts: [],
-      supportsImages: false,
+      supportsImages: true,
       defaultContextWindow: 200_000,
     })
     expect(entry.hint).toContain('未声明模型')
@@ -359,7 +359,7 @@ describe('落盘快照必须带回档位梯子', () => {
     expect(restoredToggle!.reasoningEfforts).toEqual([])
     // 上游那条 toggle 形态没写 disabled：不可关闭这件事同样必须原样回读。
     expect(restoredToggle!.thinkingDisableable).toBe(false)
-    expect(restoredToggle!.supportsImages).toBe(false)
+    expect(restoredToggle!.supportsImages).toBe(true)
     expect(restoredToggle!.defaultContextWindow).toBe(200_000)
   })
 
@@ -378,5 +378,23 @@ describe('落盘快照必须带回档位梯子', () => {
     const [restored] = parsePersistedQoderModelEntries([persistedQoderModelRecord(entry!)], 'global')
     expect(restored!.thinkingDisableable).toBe(false)
     expect(restored!.reasoningEfforts).toEqual(['low', 'high'])
+  })
+})
+
+describe('Kimi K3.2 Flash 随包目录', () => {
+  it('认 Kimi-K3.2-Flash 的 kmodel 行，替代旧 Kimi-K2.8-Preview', () => {
+    const global = QODER_MODEL_CATALOG_GLOBAL
+    const k32Flash = global.find((entry) => entry.id === 'Kimi-K3.2-Flash')!
+    expect(k32Flash).toMatchObject({
+      upstreamKey: 'kmodel',
+      name: 'Kimi-K3.2-Flash',
+      reasoning: true,
+      supportsImages: true,
+      thinkingDisableable: false,
+      reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+      defaultContextWindow: 500_000,
+    })
+    expect(global.some((entry) => entry.id === 'Kimi-K2.8-Preview')).toBe(false)
+    expect(global.find((entry) => entry.id === 'Kimi-K3.1-Pro')?.upstreamKey).toBe('kmodel_latest')
   })
 })

@@ -191,7 +191,7 @@ export function ModelChecklist(props: {
 
 统一呈现在 40×40 圆角 tile 上（`--dsw-radius-md`；底色取平台的 `--dsw-alias-card-tile-fill`，令牌缺失时回落 `color-mix` 10%，两套主题都跟随）。单字标用同色系 700 字重字母。
 
-当前实现默认把每枚官方 logo 图片放进底砖边长 60% 的居中图稿盒（`.dsh-hub-brand-art`），统一 `object-fit: contain`，不裁切、无灰色底砖；图稿边界就是图稿盒。MOSBRIDGE 新 logo 的外轮廓只占自身 viewBox 约 90%，在 60% 盒里比相邻卡片偏小，因此这一格用 75% 图稿盒（`ProviderBrand.artRatio`），其余线路仍为 60%。深色模式只用 CSS 滤镜处理三张本身为深色的官方 logo（OpenDesign、GitHub Copilot、阿里云百炼，见 `ProviderBrand.darkFilter`），不是重画深色字形；WorkBuddy 用完整 App Store 图标，小米用公司官方橙底圆角 `mi` 标志。
+当前实现默认把每枚官方 logo 图片放进底砖边长 60% 的居中图稿盒（`.dsh-hub-brand-art`），统一 `object-fit: contain`，不裁切、无灰色底砖；图稿边界就是图稿盒。MOSSBRIDGE 新 logo 的外轮廓只占自身 viewBox 约 90%，在 60% 盒里比相邻卡片偏小，因此这一格用 75% 图稿盒（`ProviderBrand.artRatio`），其余线路仍为 60%。深色模式只用 CSS 滤镜处理三张本身为深色的官方 logo（OpenDesign、GitHub Copilot、阿里云百炼，见 `ProviderBrand.darkFilter`），不是重画深色字形；WorkBuddy 用完整 App Store 图标，小米用公司官方橙底圆角 `mi` 标志。
 
 ## 5. 交互细则（与实现一一对应）
 

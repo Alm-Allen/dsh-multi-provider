@@ -1,3 +1,4 @@
+import { collectRequestImageBlocks } from '../common/request-images.ts'
 import { LlmError, type ContentBlock, type GenerateOptions, type StreamChunk } from '../common/llm-compat.ts'
 import { isRecord } from '../common/json-utils.ts'
 import type { StreamActivity } from '../common/idle-watchdog.ts'
@@ -21,15 +22,14 @@ function workBuddyImageParts(
   accepted: boolean,
 ): Array<{ mediaType: string; data: string } | { unavailable: string }> {
   const out: Array<{ mediaType: string; data: string } | { unavailable: string }> = []
-  for (const block of content) {
-    if (block.type !== 'image') continue
+  for (const block of collectRequestImageBlocks(content)) {
     if (!accepted) {
       out.push({ unavailable: '[image omitted: the selected WorkBuddy model does not declare image input]' })
       continue
     }
-    const inline = imageBlockToInline(block as unknown as Record<string, unknown>, images)
+    const inline = imageBlockToInline(block, images)
     out.push(inline === undefined
-      ? { unavailable: unavailableImageText(block as unknown as Record<string, unknown>) }
+      ? { unavailable: unavailableImageText(block) }
       : { mediaType: inline.mediaType, data: inline.data })
   }
   return out
@@ -48,7 +48,7 @@ export function buildWorkBuddyResponsesRequest(
   return buildSharedOpenCodeResponsesRequest(
     normalized,
     images,
-    { supportsImages: entry.supportsImage, supportsTools: true, reasoningEfforts: entry.reasoningEfforts },
+    { supportsImages: true, supportsTools: true, reasoningEfforts: entry.reasoningEfforts },
     null,
     workBuddyImageParts,
     'workbuddy-subscription',

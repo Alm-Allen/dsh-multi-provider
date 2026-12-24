@@ -134,18 +134,34 @@ async function fixture(chat: (apiKey: string, calls: number) => Response, keys: 
 }
 
 describe('RelayOne manual key switching', () => {
-  it('fails on a rejected key instead of silently spending another', async () => {
+  it.each([401, 403])('keeps the selected key and its catalog usable after a %i', async (status) => {
+    let denied = true
     const f = await fixture(
-      (apiKey) => (apiKey === 'sk-dead' ? new Response('bad key', { status: 401 }) : chatResponse('from-good')),
-      ['sk-dead', 'sk-good'],
+      (apiKey) => {
+        if (apiKey === 'sk-selected' && denied) return new Response('upstream refused this request', { status })
+        return chatResponse('from-selected')
+      },
+      ['sk-selected', 'sk-good'],
     )
     await expect(collect(f.adapter.stream(turn()))).rejects.toThrow()
     // Only the selected key was tried. Retrying on the second one would spend an
     // account the user never chose, which is the behaviour this line lacks.
-    expect(f.presented).toEqual(['sk-dead'])
-    // The refusal is still recorded, so the card can explain what happened.
+    expect(f.presented).toEqual(['sk-selected'])
     const accounts = await f.pool.listAccounts()
-    expect(accounts.find(account => account.alias === 'MOSBRIDGE 账号 1')?.authStatus).toBe('invalid')
+    const selected = accounts.find(account => account.alias === 'MOSSBRIDGE 账号 1')!
+    expect(selected.authStatus).toBeUndefined()
+    expect(selected.authFailedReason).toBeUndefined()
+    expect((await f.pool.stableCredential())?.apiKey).toBe('sk-selected')
+    expect((await f.pool.getEffectiveCredential()).credentials.apiKey).toBe('sk-selected')
+    expect((await f.adapter.listModels()).map(model => model.id)).toContain('gpt-6-astra')
+
+    denied = false
+    f.presented.length = 0
+    const chunks = await collect(f.adapter.stream(turn()))
+    expect(chunks.filter(chunk => chunk.type === 'text-delta')).toEqual([
+      { type: 'text-delta', index: 0, text: 'from-selected' },
+    ])
+    expect(f.presented).toEqual(['sk-selected'])
   })
 
   it('serves the next request from the key the user switched to', async () => {
@@ -154,7 +170,7 @@ describe('RelayOne manual key switching', () => {
       ['sk-dead', 'sk-good'],
     )
     await expect(collect(f.adapter.stream(turn()))).rejects.toThrow()
-    const good = (await f.pool.listAccounts()).find(account => account.alias === 'MOSBRIDGE 账号 2')!
+    const good = (await f.pool.listAccounts()).find(account => account.alias === 'MOSSBRIDGE 账号 2')!
     await f.pool.switchTo(good.id)
     // The route's `use` action re-scopes the catalog, because a snapshot is
     // keyed by credential. Reproduce that here so the test exercises the switch
@@ -177,7 +193,7 @@ describe('RelayOne manual key switching', () => {
     await expect(collect(f.adapter.stream(turn()))).rejects.toThrow()
     expect(f.presented).toEqual(['sk-busy'])
     const accounts = await f.pool.listAccounts()
-    const busy = accounts.find(account => account.alias === 'MOSBRIDGE 账号 1')!
+    const busy = accounts.find(account => account.alias === 'MOSSBRIDGE 账号 1')!
     // The card draws the cooldown; the selection does not move by itself.
     expect(busy.cooldownUntil).toBeGreaterThan(Date.now())
     f.presented.length = 0

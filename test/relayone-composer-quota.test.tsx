@@ -60,7 +60,7 @@ describe('RelayOne composer quota facts', () => {
     const facts = selectRelayOneBadgeFacts(statusOf(quota()))!
     expect(facts.text).toBe('$1.500')
     expect(facts.level).toBe('normal')
-    expect(facts.tooltip).toContain('[MOSBRIDGE]')
+    expect(facts.tooltip).toContain('[MOSSBRIDGE]')
     expect(facts.tooltip).toContain('剩余 $1.500')
     expect(facts.tooltip).toContain('已用 $0.500')
     expect(facts.tooltip).toContain('授予 $2.000')

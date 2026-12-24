@@ -118,6 +118,7 @@ describe('RelayOne live catalog and protocol policy', () => {
     { id: 'step-5-preview', contextWindow: 1000000, maxOutputTokens: 64000, supportsImages: true, reasoningEfforts: ['low', 'medium', 'high'] },
     { id: 'swe-2', contextWindow: 128000, maxOutputTokens: 8192, supportsImages: false, reasoningEfforts: ['medium', 'high', 'max'] },
     { id: 'swe-2-flash', contextWindow: 128000, maxOutputTokens: 8192, supportsImages: false, reasoningEfforts: ['medium', 'high', 'max'] },
+    { id: 'kimi-k3.2-flash', contextWindow: 1048576, maxOutputTokens: 32768, supportsImages: true, reasoningEfforts: ['low', 'high', 'max'] },
   ])('publishes the vendor capabilities of $id', ({ id, endpoint, ...expected }) => {
     expect(liveEntry(id, endpoint)).toMatchObject(expected)
   })
@@ -129,6 +130,13 @@ describe('RelayOne live catalog and protocol policy', () => {
   ])('resolves proven gateway decorations on $id without rewriting the wire id', ({ id, endpoint, ...expected }) => {
     const resolved = liveEntry(id, endpoint)
     expect(resolved).toMatchObject({ id, ...expected })
+  })
+
+  it('resolves the Kimi K3.2 Flash gateway price decoration', () => {
+    expect(liveEntry('kimi-k3.2-flash (0.12x)')).toMatchObject({
+      id: 'kimi-k3.2-flash (0.12x)', contextWindow: 1_048_576, maxOutputTokens: 32_768,
+      supportsImages: true, reasoningEfforts: ['low', 'high', 'max'],
+    })
   })
 
   it.each([
@@ -144,7 +152,7 @@ describe('RelayOne live catalog and protocol policy', () => {
   it.each([
     'deepseek-v4.1-flash-1017', 'deepseek-v4.1-flash', 'deepseek-flash',
     'deepseek-v4-flash', 'deepseek-v4-flash-vision-exp', 'deepseek-v4-pro',
-  ])('records the MOSBRIDGE text-only restriction separately from vendor facts for %s', wireId => {
+  ])('records the MOSSBRIDGE text-only restriction separately from vendor facts for %s', wireId => {
     expect(resolveModelFacts(RELAYONE_PROVIDER_ID, wireId)).toMatchObject({
       wireId, canonicalId: wireId === 'deepseek-v4-pro' ? 'deepseek-v4-pro' : 'deepseek-flash',
       fields: {
@@ -355,7 +363,7 @@ describe('RelayOne OpenAI request mapping', () => {
     { endpoint: 'openai', build: buildRelayOneChatRequest, field: 'messages', textType: 'text' },
     { endpoint: 'openai-response', build: buildRelayOneResponsesRequest, field: 'input', textType: 'input_text' },
     { endpoint: 'anthropic', build: buildRelayOneAnthropicRequest, field: 'messages', textType: 'text' },
-  ])('omits resolved DeepSeek images while preserving user text on $endpoint', ({ endpoint, build, field, textType }) => {
+  ])('forwards resolved DeepSeek images while preserving user text on $endpoint', ({ endpoint, build, field, textType }) => {
     const model = 'free/deepseek-v4.1-flash-1017'
     const messages: Message[] = [{ role: 'user', content: [
       { type: 'text', text: 'describe' },
@@ -364,11 +372,9 @@ describe('RelayOne OpenAI request mapping', () => {
     const imageMap = new Map([['img1', { kind: 'inline' as const, mediaType: 'image/png', data: 'YWJj' }]])
     const body = build(options({ model, messages }), imageMap, liveEntry(model, endpoint), defaultRelayOneSettings())
     expect(body.model).toBe(model)
-    expect(body[field]).toEqual([{ role: 'user', content: [
-      { type: textType, text: 'describe' },
-      { type: textType, text: expect.stringContaining('image omitted') },
-    ] }])
-    expect(JSON.stringify(body)).not.toContain('YWJj')
+    expect(JSON.stringify(body[field])).toContain('describe')
+    expect(JSON.stringify(body[field])).toContain('YWJj')
+    expect(JSON.stringify(body)).not.toContain('image omitted')
 
     const visionModel = 'qwen4-max'
     const visionBody = build(options({ model: visionModel, messages }), imageMap, liveEntry(visionModel, endpoint), defaultRelayOneSettings())

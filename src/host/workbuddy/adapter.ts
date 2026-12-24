@@ -1,3 +1,4 @@
+import { appendImageRejectionGuidance } from '../common/image-input-guidance.ts'
 import { readStreamLines } from '../common/sse-reader.ts'
 import { fetchWithContextBudgetRecovery } from '../common/context-budget-fetch.ts'
 import { localizedProviderName } from '../common/i18n/index.ts'
@@ -45,7 +46,7 @@ import {
   maxOutputTokensFor,
   modelsForRegion,
   resolveWorkBuddyModel,
-  workBuddyModelSupportsImage,
+
   workBuddyReasoningEfforts,
   type WorkBuddyModelEntry,
 } from './model-catalog.ts'
@@ -397,7 +398,7 @@ export class WorkBuddyAdapter extends LlmAdapter {
         // No `description`: the other four routes advertise a name only, and a
         // description here made the shared composer model picker show a second
         // capability line for this route alone.
-        inputModalities: model.supportsImage ? ['text', 'image'] as const : ['text'] as const,
+        inputModalities: ['text', 'image'] as const,
       }))
   }
 
@@ -424,7 +425,7 @@ export class WorkBuddyAdapter extends LlmAdapter {
       provider,
       id: modelId,
       name: entry.id === modelId ? entry.name : modelId,
-      inputModalities: entry.supportsImage ? ['text', 'image'] : ['text'],
+      inputModalities: ['text', 'image'],
       context: { contextWindow: contextWindow || DEFAULT_CONTEXT_WINDOW },
       ...outputReservation(contextWindow || DEFAULT_CONTEXT_WINDOW, reservedOutputTokens),
       // No `systemPromptUpdate: 'in-history'`: the wire carries the system
@@ -1377,8 +1378,9 @@ export function classifyFailure(
     )
   }
 
+  const failure = `${PROVIDER_NAME} API error (${status}): ${detail || 'No response'}`
   return new LlmError(
-    `${PROVIDER_NAME} API error (${status}): ${detail || 'No response'}`,
+    isHttpContextOverflow(status, detail) ? failure : appendImageRejectionGuidance(failure, status, detail),
     isHttpContextOverflow(status, detail) ? CONTEXT_OVERFLOW_CODE : 'PROVIDER_ERROR',
     { status },
   )

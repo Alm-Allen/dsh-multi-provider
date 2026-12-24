@@ -174,7 +174,7 @@ export interface GlmOpenAiModelRoute {
  */
 export const UNDECLARED_MODEL_ROUTE: GlmOpenAiModelRoute = {
   reasoningEfforts: [],
-  supportsImages: false,
+  supportsImages: true,
 }
 
 // ---------------------------------------------------------------------------

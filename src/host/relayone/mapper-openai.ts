@@ -127,7 +127,7 @@ export function buildRelayOneResponsesRequest(
       ? relayOneReplayOutputItems(message, { provider: 'relayone', model: options.model })?.filter(item => item.type !== 'compaction'
         || (nativeCompaction !== null && index === nativeCompaction.index)) ?? null
       : null
-    const content = responseMessageContent(message, images, entry.supportsImages)
+    const content = responseMessageContent(message, images, true)
     const hasReplayText = replay?.some(item => item.type === 'message' && Array.isArray(item.content) && item.content.some(part => {
       if (!isRelayOneRecord(part)) return false
       const text = part.type === 'output_text' ? relayOneString(part.text)
@@ -235,7 +235,7 @@ export function buildRelayOneChatRequest(
       if (content !== '' || toolCalls.length > 0 || replayReasoning !== null) messages.push({ role: 'assistant', content, ...(toolCalls.length > 0 ? { tool_calls: toolCalls } : {}), ...(replayReasoning === null ? {} : { reasoning_content: replayReasoning }) })
       continue
     }
-    messages.push({ role: 'user', content: chatContent(message, images, entry.supportsImages) })
+    messages.push({ role: 'user', content: chatContent(message, images, true) })
   }
   const tools = (options.tools ?? []).map(tool => ({
     type: 'function', function: { name: tool.name, description: tool.description, parameters: stripMetaSchema(tool.parameters) },
@@ -322,7 +322,7 @@ function chatToolKey(raw: Record<string, unknown>, position: number): string {
 }
 export function feedRelayOneChatPayload(state: RelayOneChatStreamState, payload: unknown): StreamChunk[] {
   if (state.finished || !isRelayOneRecord(payload)) return []
-  if (isRelayOneRecord(payload.error)) throw new LlmError(relayOneString(payload.error.message) ?? 'MOSBRIDGE returned an in-band error.', 'PROVIDER_ERROR')
+  if (isRelayOneRecord(payload.error)) throw new LlmError(relayOneString(payload.error.message) ?? 'MOSSBRIDGE returned an in-band error.', 'PROVIDER_ERROR')
   const usage = parseChatUsage(payload.usage)
   if (usage !== null) { state.sawUsage = true; state.usage = usage }
   const choices = Array.isArray(payload.choices) ? payload.choices : []
@@ -377,14 +377,14 @@ export function closeRelayOneChatStream(state: RelayOneChatStreamState): StreamC
   for (const tool of state.tools.values()) {
     if (!tool.started) continue
     if (!relayOneValidArguments(tool.arguments) || tool.name === '') {
-      throw new LlmError('MOSBRIDGE returned invalid JSON arguments for tool ' + (tool.name || '(unnamed)') + '.', 'INVALID_TOOL_ARGUMENTS')
+      throw new LlmError('MOSSBRIDGE returned invalid JSON arguments for tool ' + (tool.name || '(unnamed)') + '.', 'INVALID_TOOL_ARGUMENTS')
     }
     validTools += 1
     out.push({ type: 'block-end', index: tool.index, block: { type: 'tool-call', id: toToolCallId(tool.id), name: tool.name, arguments: tool.arguments || '{}' } })
   }
   if (state.sawUsage && state.usage !== null) out.push({ type: 'usage', usage: state.usage })
   const reason = state.finishReason === 'length' ? { kind: 'max-tokens' as const }
-    : state.finishReason === 'content_filter' ? { kind: 'error' as const, failure: { message: 'MOSBRIDGE content filter stopped the response.', code: 'CONTENT_FILTER' } }
+    : state.finishReason === 'content_filter' ? { kind: 'error' as const, failure: { message: 'MOSSBRIDGE content filter stopped the response.', code: 'CONTENT_FILTER' } }
       : validTools > 0 || state.finishReason === 'tool_calls' ? { kind: 'tool-calls' as const } : { kind: 'stop' as const }
   out.push({ type: 'finish', reason, replayState: { response: { provider: 'relayone', protocol: 'openai-chat' } } })
   return out
@@ -397,9 +397,9 @@ export function processRelayOneChatLine(line: string, state: RelayOneChatStreamS
   if (data === '') return []
   if (data === '[DONE]') { state.sawDone = true; return closeRelayOneChatStream(state) }
   const parsed = relayOneSafeJson(data)
-  if (!isRelayOneRecord(parsed)) throw new LlmError('MOSBRIDGE returned malformed streaming JSON.', 'PROTOCOL_ERROR')
+  if (!isRelayOneRecord(parsed)) throw new LlmError('MOSSBRIDGE returned malformed streaming JSON.', 'PROTOCOL_ERROR')
   return feedRelayOneChatPayload(state, parsed)
 }
 export function assertRelayOneChatStreamComplete(state: RelayOneChatStreamState): void {
-  if (!state.sawDone && state.finishReason === null) throw new LlmError('MOSBRIDGE chat stream ended before its terminal event.', 'PROTOCOL_ERROR')
+  if (!state.sawDone && state.finishReason === null) throw new LlmError('MOSSBRIDGE chat stream ended before its terminal event.', 'PROTOCOL_ERROR')
 }

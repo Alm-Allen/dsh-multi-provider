@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type {
   RelayOneAccountAction,
   RelayOneConnectionDto,
+  RelayOneEndpointId,
   RelayOneProtocol,
   RelayOneReasoningEffort,
   RelayOneSettingsUpdateDto,
@@ -49,6 +50,12 @@ export function useRelayOneSection({ onModelChange }: RelayOneSectionProps = {})
     } catch (cause) { setError(messageOf(cause)); throw cause }
     finally { setBusy(null) }
   }, [adopt, onModelChange])
+  const setEndpoint = useCallback(async (endpoint: RelayOneEndpointId) => {
+    // The shown latency belongs to the address being left.
+    setConnection(null)
+    await update({ endpoint }, 'endpoint')
+    onModelChange?.()
+  }, [onModelChange, update])
   /**
    * Add one key to the pool.
    *
@@ -139,6 +146,7 @@ export function useRelayOneSection({ onModelChange }: RelayOneSectionProps = {})
     setContextDraft: (id: string, draft: string) => setContextDrafts(current => ({ ...current, [id]: draft })),
     accountAction, testKey,
     saveKey, removeKey, testConnection, refreshCatalog, update, toggleModel, setAllModels,
+    setEndpoint,
     saveContextWindow, resetContextWindow, resetAllContextWindows,
     setProtocol: (protocol: ProtocolMode<RelayOneProtocol>) => update({ protocol }, 'protocol'),
     setAccountProtocol: (accountId: string, protocol: AccountProtocolMode<RelayOneProtocol>) => update({ accountProtocols: { [accountId]: protocol } }, 'protocol:' + accountId),

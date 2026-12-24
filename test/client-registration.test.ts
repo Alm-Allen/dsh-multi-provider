@@ -279,7 +279,7 @@ describe('client registration', () => {
     }
   })
 
-  it('contributes the subscription hub as the 代理 global panel and the MOSBRIDGE composer balance slot', () => {
+  it('contributes the subscription hub as the 代理 global panel and the MOSSBRIDGE composer balance slot', () => {
     const injectedSlots: string[] = []
     const registrations: Array<Record<string, unknown>> = []
     const slotComponents: Array<{ name: unknown; component: unknown }> = []
@@ -321,7 +321,7 @@ describe('client registration', () => {
     expect(localeNamespaces).toContain('dsh-claude-api')
     expect(document.getElementById('dsh-claude-api-settings-style')).not.toBeNull()
 
-    // MOSBRIDGE, WorkBuddy and Qwen balances sit in the ambient status-bar dock next
+    // MOSSBRIDGE, WorkBuddy and Qwen balances sit in the ambient status-bar dock next
     // to activity and usage; the only remaining toolbar contribution is Vercel's quota.
     expect(injectedSlots).toEqual(['main', 'sidebar.panellist', 'conversation.composer.dock', 'conversation.composer.dock', 'conversation.composer.dock', 'conversation.input.right'])
     // The hub is a global panel reached from the sidebar: its id is shared by
@@ -552,7 +552,7 @@ describe('client registration', () => {
       // The opening screen groups enabled lines first, then a three-column directory.
       const cards = [...container.querySelectorAll<HTMLElement>('.dsh-hub-card')]
       const cardName = (card: HTMLElement): string | undefined => card.querySelector('.dsh-hub-card-name, .dsh-hub-directory-name')?.textContent ?? undefined
-      const allNames = ['ChatGPT', 'Command Code', 'Kimi Code', 'MiniMax Code', 'GLM（ZCode 账号）', 'Claude', 'Claude API', 'Ollama', 'Step Code（Step Plan 订阅）', 'Cline Pass', 'Qoder（订阅）', 'OpenDesign', 'WorkBuddy', 'Qwen Token Plan（千问）', 'MOSBRIDGE', 'OpenCode Go（订阅）', 'LongCat', '千帆 Token Plan（百度）', 'Xiaomi MiMo Token Plan（小米）', '腾讯 TokenHub（Token Plan）', '阿里云百炼（Token Plan）', '火山方舟（Ark 套餐）', 'OpenCode Zen', 'GitHub Copilot（订阅）', 'Sub2API', 'ChatGPT API', 'Grok', '华为云 CodeArts（码道）', 'Vercel Token Pass', 'Composio Sandbox（实验）']
+      const allNames = ['ChatGPT', 'Command Code', 'Kimi Code', 'MiniMax Code', 'GLM（ZCode 账号）', 'Claude', 'Claude API', 'Ollama', 'Step Code（Step Plan 订阅）', 'Cline Pass', 'Qoder（订阅）', 'OpenDesign', 'WorkBuddy', 'Qwen Token Plan（千问）', 'MOSSBRIDGE', 'OpenCode Go（订阅）', 'LongCat', '千帆 Token Plan（百度）', 'Xiaomi MiMo Token Plan（小米）', '腾讯 TokenHub（Token Plan）', '阿里云百炼（Token Plan）', '火山方舟（Ark 套餐）', 'OpenCode Zen', 'GitHub Copilot（订阅）', 'Sub2API', 'ChatGPT API', 'Grok', '华为云 CodeArts（码道）', 'Vercel Token Pass', 'Composio Sandbox（实验）']
       expect(new Set(cards.map(cardName))).toEqual(new Set(allNames))
       expect(container.querySelectorAll('.dsh-hub-active-grid .dsh-hub-card')).toHaveLength(TAB_IDS.length)
       expect(container.querySelectorAll('.dsh-hub-directory .dsh-hub-card')).toHaveLength(HUB_PROVIDERS.length - TAB_IDS.length)

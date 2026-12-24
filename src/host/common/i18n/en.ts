@@ -168,7 +168,7 @@ export const en: Record<HostLocaleKey, string> = {
   'glm.notSignedIn': 'No {provider} account is signed in yet.',
 
   'provider.qianwen-token-plan': 'Qwen Token Plan',
-  'provider.relayone': 'MOSBRIDGE',
+  'provider.relayone': 'MOSSBRIDGE',
   'provider.claude-api': 'Claude API',
   'provider.opencode-go': 'OpenCode Go (Subscription)',
   'provider.copilot': 'GitHub Copilot (Subscription)',

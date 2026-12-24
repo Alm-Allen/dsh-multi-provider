@@ -38,7 +38,7 @@
 │   │   ├── workbuddy/            # WorkBuddy 线路
 │   │   ├── ollama/               # Ollama Cloud 线路
 │   │   ├── qianwen-token-plan/   # Qwen Token Plan：单 Key、显式缓存与密文思考回放
-│   │   ├── relayone/             # MOSBRIDGE：动态分组、三协议、Key 号池（手动切换）
+│   │   ├── relayone/             # MOSSBRIDGE：动态分组、三协议、Key 号池（手动切换）
 │   │   ├── opencode-go/          # OpenCode Go：多 Key 号池、四协议面、额度窗口
 │   │   ├── copilot/              # GitHub Copilot 订阅线路
 │   │   ├── grok/                 # Grok 线路（媒体工具不导入）
@@ -150,7 +150,7 @@
 
 ## 6. DSH 兼容边界
 
-当前开发与实测基线是 `@deepseek-ai/dsh` `0.3.0-rc.2`。`package.json` 不声明 `engines.dsh`，DSH 各包的 `peerDependencies` 统一写成 `*`（表示由宿主提供），不维护版本白名单，也不为旧代际新增分支。
+当前兼容目标是桌面版 DSH `@deepseek-ai/dsh` `0.3.0-rc.5` 与 Web UI 版 `0.4.0-alpha.1`。`package.json` 不声明 `engines.dsh`，DSH 各包的 `peerDependencies` 统一写成 `*`（表示由宿主提供），不维护版本白名单，也不为旧代际新增分支。
 
 仍然保留的结构归一化层有三处，改版本敏感代码时要知道它们在做什么：
 
@@ -190,7 +190,7 @@ npm pack --dry-run
 - **严禁 UTF-8 BOM**：`test/package-integrity.test.ts` 会扫描 `package.json`、源码与核心文档，确保不含 BOM 字节头，并校验 `src/compat.ts` 的 `PLUGIN_VERSION` 与 `package.json` 的 `version` 一致。
 - **发版前清理陈旧产物**：`tsc -b` 与 `tsdown` 默认增量输出到 `lib/`，已删除源码残留的 `.d.ts` 会留在原处。正式发布前按 `.dsh/skills/release-plugin/SKILL.md` 做干净构建核对，严禁对可能含目录联接（junction / symlink）的树执行盲目递归删除。
 
-### MOSBRIDGE 动态目录
+### MOSSBRIDGE 动态目录
 
 `src/host/relayone/catalog-manager.ts` 把本地快照恢复与网络刷新分离。快照名含 Key 的 SHA-256 指纹；`model-catalog.ts` 合并 live 可用性与公开协议/分组元数据。adapter 在 `prepareCall` 绑定同一次目录解析出的模型与协议，避免选择器和请求使用不同目录。
 

@@ -42,3 +42,38 @@ describe('DeepSeek V4.1 Flash 1214 model facts', () => {
     expect(resolveModelCapabilityTier('deepseek-v4.1-flash-eco-1214', 'opendesign')).toBe('standard')
   })
 })
+
+describe('Kimi K3.2 Flash gateway model facts', () => {
+  it('records the 2026-12-23 K3.2 Flash gateway rows with route-specific limits and ladders', () => {
+    const go = resolveModelFacts('opencode-go', 'kimi-k3.2-flash')
+    expect(go?.asOf).toBe('2026-12-23')
+    expect(go?.canonicalId).toBe('moonshotai/kimi-k3.2-flash')
+    expect(go?.fields.contextWindowTokens?.value).toBe(1_048_576)
+    expect(go?.fields.maxOutputTokens?.value).toBe(1_048_576)
+    expect(go?.fields.reasoningEfforts?.value).toEqual(['low', 'high', 'max'])
+    expect(go?.fields.defaultReasoningEffort?.value).toBe('high')
+    expect(go?.fields.inputModalities?.value).toEqual(['text', 'image', 'video'])
+
+    const qoder = resolveModelFacts('qoder', 'Kimi-K3.2-Flash')
+    expect(qoder?.identity).toBe('exact')
+    expect(qoder?.fields.contextWindowTokens?.value).toBe(1_000_000)
+    expect(qoder?.fields.maxOutputTokens?.status).toBe('not-disclosed')
+    expect(qoder?.fields.reasoningEfforts?.value).toEqual(['low', 'medium', 'high', 'xhigh', 'max'])
+    expect(qoder?.fields.inputModalities?.value).toEqual(['text', 'image'])
+
+    const workbuddy = resolveModelFacts('workbuddy-subscription', 'kimi-k3.2-flash')
+    expect(workbuddy?.identity).toBe('exact')
+    expect(workbuddy?.fields.contextWindowTokens?.value).toBe(1_000_000)
+    expect(workbuddy?.fields.maxOutputTokens?.value).toBe(128_000)
+    expect(workbuddy?.fields.reasoningEfforts?.value).toEqual(['low', 'medium', 'high', 'xhigh', 'max'])
+    expect(workbuddy?.fields.defaultReasoningEffort?.value).toBe('high')
+    expect(workbuddy?.fields.inputModalities?.value).toEqual(['text', 'image'])
+
+    const relay = resolveModelFacts('relayone', 'kimi-k3.2-flash')
+    expect(relay?.identity).toBe('exact')
+    expect(relay?.fields.contextWindowTokens?.value).toBe(1_048_576)
+    expect(relay?.fields.maxOutputTokens?.status).toBe('not-disclosed')
+    expect(relay?.fields.reasoningEfforts?.value).toEqual(['low', 'high', 'max'])
+    expect(relay?.fields.inputModalities?.value).toEqual(['text', 'image'])
+  })
+})

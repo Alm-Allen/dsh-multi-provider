@@ -22,7 +22,7 @@ DeepSeek Harness 的多订阅接入插件，插件管理页显示名为 **第三
 | `workbuddy-subscription` | WorkBuddy（CodeBuddy 订阅） | OpenAI `/v2/chat`，国区 Claude 走 `/v1/messages` | `/workbuddy/api` | 有 |
 | `ollama` | Ollama | Native `/api/chat` + OpenAI `/v1/chat` | `/ollama/api` | 有 |
 | `qianwen-token-plan` | Qwen Token Plan（千问） | OpenAI Chat | `/qianwen-token-plan/api` | 无 |
-| `relayone` | MOSBRIDGE | Responses / Chat / Anthropic Messages | `/relayone/api` | 有 |
+| `relayone` | MOSSBRIDGE | Responses / Chat / Anthropic Messages | `/relayone/api` | 有 |
 | `opencode-go` | OpenCode Go（订阅） | Chat / Responses / Messages / Gemini（按模型） | `/opencode-go/api` | 有 |
 | `copilot` | GitHub Copilot（订阅） | OpenAI Chat / Responses | `/copilot/api` | 有 |
 | `grok` | Grok | Chat / Responses（按目录），Imagine 媒体工具不导入 | `/grok/api` | 有 |
@@ -92,4 +92,4 @@ DeepSeek Harness 的多订阅接入插件，插件管理页显示名为 **第三
 
 - `../deepseek-harness` —— 官方 DSH 源码，查宿主接缝直接翻这里，不要去拆 asar。
 - `../dsh-chatgpt-subscription` —— 裁剪来源，拉上游改动从这里 diff。
-- 不声明 `engines.dsh`，DSH 各包的 `peerDependencies` 统一用 `*`（表示由宿主提供），不设版本白名单，DSH 更新不会因兼容声明被拒绝；当前开发与实测基线为 `@deepseek-ai/dsh` `0.3.0-rc.2`，客户端运行在 React 19。中段 `role: 'system'` 消息留在原位（转成 `<system-reminder>` user 回合），只有前导连续 system 才折进顶部系统提示；图片请求目标同时给出 `maxBytes` 与 `maxImageBytes` / `imageTargetBytes` 两代字段。
+- 不声明 `engines.dsh`，DSH 各包的 `peerDependencies` 统一用 `*`（表示由宿主提供），不设版本白名单，DSH 更新不会因兼容声明被拒绝；当前兼容目标为桌面版 DSH `@deepseek-ai/dsh` `0.3.0-rc.5` 与 Web UI 版 `0.4.0-alpha.1`，客户端运行在 React 19。中段 `role: 'system'` 消息留在原位（转成 `<system-reminder>` user 回合），只有前导连续 system 才折进顶部系统提示；图片请求目标同时给出 `maxBytes` 与 `maxImageBytes` / `imageTargetBytes` 两代字段。

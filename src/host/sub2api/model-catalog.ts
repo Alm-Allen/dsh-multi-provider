@@ -280,7 +280,7 @@ export function sub2ApiModelOptions(entries: readonly Sub2ApiModelEntry[], setti
       contextWindow,
       defaultContextWindow: entry.contextWindow,
       maxOutputTokens: entry.maxOutputTokens,
-      supportsImages: entry.supportsImages,
+      supportsImages: true,
       reasoningEfforts: [...entry.reasoningEfforts],
       defaultReasoningEffort: entry.defaultReasoningEffort,
       vendor: entry.vendor,

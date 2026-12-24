@@ -21,7 +21,7 @@ import { toReasoningEffort } from '../common/reasoning-efforts.ts'
 import { formatModelDisplayName } from '../../shared/model-display-name.ts'
 import { fetchWithPrefixCoordination, PrefixRequestCoordinator } from '../common/prefix-request-coordinator.ts'
 import { sharedPrefixGroupKey, withStaticPrefixOrdering } from '../common/prefix-stability.ts'
-import { requestImageTargetOrOriginal } from '../common/request-images.ts'
+import { MAX_REQUEST_IMAGE_BYTES, offloadOldestRequestImages, requestImageTargetOrOriginal, resolveRequestImages, type AttachmentImageReader } from '../common/request-images.ts'
 import { retryAfterMs } from '../wire-auth.ts'
 import { SessionEffortMemory } from '../common/session-effort-memory.ts'
 import { CopilotAccountPool } from './account-pool.ts'
@@ -74,6 +74,7 @@ export function copilotGuardedFetch(
 
 export interface CopilotAdapterOptions {
   fetchFn?: typeof fetch
+  attachments?: AttachmentImageReader
   catalog?: () => readonly CopilotModelRecord[]
   catalogSource?: () => 'live' | 'snapshot' | 'fallback'
   sessions?: CopilotSessionTokenCache
@@ -123,7 +124,7 @@ export class CopilotAdapter extends LlmAdapter {
       provider: provider ?? PROVIDER_ID,
       id: model.id,
       name: formatModelDisplayName(model.name),
-      inputModalities: model.supportsImages ? ['text', 'image'] : ['text'],
+      inputModalities: ['text', 'image'],
     }))
   }
 
@@ -140,7 +141,7 @@ export class CopilotAdapter extends LlmAdapter {
       provider,
       id: model,
       name: entry.name,
-      inputModalities: entry.supportsImages ? ['text', 'image'] : ['text'],
+      inputModalities: ['text', 'image'],
       toolUpdate: 'in-history',
       context: { contextWindow },
       ...outputReservation(contextWindow, entry.maxOutputTokens),
@@ -179,7 +180,9 @@ export class CopilotAdapter extends LlmAdapter {
     const effectiveEffort = requested !== null && isCopilotReasoningEffort(requested) && entry.reasoningEfforts.includes(requested)
       ? requested
       : null
-    const projectedMessages = projectDshMessages(normalized.messages)
+    const resolvedImages = await resolveRequestImages(normalized, this.options.attachments, signal)
+    const requestOptions = offloadOldestRequestImages(normalized, MAX_REQUEST_IMAGE_BYTES, resolvedImages)
+    const projectedMessages = projectDshMessages(requestOptions.messages, resolvedImages)
     const topSystem = typeof normalized.system === 'string' ? normalized.system.trim() : ''
     // 顶部系统提示不是消息数组的一员；chat-completions 只有 role:'system' 这一种装法。
     if (topSystem !== '' && projectedMessages[0]?.role !== 'system') {

@@ -96,7 +96,7 @@ export function buildRelayOneAnthropicRequest(
       const text = relayOneTextOf(message.content.filter(block => block.type === 'text' || block.type === 'reasoning'))
       if (text !== '') content.push({ type: 'text', text })
     }
-    for (const image of relayOneImageParts(message.content, images, entry.supportsImages)) {
+    for (const image of relayOneImageParts(message.content, images, true)) {
       if ('unavailable' in image) content.push({ type: 'text', text: image.unavailable })
       else content.push({ type: 'image', source: { type: 'base64', media_type: image.mediaType, data: image.data } })
     }
@@ -180,7 +180,7 @@ function closeAnthropicTool(state: RelayOneAnthropicStreamState, contentIndex: n
   if (tool === undefined) return []
   state.tools.delete(contentIndex)
   if (!relayOneValidArguments(tool.arguments) || tool.name === '') {
-    throw new LlmError('MOSBRIDGE returned invalid JSON arguments for tool ' + (tool.name || '(unnamed)') + '.', 'INVALID_TOOL_ARGUMENTS')
+    throw new LlmError('MOSSBRIDGE returned invalid JSON arguments for tool ' + (tool.name || '(unnamed)') + '.', 'INVALID_TOOL_ARGUMENTS')
   }
   const args = tool.arguments || '{}'
   const parsed = relayOneSafeJson(args)
@@ -242,9 +242,9 @@ export function closeRelayOneAnthropicStream(state: RelayOneAnthropicStreamState
   const reason = state.finishReason === 'max_tokens' || state.finishReason === 'model_context_window_exceeded'
     ? { kind: 'max-tokens' as const }
     : state.finishReason === 'refusal' || state.finishReason === 'sensitive'
-      ? { kind: 'error' as const, failure: { message: state.stopExplanation ?? 'MOSBRIDGE Claude declined to respond.', code: 'PROVIDER_ERROR' } }
+      ? { kind: 'error' as const, failure: { message: state.stopExplanation ?? 'MOSSBRIDGE Claude declined to respond.', code: 'PROVIDER_ERROR' } }
       : state.finishReason === 'schema_enforcement_failed'
-        ? { kind: 'error' as const, failure: { message: state.stopExplanation ?? 'MOSBRIDGE Claude response failed schema enforcement (stop_reason: schema_enforcement_failed).', code: 'PROVIDER_ERROR' } }
+        ? { kind: 'error' as const, failure: { message: state.stopExplanation ?? 'MOSSBRIDGE Claude response failed schema enforcement (stop_reason: schema_enforcement_failed).', code: 'PROVIDER_ERROR' } }
         : state.hasToolCall || state.finishReason === 'tool_use' ? { kind: 'tool-calls' as const } : { kind: 'stop' as const }
   out.push({
     type: 'finish', reason,
@@ -253,14 +253,14 @@ export function closeRelayOneAnthropicStream(state: RelayOneAnthropicStreamState
   return out
 }
 export function assertRelayOneAnthropicStreamComplete(state: RelayOneAnthropicStreamState): void {
-  if (!state.sawMessageStop) throw new LlmError('MOSBRIDGE Anthropic stream ended before message_stop.', 'PROTOCOL_ERROR')
+  if (!state.sawMessageStop) throw new LlmError('MOSSBRIDGE Anthropic stream ended before message_stop.', 'PROTOCOL_ERROR')
 }
 export function feedRelayOneAnthropicPayload(state: RelayOneAnthropicStreamState, event: unknown): StreamChunk[] {
   if (state.finished || !isRelayOneRecord(event)) return []
   const type = relayOneString(event.type)
   if (type === 'error') {
     const error = isRelayOneRecord(event.error) ? event.error : event
-    throw new LlmError(relayOneString(error.message) ?? 'MOSBRIDGE Anthropic stream failed.', 'PROVIDER_ERROR')
+    throw new LlmError(relayOneString(error.message) ?? 'MOSSBRIDGE Anthropic stream failed.', 'PROVIDER_ERROR')
   }
   if (type === 'message_start') {
     state.sawMessageStart = true
@@ -367,6 +367,6 @@ export function processRelayOneAnthropicLine(line: string, state: RelayOneAnthro
   const data = trimmed.slice(5).trim()
   if (data === '' || data === '[DONE]') return []
   const parsed = relayOneSafeJson(data)
-  if (!isRelayOneRecord(parsed)) throw new LlmError('MOSBRIDGE returned malformed Anthropic streaming JSON.', 'PROTOCOL_ERROR')
+  if (!isRelayOneRecord(parsed)) throw new LlmError('MOSSBRIDGE returned malformed Anthropic streaming JSON.', 'PROTOCOL_ERROR')
   return feedRelayOneAnthropicPayload(state, parsed)
 }

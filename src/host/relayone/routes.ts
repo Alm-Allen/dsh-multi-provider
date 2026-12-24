@@ -2,11 +2,14 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { isSameOriginMutation } from '../common/same-origin.ts'
 import {
+  RELAYONE_DEFAULT_ENDPOINT,
   RELAYONE_PROVIDER_ID,
   RELAYONE_PROTOCOLS,
   RELAYONE_ROUTE_PREFIX,
+  isRelayOneEndpointId,
   isRelayOneReasoningEffort,
   type RelayOneAccountAction,
+  type RelayOneEndpointId,
   type RelayOneQuotaStatusDto,
   type RelayOneSettingsUpdateDto,
   type RelayOneStatusDto,
@@ -27,7 +30,7 @@ import {
 } from './token-store.ts'
 import { testRelayOneConnection } from './client.ts'
 import { idleRelayOneQuota, type RelayOneQuotaReader } from './quota.ts'
-import { RELAYONE_MODELS_URL, relayOneHeaders, relayOneSafeDetail } from './types.ts'
+import { RELAYONE_MODELS_URL, relayOneHeaders, relayOneSafeDetail, relayOneUrlAt } from './types.ts'
 import { parseCommonSettingsPatch, sendJson, sendMethodNotAllowed as methodNotAllowed, rejectCrossOrigin as crossOrigin, readRequestJson as readJson, readRouteOption as readOption } from '../common/route-http.ts'
 
 /**
@@ -35,14 +38,14 @@ import { parseCommonSettingsPatch, sendJson, sendMethodNotAllowed as methodNotAl
  * cheapest authenticated call RelayOne exposes and costs no tokens, which is why both `add`
  * and `test` use it rather than a paid generation.
  */
-async function verifyRelayOneKey(apiKey: string, fetchFn: typeof fetch): Promise<void> {
-  const response = await fetchFn(RELAYONE_MODELS_URL, { headers: relayOneHeaders(apiKey, false) })
+async function verifyRelayOneKey(apiKey: string, fetchFn: typeof fetch, endpoint: RelayOneEndpointId | undefined): Promise<void> {
+  const response = await fetchFn(relayOneUrlAt(RELAYONE_MODELS_URL, endpoint), { headers: relayOneHeaders(apiKey, false) })
   if (response.ok) {
     await response.body?.cancel().catch(() => undefined)
     return
   }
   const detail = relayOneSafeDetail(await response.text().catch(() => ''), apiKey, 300)
-  throw new Error('MOSBRIDGE 拒绝了这个 API Key（' + response.status + '）' + (detail ? '：' + detail : '。'))
+  throw new Error('MOSSBRIDGE 拒绝了这个 API Key（' + response.status + '）' + (detail ? '：' + detail : '。'))
 }
 
 export interface RelayOneRouteOptions {
@@ -98,6 +101,7 @@ export async function getRelayOneWebStatus(
     enabled: settings.enabled,
     authenticated: configured,
     storagePath: pool === null ? store.path() : pool.path(),
+    endpoint: settings.endpoint ?? RELAYONE_DEFAULT_ENDPOINT,
     accounts,
     ...(activeAccountId === undefined ? {} : { activeAccountId }),
     rotationStrategy: pool === null ? 'sequential' : await pool.strategy().catch(() => 'sequential' as const),
@@ -131,6 +135,10 @@ function parseSettingsPatch(
     unknownOverrideError: 'contextWindowOverrides contains an unknown chat model',
     isReasoningEffort: isRelayOneReasoningEffort,
   }) as RelayOneSettingsPatch
+  if (body.endpoint !== undefined) {
+    if (!isRelayOneEndpointId(body.endpoint)) throw new Error('invalid endpoint')
+    patch.endpoint = body.endpoint
+  }
   if (body.protocol !== undefined) {
     if (!isProtocolMode(body.protocol, RELAYONE_PROTOCOLS)) throw new Error('invalid protocol')
     patch.protocol = body.protocol
@@ -158,7 +166,7 @@ function parseSettingsPatch(
 
 /** The account actions the card may send, guarded so a typo is refused. */
 const ACCOUNT_ACTIONS = new Set<RelayOneAccountAction>([
-  'add', 'test', 'use', 'set-primary', 'set-alias', 'delete', 'clear-cooldown',
+  'add', 'test', 'use', 'set-primary', 'set-alias', 'delete', 'clear-cooldown', 'clear-auth',
 ])
 
 /** Route table mirrored by src/client/relayone/api.ts. */
@@ -189,23 +197,23 @@ export function registerRelayOneRoutes(
    * rather than in the card is what makes "add" and "test" agree about what a usable key is.
    */
   async function accountAction(body: Record<string, unknown>): Promise<void> {
-    if (pool === null) throw new Error('MOSBRIDGE 号池未启用。')
+    if (pool === null) throw new Error('MOSSBRIDGE 号池未启用。')
     const action = typeof body.action === 'string' ? body.action as RelayOneAccountAction : undefined
     if (action === undefined || !ACCOUNT_ACTIONS.has(action)) throw new Error('Unsupported account action.')
     const accountId = typeof body.accountId === 'string' && body.accountId.trim() !== '' ? body.accountId.trim() : undefined
     const apiKey = typeof body.apiKey === 'string' ? body.apiKey.trim() : ''
-    if (apiKey !== '' && apiKey.length > 4096) throw new Error('A valid MOSBRIDGE API key is required.')
+    if (apiKey !== '' && apiKey.length > 4096) throw new Error('A valid MOSSBRIDGE API key is required.')
     if (action === 'add') {
-      if (apiKey === '') throw new Error('A valid MOSBRIDGE API key is required.')
-      await verifyRelayOneKey(apiKey, verifyFetch)
+      if (apiKey === '') throw new Error('A valid MOSSBRIDGE API key is required.')
+      await verifyRelayOneKey(apiKey, verifyFetch, (await settingsStore.read()).endpoint)
       const alias = typeof body.alias === 'string' && body.alias.trim() !== '' ? body.alias.trim() : undefined
       await pool.addAccount({ apiKey, authenticatedAt: Date.now() }, alias)
       await keysChanged()
       return
     }
     if (action === 'test') {
-      if (apiKey === '') throw new Error('A valid MOSBRIDGE API key is required.')
-      await verifyRelayOneKey(apiKey, verifyFetch)
+      if (apiKey === '') throw new Error('A valid MOSSBRIDGE API key is required.')
+          await verifyRelayOneKey(apiKey, verifyFetch, (await settingsStore.read()).endpoint)
       return
     }
     if (action === 'use' && accountId !== undefined) {
@@ -278,9 +286,9 @@ export function registerRelayOneRoutes(
           if (!isSameOriginMutation(request)) return crossOrigin(response)
           const body = await readJson(request)
           const apiKey = typeof body.apiKey === 'string' ? body.apiKey.trim() : ''
-          if (apiKey === '' || apiKey.length > 4096) throw new Error('A valid MOSBRIDGE API key is required.')
+          if (apiKey === '' || apiKey.length > 4096) throw new Error('A valid MOSSBRIDGE API key is required.')
           if (pool !== null) {
-            await verifyRelayOneKey(apiKey, verifyFetch)
+            await verifyRelayOneKey(apiKey, verifyFetch, (await settingsStore.read()).endpoint)
             await pool.addAccount({ apiKey, authenticatedAt: Date.now() })
           } else {
             await store.write({ apiKey, authenticatedAt: Date.now() })
@@ -297,7 +305,9 @@ export function registerRelayOneRoutes(
           if (!isSameOriginMutation(request)) return crossOrigin(response)
           const knownAccountIds = new Set(pool === null ? [] : (await pool.listAccounts().catch(() => [])).map(account => account.id))
           const patch = parseSettingsPatch(await readJson(request), catalog, knownAccountIds)
-          await settingsStore.updateSettings(patch)
+          const previous = await settingsStore.read()
+          const next = await settingsStore.updateSettings(patch)
+          if (next.endpoint !== previous.endpoint) await keysChanged()
           if (patch.enabled !== undefined || patch.enabledModelIds !== undefined || patch.defaultReasoningEffort !== undefined || patch.protocol !== undefined || patch.accountProtocols !== undefined) ctx.emit?.('llm/adapters-updated')
           return sendJson(response, 200, { ok: true, value: await status() })
         }

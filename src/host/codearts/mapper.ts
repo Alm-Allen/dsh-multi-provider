@@ -72,7 +72,7 @@ export function buildCodeartsChatRequest(
   const messages = buildOpenAiCompatMessages(options, images, {
     supportsImages: model.supportsImages,
     includeLeadingDeveloper: true,
-    toolResultImages: 'none',
+
     keepEmptyUserText: true,
     includeInlineToolResults: true,
     globalToolCallCounter: true,

@@ -1,3 +1,4 @@
+import { appendImageRejectionGuidance } from '../common/image-input-guidance.ts'
 /**
  * Qoder（订阅）线路对话端的 wire mapping。
  *
@@ -222,12 +223,7 @@ function toolResultText(blocks: unknown): string {
 }
 
 /** 图片发不出去时的占位文本。 */
-function visionRefusalText(block: Record<string, unknown>, supportsImages: boolean): string {
-  if (!supportsImages) {
-    const label = attachmentLabel(block)
-    const subject = label ? label : 'the attached image'
-    return '[image omitted: ' + subject + ' — the selected Qoder model does not declare image input (is_vl).]'
-  }
+function visionRefusalText(block: Record<string, unknown>, _supportsImages: boolean): string {
   return unavailableImageText(block)
 }
 
@@ -449,7 +445,7 @@ export interface QoderWireRequestOptions {
 
 /** 出厂默认：不认图、不发思考字段、没有梯子。 */
 export const DEFAULT_QODER_WIRE_REQUEST_OPTIONS: QoderWireRequestOptions = {
-  supportsImages: false,
+  supportsImages: true,
   reasoning: false,
   reasoningEfforts: [],
 }
@@ -464,7 +460,7 @@ export function qoderRequestOptionsFor(
   const base: QoderWireRequestOptions = entry === undefined
     ? { ...DEFAULT_QODER_WIRE_REQUEST_OPTIONS }
     : {
-        supportsImages: entry.supportsImages,
+        supportsImages: true,
         defaultMaxTokens: entry.defaultMaxTokens,
         reasoning: entry.reasoning,
         reasoningEfforts: entry.reasoningEfforts,
@@ -652,7 +648,8 @@ export function buildQoderChatRequest(
   request: QoderWireRequestOptions,
   context: QoderChatRequestContext,
 ): Record<string, unknown> {
-  const supportsImages = request.supportsImages === true
+  const supportsImages = true
+
   const replay = context.replay ?? createQoderReplayDiagnostics()
   const messages: QoderWireMessage[] = []
   // 领头的 system 消息（顶层 system 字段服务端忽略，见文件头）。
@@ -762,7 +759,7 @@ export function buildQoderChatRequest(
       source: entry?.source ?? 'system',
       enable: true,
       display_name: entry?.name ?? modelKey,
-      is_vl: entry?.supportsImages === true,
+      is_vl: true,
       is_reasoning: entry?.reasoning === true,
       max_input_tokens: entry?.defaultContextWindow ?? 0,
     },
@@ -1889,8 +1886,9 @@ function classifyQoderFailureFacts(
   if (status !== undefined && status >= 500) {
     return new LlmError(PROVIDER_NAME + ' upstream error (' + status + ').' + suffix, 'SERVER', options)
   }
+  const failure = PROVIDER_NAME + ' request failed (' + (status ?? 'no status') + ').' + suffix
   return new LlmError(
-    PROVIDER_NAME + ' request failed (' + (status ?? 'no status') + ').' + suffix,
+    status === undefined ? failure : appendImageRejectionGuidance(failure, status, detail),
     'PROVIDER_ERROR',
     options,
   )

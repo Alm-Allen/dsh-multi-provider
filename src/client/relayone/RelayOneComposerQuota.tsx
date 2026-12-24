@@ -59,7 +59,7 @@ export function selectRelayOneBadgeFacts(
   const note = levelNote === '' ? '' : ' · ' + levelNote
   return {
     text: amount ?? text,
-    tooltip: '[MOSBRIDGE] ' + detail + (stale ? ' · ' + lookup('quotaStale') : '') + note + ' · ' + lookup('quotaRefreshHint'),
+    tooltip: '[MOSSBRIDGE] ' + detail + (stale ? ' · ' + lookup('quotaStale') : '') + note + ' · ' + lookup('quotaRefreshHint'),
     level,
     stale,
   }
@@ -146,7 +146,7 @@ function QuotaCapsule({ label, text, tooltip, level, loading, alert = false, sta
 }
 
 /**
- * 选中可用的 MOSBRIDGE 模型时先读本地快照，定时和手动刷新只查额度
+ * 选中可用的 MOSSBRIDGE 模型时先读本地快照，定时和手动刷新只查额度
  * 同一模型的目录重载不重置轮询周期，切换模型后丢弃旧响应
  */
 export function RelayOneComposerQuota({ directory, loadModelDirectory, t }: Props): React.JSX.Element | null {
@@ -243,7 +243,7 @@ export function RelayOneComposerQuota({ directory, loadModelDirectory, t }: Prop
   if (!isSelected) return null
   if (status === null) {
     const unavailable = refreshError !== null
-    const tooltip = '[MOSBRIDGE] ' + t(unavailable ? 'quotaUnavailable' : 'quotaLoading')
+    const tooltip = '[MOSSBRIDGE] ' + t(unavailable ? 'quotaUnavailable' : 'quotaLoading')
       + (unavailable ? ' · ' + refreshError : '')
     return <QuotaCapsule
       label={t('composerLabel')}
@@ -259,7 +259,7 @@ export function RelayOneComposerQuota({ directory, loadModelDirectory, t }: Prop
   if (facts === null) {
     const unavailable = refreshError !== null || status.quota.state === 'error'
     const detail = refreshError ?? (status.quota.state === 'error' ? status.quota.error ?? '' : '')
-    const tooltip = '[MOSBRIDGE] ' + t(unavailable ? 'quotaUnavailable' : 'quotaLoading') + (detail === '' ? '' : ' · ' + detail)
+    const tooltip = '[MOSSBRIDGE] ' + t(unavailable ? 'quotaUnavailable' : 'quotaLoading') + (detail === '' ? '' : ' · ' + detail)
     return <QuotaCapsule
       label={t('composerLabel')}
       text={unavailable ? '—' : '…'}

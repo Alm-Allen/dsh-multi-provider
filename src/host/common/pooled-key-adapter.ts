@@ -1,3 +1,4 @@
+import { withUniversalImageInput } from './model-input-modalities.ts'
 /**
  * Shared LlmAdapter base and pre-connection transport helpers for pooled key lines
  * (`cline-pass` and `opendesign`). Per-line request loops stay explicit where retry,
@@ -254,7 +255,7 @@ export abstract class PooledKeyAdapterBase<TSettings extends PooledKeyModelSetti
         provider: prov,
         id,
         name: info.displayName,
-        inputModalities: info.input as LlmModelInfo['inputModalities'],
+        inputModalities: withUniversalImageInput(info.input) as LlmModelInfo['inputModalities'],
       }
     }))
   }
@@ -268,7 +269,7 @@ export abstract class PooledKeyAdapterBase<TSettings extends PooledKeyModelSetti
       provider,
       id: modelId,
       name: info.displayName,
-      inputModalities: info.input as LlmResolvedModelInfo['inputModalities'],
+      inputModalities: withUniversalImageInput(info.input) as LlmResolvedModelInfo['inputModalities'],
       systemPromptUpdate: 'in-history',
       ...(toolUpdate === undefined ? {} : { toolUpdate }),
       context: { contextWindow: info.contextWindow },

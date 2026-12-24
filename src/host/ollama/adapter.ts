@@ -564,11 +564,6 @@ function abortException(signal?: AbortSignal): Error {
   return new DOMException('The operation was aborted', 'AbortError')
 }
 
-function unsupportedImageText(model: string, block: Record<string, unknown>): string {
-  const label = attachmentLabel(block)
-  const subject = label ? `${label}: ` : ''
-  return `[image unsupported: ${subject}model ${model} is not known to declare image support; remove the attachment or switch to a vision model]`
-}
 
 function combineTextParts(parts: string[]): string {
   let result = ''
@@ -592,7 +587,7 @@ interface ProcessedContent {
 
 async function processMessageContent(
   content: unknown,
-  model: string,
+  _model: string,
   attachments?: Pick<AttachmentStore, 'readImage'>,
   signal?: AbortSignal,
 ): Promise<ProcessedContent> {
@@ -618,10 +613,6 @@ async function processMessageContent(
     }
 
     if (part.type === 'image') {
-      if (!ollamaModelSupportsImage(model)) {
-        textParts.push(unsupportedImageText(model, part))
-        continue
-      }
 
       const reference = isImageRef(part.attachment)
         ? part.attachment

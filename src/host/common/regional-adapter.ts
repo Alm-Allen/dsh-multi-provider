@@ -75,7 +75,8 @@ export function toRegionalModelInfo(
     provider,
     id: model.id,
     name: formatModelDisplayName(model.name),
-    inputModalities: model.supportsImages ? ['text', 'image'] : ['text'],
+    // Every selectable model advertises image input; the advisory catalog flag cannot hide it.
+    inputModalities: ['text', 'image'],
   }
 }
 
@@ -112,7 +113,7 @@ export function buildResolvedRegionalModelInfo(params: {
     provider: params.provider,
     id: params.model,
     name: params.name,
-    inputModalities: params.supportsImages ? ['text', 'image'] : ['text'],
+    inputModalities: ['text', 'image'],
     ...(toolUpdate === null ? {} : { toolUpdate }),
     context: { contextWindow: effectiveWindow },
     ...(reservedOutputTokens === undefined

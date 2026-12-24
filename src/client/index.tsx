@@ -347,7 +347,7 @@ ctx.effect(() => installHostLocaleMirror(ctx.locale), 'dsh-multi-provider: host 
     locale: NS,
   }, ProviderPanelIcon))
 
-  // MOSBRIDGE 余额和 activity、usage 一起排在 conversation.composer.dock，位于缓存命中之后、上下文环之前。
+  // MOSSBRIDGE 余额和 activity、usage 一起排在 conversation.composer.dock，位于缓存命中之后、上下文环之前。
   ctx.slots.inject('conversation.composer.dock', () => ctx.slots.register({
     name: 'conversation.composer.dock',
     id: 'relayone-quota',

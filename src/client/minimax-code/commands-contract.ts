@@ -14,7 +14,7 @@
  * ## 依赖声明
  *
  * `package.json` 里它同时出现在 `peerDependencies`（`*`，表示随宿主提供）和
- * `devDependencies`（当前开发基线 `^0.3.0-rc.2`，编译期需要）。
+ * `devDependencies`（当前编译基线 `^0.3.0-rc.5`；同时兼容 Web UI 版 `0.4.0-alpha.1`）。
  * 运行时不从这里取任何东西。
  *
  * @module @alm-allen/dsh-multi-provider/client/minimax-code/commands-contract

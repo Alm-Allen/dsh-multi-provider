@@ -114,7 +114,7 @@ describe('official provider marks', () => {
 })
 
 describe('brand artwork sizing', () => {
-  it('puts official marks in centered artwork boxes, with only MOSBRIDGE raised to 75%', () => {
+  it('puts official marks in centered artwork boxes, with only MOSSBRIDGE raised to 75%', () => {
     expect(BRAND_ART_RATIO).toBe(0.6)
     for (const provider of HUB_PROVIDERS) {
       const markup = renderToStaticMarkup(<BrandTile id={provider.id} size={28} />)
@@ -161,7 +161,7 @@ describe('brand artwork sizing', () => {
   })
 })
 
-describe('the MOSBRIDGE card mark', () => {
+describe('the MOSSBRIDGE card mark', () => {
   it('uses the supplied gradient logo instead of the old flat-colour mark', () => {
     const src = PROVIDER_BRANDS.relayone.image?.src ?? ''
     expect(src.startsWith('data:image/svg+xml;base64,')).toBe(true)

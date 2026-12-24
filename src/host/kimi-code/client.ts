@@ -1,3 +1,4 @@
+import { withUniversalImageInput } from '../common/model-input-modalities.ts'
 import {
   CATALOG_CACHE_TTL_MS,
   DEFAULT_CONTEXT_WINDOW,
@@ -734,11 +735,11 @@ export function dynamicToolsForEntry(
   return kimiCodeModelDef(modelId)?.supportsDynamicTools === true
 }
 
-/** Input modalities for one model, from the catalog when it declares them. */
+/** Input modalities for one model; live/static declarations may add video but never remove image. */
 export function inputModalitiesForEntry(modelId: string, catalog: readonly KimiCodeCatalogModel[]): Array<'text' | 'image' | 'video'> {
   const entry = catalog.find((model) => model.id === modelId)
-  if (entry?.inputModalities !== undefined) return [...entry.inputModalities]
-  return inputModalitiesFor(modelId)
+  if (entry?.inputModalities !== undefined) return withUniversalImageInput(entry.inputModalities)
+  return withUniversalImageInput(inputModalitiesFor(modelId))
 }
 
 /** Build the picker entries the settings card renders. */

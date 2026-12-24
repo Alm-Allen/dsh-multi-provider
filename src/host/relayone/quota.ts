@@ -1,7 +1,7 @@
-import type { RelayOneQuotaDto } from '../../shared/relayone-contracts.ts'
+import type { RelayOneEndpointId, RelayOneQuotaDto } from '../../shared/relayone-contracts.ts'
 import { relayOneCredentialFingerprint, type RelayOneCredentialStore, type RelayOneCredentials } from './token-store.ts'
 import type { RelayOneAccountPool } from './account-pool.ts'
-import { RELAYONE_ORIGIN, relayOneHeaders, relayOneSafeDetail } from './types.ts'
+import { RELAYONE_ORIGIN, relayOneHeaders, relayOneSafeDetail, relayOneUrlAt } from './types.ts'
 
 export const RELAYONE_TOKEN_USAGE_URL = RELAYONE_ORIGIN + '/api/usage/token'
 export const RELAYONE_STATUS_URL = RELAYONE_ORIGIN + '/api/status'
@@ -26,6 +26,8 @@ function percentage(available: number | null, granted: number | null): number | 
 
 export interface RelayOneQuotaOptions {
   fetchFn?: typeof fetch
+  /** The selected endpoint; absent means the default one. */
+  endpoint?: () => Promise<RelayOneEndpointId | undefined>
   ttlMs?: number
   now?: () => number
 }
@@ -43,6 +45,7 @@ async function quotaCredentials(
 /** Credential-scoped New API token quota with a 60-second single-flight cache. */
 export class RelayOneQuotaReader {
   private readonly fetchFn: typeof fetch
+  private readonly endpoint: () => Promise<RelayOneEndpointId | undefined>
   private readonly ttlMs: number
   private readonly now: () => number
   private value = idleRelayOneQuota()
@@ -55,6 +58,7 @@ export class RelayOneQuotaReader {
     options: RelayOneQuotaOptions = {},
   ) {
     this.fetchFn = options.fetchFn ?? fetch
+    this.endpoint = options.endpoint ?? (async () => undefined)
     this.ttlMs = options.ttlMs ?? RELAYONE_QUOTA_TTL_MS
     this.now = options.now ?? Date.now
   }
@@ -82,28 +86,29 @@ export class RelayOneQuotaReader {
     if (this.refreshing !== null) return this.refreshing
     const pending = (async () => {
       try {
+        const endpoint = await this.endpoint()
         const [usageResponse, statusResponse] = await Promise.all([
-          this.fetchFn(RELAYONE_TOKEN_USAGE_URL, { headers: relayOneHeaders(credentials.apiKey, false) }),
-          this.fetchFn(RELAYONE_STATUS_URL, { headers: { accept: 'application/json', 'user-agent': 'dsh-multi-provider' } }),
+          this.fetchFn(relayOneUrlAt(RELAYONE_TOKEN_USAGE_URL, endpoint), { headers: relayOneHeaders(credentials.apiKey, false) }),
+          this.fetchFn(relayOneUrlAt(RELAYONE_STATUS_URL, endpoint), { headers: { accept: 'application/json', 'user-agent': 'dsh-multi-provider' } }),
         ])
-        if (!usageResponse.ok) throw new Error('MOSBRIDGE token usage query failed (' + usageResponse.status + ').')
+        if (!usageResponse.ok) throw new Error('MOSSBRIDGE token usage query failed (' + usageResponse.status + ').')
         const usage = await usageResponse.json() as unknown
         const root = record(usage)
         const data = record(root?.data)
         if (root?.code === false || root?.success === false || data === null) {
-          throw new Error(typeof root?.message === 'string' ? root.message : 'MOSBRIDGE token usage payload is invalid.')
+          throw new Error(typeof root?.message === 'string' ? root.message : 'MOSSBRIDGE token usage payload is invalid.')
         }
         const granted = finite(data.total_granted)
         const used = finite(data.total_used)
         const tokenAvailable = finite(data.total_available)
         const unlimitedToken = data.unlimited_quota === true
-        if (tokenAvailable === null && !unlimitedToken) throw new Error('MOSBRIDGE token usage omitted total_available.')
+        if (tokenAvailable === null && !unlimitedToken) throw new Error('MOSSBRIDGE token usage omitted total_available.')
         const userAvailable = finite(record(data.user_quota)?.total_available)
         const unlimited = unlimitedToken && userAvailable === null
         const available = unlimited ? null : unlimitedToken
           ? userAvailable
           : Math.min(tokenAvailable ?? Number.POSITIVE_INFINITY, userAvailable ?? Number.POSITIVE_INFINITY)
-        if (available !== null && !Number.isFinite(available)) throw new Error('MOSBRIDGE returned no finite effective quota.')
+        if (available !== null && !Number.isFinite(available)) throw new Error('MOSSBRIDGE returned no finite effective quota.')
         let quotaPerUnit: number | null = null
         if (statusResponse.ok) {
           const status = await statusResponse.json().catch(() => undefined) as unknown

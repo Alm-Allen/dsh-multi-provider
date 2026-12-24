@@ -889,6 +889,20 @@ export const FALLBACK_MODELS: readonly WorkBuddyModelEntry[] = [
     canDisableThinking: false,
     description: 'MiniMax 全新旗舰模型，办公场景王者，支持长程编码，Coding to Everything',
   },
+  {
+    id: 'kimi-k3.2-flash',
+    name: 'Kimi-K3.2-Flash',
+    contextWindow: 1000000,
+    maxContextWindow: 1000000,
+    maxTokens: 128000,
+    regions: ['cn'],
+    credits: { cn: '0.10' },
+    supportsImage: true,
+    reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+    defaultReasoningEffort: 'high',
+    canDisableThinking: false,
+    description: 'Kimi 首个 Flash 模型，主打速度、成本与性能的平衡，面向日常高频任务和低延迟场景。',
+  },
 ]
 
 /**
@@ -1145,12 +1159,12 @@ export function workBuddyModelRegions(
   return regions.size === 0 ? undefined : [...regions]
 }
 
-/** Whether one model accepts image input. */
+/** Every selectable model advertises image input; upstream owns acceptance. */
 export function workBuddyModelSupportsImage(
   id: string,
   catalog: readonly WorkBuddyModelEntry[] = FALLBACK_MODELS,
 ): boolean {
-  return resolveWorkBuddyModel(id, catalog).supportsImage
+  return true
 }
 
 /**

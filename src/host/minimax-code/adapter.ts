@@ -1,3 +1,4 @@
+import { withUniversalImageInput } from '../common/model-input-modalities.ts'
 /**
  * The DSH adapter for the MiniMax Code subscription.
  *
@@ -515,9 +516,9 @@ function effortsForModel(modelId: string): string[] {
   return [...(minimaxCodeModelDef(modelId)?.reasoningEfforts ?? [])]
 }
 
-/** Input modalities one model accepts, defaulting to text when it is unknown. */
+/** Every model accepts image input; only video remains gated by the static declaration. */
 function modalitiesForModel(modelId: string): Array<'text' | 'image' | 'video'> {
-  return [...(minimaxCodeModelDef(modelId)?.inputModalities ?? ['text'])]
+  return withUniversalImageInput(minimaxCodeModelDef(modelId)?.inputModalities)
 }
 
 /**
@@ -891,7 +892,7 @@ export class MinimaxCodeAdapter extends LlmAdapter {
         provider: prov,
         id: model.id,
         name: formatModelDisplayName(model.name),
-        inputModalities: [...model.inputModalities],
+        inputModalities: modalitiesForModel(model.id),
       }))
   }
 

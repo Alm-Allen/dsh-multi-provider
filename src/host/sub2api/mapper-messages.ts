@@ -50,7 +50,7 @@ export function createSub2ApiAnthropicStreamState(): Sub2ApiAnthropicStreamState
 
 function mapError(error: unknown): unknown {
   if (error instanceof LlmError) {
-    return new LlmError(error.message.replace(/RelayOne|MOSBRIDGE/g, 'Sub2API'), error.code, { cause: error })
+    return new LlmError(error.message.replace(/RelayOne|MOSSBRIDGE/g, 'Sub2API'), error.code, { cause: error })
   }
   return error
 }

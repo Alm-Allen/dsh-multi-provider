@@ -169,7 +169,7 @@ export const ru: Record<HostLocaleKey, string> = {
   'glm.notSignedIn': 'Вход в аккаунт {provider} ещё не выполнен.',
 
   'provider.qianwen-token-plan': 'Qwen Token Plan',
-  'provider.relayone': 'MOSBRIDGE',
+  'provider.relayone': 'MOSSBRIDGE',
   'provider.claude-api': 'Claude API',
   'provider.opencode-go': 'OpenCode Go (подписка)',
   'provider.copilot': 'GitHub Copilot (подписка)',

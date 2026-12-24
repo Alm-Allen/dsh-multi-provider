@@ -534,12 +534,12 @@ export function stepCodeReasoningEfforts(
   return resolveStepCodeModel(id, catalog).reasoningEfforts
 }
 
-/** 该模型是否接受图片输入；不在目录里时为 false（不认图比乱认图安全）。 */
+/** 所有模型均允许图片输入，由上游决定是否接受；旧目录事实不再用于本地拒图。 */
 export function stepCodeModelSupportsImages(
   id: string,
   catalog: readonly StepCodeModelEntry[] = STEP_CODE_MODEL_CATALOG,
 ): boolean {
-  return resolveStepCodeModel(id, catalog).supportsImages
+  return true
 }
 
 /** 该模型的输出上限；不在目录里时取「等于上下文窗口」。 */
@@ -614,7 +614,7 @@ export function describeStepCodeModel(entry: StepCodeModelEntry, prefix?: string
   const effort = entry.reasoningEfforts.length === 0
     ? '无档位字段'
     : '档位 ' + entry.reasoningEfforts.map(formatEffortName).join('/')
-  const modality = entry.supportsImages ? '输入 text + image' : '输入仅 text'
+  const modality = '输入 text + image'
   const head = prefix === undefined || prefix === '' ? '' : prefix + '：'
   return head + [thinking, effort, modality, '上下文 ' + entry.defaultContextWindow].join('｜')
 }
@@ -670,7 +670,7 @@ export function catalogModelOptions(
       defaultMaxTokens: entry.defaultMaxTokens,
       reasoningEfforts: entry.reasoningEfforts,
       thinkingDisableable: entry.thinkingDisableable,
-      supportsImages: entry.supportsImages,
+      supportsImages: true,
       maxInputTokens: entry.defaultContextWindow,
       profiles: entry.profiles,
       description: entry.description,

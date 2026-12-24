@@ -1,3 +1,4 @@
+import { appendImageRejectionGuidance } from './image-input-guidance.ts'
 /**
  * Shared OpenAI Chat Completions serialization and SSE stream state machine
  * for `glm-coding-plan` (OpenAI wire), `step-code`, `codearts`, and `grok`.
@@ -70,12 +71,11 @@ export interface BuildOpenAiCompatMessagesOptions {
   includeLeadingDeveloper?: boolean
   /** Optional `detail` field attached to inline `image_url` parts. */
   imageDetail?: string
-  /** Placeholder text when an image cannot be sent or the model does not support images. */
+  /** Placeholder text when an image attachment cannot be read; upstream support is judged by upstream, not locally. */
   imageFallbackText?: (block: Record<string, unknown>, supportsImages: boolean) => string
   /**
    * How images nested inside `role: 'tool'` messages are lifted into a following user message:
-   * - `'when-supported'`: respect `supportsImages` (default)
-   * - `'always-inline'`: emit inline images regardless of `supportsImages`
+   * - `'when-supported'` / `'always-inline'`: emit inline images (default; the advisory flag is ignored)
    * - `'none'`: omit nested tool-result image lifting
    */
   toolResultImages?: 'when-supported' | 'always-inline' | 'none'
@@ -146,8 +146,8 @@ export function extractCompatContentText(content: unknown): string {
   return out
 }
 
-function defaultImageFallback(block: Record<string, unknown>, supportsImages: boolean): string {
-  return supportsImages ? unavailableImageText(block) : DEFAULT_UNSUPPORTED_IMAGE_TEXT
+function defaultImageFallback(block: Record<string, unknown>, _supportsImages: boolean): string {
+  return unavailableImageText(block)
 }
 
 function leadingEndOf(messages: readonly Message[], includeDeveloper: boolean): number {
@@ -166,7 +166,7 @@ function buildImagePart(
   imageDetail: string | undefined,
   fallbackText: (block: Record<string, unknown>, supportsImages: boolean) => string,
 ): { part: OpenAiCompatBlock; inline: boolean } {
-  const inline = supportsImages ? imageBlockToInline(block, images) : undefined
+  const inline = imageBlockToInline(block, images)
   if (inline !== undefined && SUPPORTED_IMAGE_MEDIA_TYPES.has(inline.mediaType)) {
     const url = `data:${inline.mediaType};base64,${inline.data}`
     return {
@@ -174,7 +174,7 @@ function buildImagePart(
       part: { type: 'image_url', image_url: imageDetail === undefined ? { url } : { url, detail: imageDetail } },
     }
   }
-  return { inline: false, part: { type: 'text', text: fallbackText(block, supportsImages) } }
+  return { inline: false, part: { type: 'text', text: fallbackText(block, true) } }
 }
 
 function collectToolResultImages(
@@ -278,8 +278,7 @@ export function buildOpenAiCompatMessages(
         const callId = formatCallId ? formatCallId(rawCallId) : rawCallId
         messages.push({ role: 'tool', tool_call_id: callId, content: extractCompatContentText(current.content) })
         if (toolImageMode !== 'none') {
-          const allowInline = toolImageMode === 'always-inline' ? true : config.supportsImages
-          imageBlocks.push(...collectToolResultImages(current.content, images, allowInline, config.imageDetail, fallbackText))
+          imageBlocks.push(...collectToolResultImages(current.content, images, true, config.imageDetail, fallbackText))
         }
         index += 1
       }
@@ -635,5 +634,5 @@ export function classifyJsonOpenAiFailure(
     : status >= 500 ? 'SERVER'
     : (error !== undefined && isContextOverflow(error)) || OVERFLOW_FALLBACK_RE.test(message) ? CONTEXT_OVERFLOW_CODE
     : 'PROVIDER_ERROR'
-  return new LlmError(`${providerName}: ${message}`, code)
+  return new LlmError(`${providerName}: ${appendImageRejectionGuidance(message, status, detail)}`, code)
 }

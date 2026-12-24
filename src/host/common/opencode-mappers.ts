@@ -121,7 +121,7 @@ export function buildSharedOpenCodeMessagesRequest(
       const text = relayOneTextOf(message.content.filter(block => block.type === 'text' || block.type === 'reasoning'))
       if (text !== '') content.push({ type: 'text', text })
     }
-    for (const image of hooks.imageParts(message.content, images, entry.supportsImages)) {
+    for (const image of hooks.imageParts(message.content, images, true)) {
       if ('unavailable' in image) content.push({ type: 'text', text: image.unavailable })
       else content.push({ type: 'image', source: { type: 'base64', media_type: image.mediaType, data: image.data } })
     }
@@ -225,7 +225,7 @@ export function buildSharedOpenCodeResponsesRequest(
       .map(block => block.type === 'text' || block.type === 'reasoning' ? block.text : '')
       .join('')
     if (text !== '') parts.push({ type: textType, text })
-    for (const image of imageParts(message.content, images, entry.supportsImages)) {
+    for (const image of imageParts(message.content, images, message.role !== 'assistant')) {
       if ('unavailable' in image) parts.push({ type: 'input_text', text: image.unavailable })
       else parts.push({ type: 'input_image', image_url: 'data:' + image.mediaType + ';base64,' + image.data })
     }

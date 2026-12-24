@@ -41,7 +41,7 @@ export function relayOneAccountKey(credentials: RelayOneCredentials): string {
 function optionalString(record: Record<string, unknown>, key: string): string | undefined {
   const value = record[key]
   if (value === undefined || value === null) return undefined
-  if (typeof value !== 'string') throw new Error('MOSBRIDGE pool account field is invalid: ' + key)
+  if (typeof value !== 'string') throw new Error('MOSSBRIDGE pool account field is invalid: ' + key)
   return value
 }
 
@@ -51,7 +51,7 @@ function optionalString(record: Record<string, unknown>, key: string): string | 
  * and the row is re-addable by pasting the key again.
  */
 export function parseRelayOnePoolData(value: unknown): PoolData<RelayOnePoolAccount> {
-  if (!isRecord(value)) throw new Error('MOSBRIDGE pool payload is invalid.')
+  if (!isRecord(value)) throw new Error('MOSSBRIDGE pool payload is invalid.')
   const accounts: RelayOnePoolAccount[] = []
   for (const item of Array.isArray(value.accounts) ? value.accounts : []) {
     if (!isRecord(item) || typeof item.id !== 'string' || item.id === '') continue
@@ -60,7 +60,7 @@ export function parseRelayOnePoolData(value: unknown): PoolData<RelayOnePoolAcco
     if (apiKey === '') continue
     const account: RelayOnePoolAccount = {
       id: item.id,
-      alias: typeof item.alias === 'string' && item.alias.trim() !== '' ? item.alias.trim() : 'MOSBRIDGE 账号',
+      alias: typeof item.alias === 'string' && item.alias.trim() !== '' ? item.alias.trim() : 'MOSSBRIDGE 账号',
       credentials: {
         apiKey,
         authenticatedAt: typeof raw?.authenticatedAt === 'number' && Number.isFinite(raw.authenticatedAt)
@@ -74,8 +74,8 @@ export function parseRelayOnePoolData(value: unknown): PoolData<RelayOnePoolAcco
     if (typeof item.lastUsedAt === 'number') account.lastUsedAt = item.lastUsedAt
     if (typeof item.cooldownUntil === 'number') account.cooldownUntil = item.cooldownUntil
     if (typeof item.cooldownReason === 'string') account.cooldownReason = item.cooldownReason
-    if (item.authStatus === 'expired' || item.authStatus === 'invalid') account.authStatus = item.authStatus
-    if (typeof item.authFailedReason === 'string') account.authFailedReason = item.authFailedReason
+    // Earlier builds persisted one 401/403 as a permanent key rejection. Those flags were never
+    // proof the token was invalid, so they are not restored and cannot keep a key locked out.
     accounts.push(account)
   }
   const result: PoolData<RelayOnePoolAccount> = {
@@ -100,7 +100,7 @@ export interface RelayOneAccountPoolOptions {
 
 /**
  * RelayOne's account pool. There is no refresh hook: a New API token cannot be
- * renewed, so a refused key is marked for the card instead of retried forever.
+ * renewed. Request failures never invalidate a key; only a short 429 cooldown is recorded.
  */
 export class RelayOneAccountPool extends AccountPoolCore<
   RelayOneCredentials,
@@ -118,7 +118,7 @@ export class RelayOneAccountPool extends AccountPoolCore<
       keychainService: 'dsh-relayone-pool',
       parsePoolData: parseRelayOnePoolData,
       dedupeKey: relayOneAccountKey,
-      defaultAlias: (_credentials, position) => 'MOSBRIDGE 账号 ' + position,
+      defaultAlias: (_credentials, position) => 'MOSSBRIDGE 账号 ' + position,
       createAccount: ({ id, alias, credentials, addedAt, isPrimary }) => ({
         id,
         alias,
@@ -126,10 +126,9 @@ export class RelayOneAccountPool extends AccountPoolCore<
         addedAt,
         isPrimary,
       }),
-      // The pool's own rotation state is the routing record; a key the upstream
-      // refused stays in the pool with `authStatus` set so the card can offer a
-      // replacement instead of deleting the row and losing its alias.
-      emptyMessage: '还没有配置任何 MOSBRIDGE API Key。请在设置里添加一个。',
+      // The pool keeps every key (including its alias and order) across request failures;
+      // a rejected request never removes or invalidates the selected account.
+      emptyMessage: '还没有配置任何 MOSSBRIDGE API Key。请在设置里添加一个。',
       extendSummary: (account, base) => {
         const summary: RelayOneAccountSummaryDto = { ...base }
         if (account.lastModelId !== undefined) summary.planLabel = account.lastModelId
@@ -144,7 +143,7 @@ export class RelayOneAccountPool extends AccountPoolCore<
           if (legacy === null) return null
           return {
             id: 'acc_primary',
-            alias: 'MOSBRIDGE 账号 1',
+            alias: 'MOSSBRIDGE 账号 1',
             credentials: legacy,
             addedAt: legacy.authenticatedAt,
             isPrimary: true,
@@ -180,18 +179,12 @@ export class RelayOneAccountPool extends AccountPoolCore<
   ): Promise<{ account: RelayOnePoolAccount; credentials: RelayOneCredentials }> {
     const data = await this.read()
     if (data.accounts.length === 0) {
-      throw new LlmError(this.hooks.emptyMessage ?? '还没有配置任何 MOSBRIDGE API Key。', 'AUTH', { status: 401 })
+      throw new LlmError(this.hooks.emptyMessage ?? '还没有配置任何 MOSSBRIDGE API Key。', 'AUTH', { status: 401 })
     }
     const selected = data.accounts.find((account) => account.id === data.activeAccountId)
       ?? data.accounts.find((account) => account.isPrimary)
       ?? data.accounts[0]!
-    if (selected.authStatus !== undefined && selected.authStatus !== 'ok') {
-      throw new LlmError(
-        '当前 MOSBRIDGE Key 已被上游拒绝。请在设置里切换到另一个 Key，或更换这个 Key。',
-        'AUTH',
-        { status: 401 },
-      )
-    }
+
     // Bookkeeping only: remembering the last use must never fail a request.
     await this.updatePool((current) => {
       const latest = current.accounts.find((entry) => entry.id === selected.id)
@@ -212,7 +205,7 @@ export class RelayOneAccountPool extends AccountPoolCore<
   async switchTo(accountId: string): Promise<void> {
     await this.updatePool((data) => {
       if (!data.accounts.some((account) => account.id === accountId)) {
-        throw new Error('这个 MOSBRIDGE Key 不在号池里。')
+        throw new Error('这个 MOSSBRIDGE Key 不在号池里。')
       }
       data.activeAccountId = accountId
     })
@@ -223,9 +216,8 @@ export class RelayOneAccountPool extends AccountPoolCore<
    * the media tools. Those tools ask "may I have a usable key?" Returns null instead of
    * throwing, because a line with no key configured is a state the card renders, not an error.
    */
-  async anyCredential(fetchFn: typeof fetch = fetch): Promise<RelayOneCredentials | null> {
-    const effective = await this.getCredentialAccount(fetchFn).catch(() => null)
-    return effective?.credentials ?? null
+  async anyCredential(_fetchFn: typeof fetch = fetch): Promise<RelayOneCredentials | null> {
+    return this.stableCredential()
   }
 
   /**
@@ -242,9 +234,10 @@ export class RelayOneAccountPool extends AccountPoolCore<
     if (account === undefined) {
       // Nothing pooled yet: fall back to the pre-pool projection so a migrated
       // install still reads its catalog before anything is written.
-      return (await this.anyCredential().catch(() => null))
+      return this.store === null ? null : await this.store.read().catch(() => null)
     }
-    if (account.authStatus !== undefined && account.authStatus !== 'ok') return null
+    // Denied requests and group permissions are not key validity. Catalog and quota reads keep
+    // using the selected key even if an older in-memory summary still carries a stale flag.
     return account.credentials
   }
 
@@ -276,15 +269,4 @@ export class RelayOneAccountPool extends AccountPoolCore<
     }).catch(() => undefined)
   }
 
-  /**
-   * Forget the auth verdict on one account after a successful call. A transient 401 (an upstream
-   * restart, a gateway bug) marks the key; without this, one blip would keep a perfectly good
-   * key out of rotation until the user restarted the host.
-   */
-  async clearRejected(accountId: string): Promise<void> {
-    const data = await this.read().catch(() => null)
-    const account = data?.accounts.find((entry) => entry.id === accountId)
-    if (account?.authStatus === undefined) return
-    await this.clearAuthFailed(accountId).catch(() => undefined)
-  }
 }

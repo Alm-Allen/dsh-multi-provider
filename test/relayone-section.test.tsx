@@ -10,7 +10,7 @@ import { RELAYONE_PROVIDER_ID, type RelayOneStatusDto } from '../src/shared/rela
 
 function status(overrides: Partial<RelayOneStatusDto> = {}): RelayOneStatusDto {
   return {
-    providerId: RELAYONE_PROVIDER_ID, enabled: true, authenticated: true, storagePath: 'encrypted',
+    providerId: RELAYONE_PROVIDER_ID, enabled: true, authenticated: true, storagePath: 'encrypted', endpoint: 'z1rry',
     accounts: [], rotationStrategy: 'sequential', protocol: 'auto', accountProtocols: {},
     models: [{ id: 'gpt-6-astra', name: 'gpt-6-astra', kind: 'chat', hint: 'OpenAI · Responses · openai', enabled: true, groups: ['openai'], endpoints: ['openai'], protocol: 'openai-responses', vendor: 'OpenAI', description: null, contextWindow: 256000, defaultContextWindow: 256000, maxOutputTokens: 32768, reasoningEfforts: ['low', 'medium', 'high'], supportsImages: true }],
     mediaModels: [{ id: 'image-one', name: 'image-one', kind: 'image', hint: 'OpenAI · Media · images', enabled: false, groups: ['images'], endpoints: ['image-generation'], protocol: null, vendor: 'OpenAI', description: null, contextWindow: 128000, defaultContextWindow: 128000, maxOutputTokens: 8192, reasoningEfforts: [], supportsImages: false }],
@@ -94,7 +94,7 @@ describe('RelayOne settings section', () => {
     mockFetch(status({
       accounts: [
         { id: 'acc_a', alias: '主号', isPrimary: true, lastUsedAt: 1 },
-        { id: 'acc_b', alias: '备号', isPrimary: false, cooldownUntil: Date.now() + 120_000, cooldownReason: 'MOSBRIDGE 429' },
+        { id: 'acc_b', alias: '备号', isPrimary: false, cooldownUntil: Date.now() + 120_000, cooldownReason: 'MOSSBRIDGE 429' },
       ],
       activeAccountId: 'acc_a',
       rotationStrategy: 'round-robin',
@@ -153,7 +153,7 @@ describe('RelayOne settings section', () => {
     mockFetch(legacy)
     await render()
     expect(container.querySelector('.dshro-account')).not.toBeNull()
-    expect(container.textContent).toContain('MOSBRIDGE')
+    expect(container.textContent).toContain('MOSSBRIDGE')
   })
   it('设置页的百分比和金额分别轮转，保留分隔符和四位小数', async () => {
     mockFetch(status({
@@ -185,7 +185,7 @@ describe('RelayOne settings section', () => {
     expect(style?.textContent).toContain('.dshro-model-meta')
     expect(style?.getAttribute('data-plugin-css')).toBe('@alm-allen/dsh-multi-provider/relayone')
   })
-  it('renders the MOSBRIDGE artwork rather than a monogram', () => {
+  it('renders the MOSSBRIDGE artwork rather than a monogram', () => {
     const markup = renderToStaticMarkup(<BrandTile id="relayone" />)
     expect(markup).toContain('data:image/svg+xml;base64,')
     expect(markup).toContain('dsh-hub-brand-image')

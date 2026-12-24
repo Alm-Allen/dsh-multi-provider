@@ -23,7 +23,7 @@
 13. [WorkBuddy（CodeBuddy 订阅）：`workbuddy-subscription`](#13-workbuddycodebuddy-订阅workbuddy-subscription)
 14. [Ollama：`ollama`](#14-ollamaollama)
 15. [Qwen Token Plan（千问）：`qianwen-token-plan`](#15-qwen-token-plan千问qianwen-token-plan)
-16. [MOSBRIDGE：`relayone`](#16-mosbridgerelayone)
+16. [MOSSBRIDGE：`relayone`](#16-mossbridgerelayone)
 17. [Claude API：`claude-api`](#17-claude-apiclaude-api)
 18. [OpenCode Go（订阅）：`opencode-go`](#18-opencode-go订阅opencode-go)
 19. [GitHub Copilot（订阅）：`copilot`](#19-github-copilot订阅copilot)
@@ -63,7 +63,7 @@
 | `workbuddy-subscription` | WorkBuddy（CodeBuddy 订阅） | OpenAI `/v2/chat/completions`；国区 Claude 走 `/v1/messages` | 浏览器轮询授权 / 只读采纳 CodeBuddy 桌面端登录态 | 实时 `/v3/config` + 本地快照与随包兜底 | `/workbuddy/api` |
 | `ollama` | Ollama | Ollama Native `/api/chat` + OpenAI `/v1/chat/completions` | 粘贴 Ollama Cloud API Key | 实时 `/api/tags` + `/api/show` 按模型元数据探测 | `/ollama/api` |
 | `qianwen-token-plan` | Qwen Token Plan（千问） | OpenAI Chat Completions | 单个 Token Plan 专属 API Key，系统加密存储；无账号池 | 官方个人版/团队版 24 个文本与视觉理解模型静态能力表 | `/qianwen-token-plan/api` |
-| `relayone` | MOSBRIDGE | Responses / Chat / Anthropic Messages | 多 API Key 存储 + 手动切换，系统加密存储 | 当前 Key live listing + 分组/端点元数据 + 凭据隔离快照 | `/relayone/api` |
+| `relayone` | MOSSBRIDGE | Responses / Chat / Anthropic Messages | 多 API Key 存储 + 手动切换，系统加密存储 | 当前 Key live listing + 分组/端点元数据 + 凭据隔离快照 | `/relayone/api` |
 | `claude-api` | Claude API | Anthropic Messages（官方 Claude Code 形态） | 加密账号池；每账号独立 API Key + 端点，主备/轮询/粘性调度 | 主账号 live listing + 随包能力表 + 凭据隔离快照 | `/claude-api/api` |
 | `copilot` | GitHub Copilot（订阅） | OpenAI Chat Completions | GitHub 设备码 OAuth（Copilot 编辑器同款 OAuth App）+ 会话令牌换取 | 实时 `api.githubcopilot.com/models` + 落盘快照 + 随包兜底 | `/copilot/api` |
 | `volcengine-ark` | 火山方舟（Ark 套餐） | OpenAI Chat Completions | 套餐专属推理 Key；账号 AccessKey ID/Secret 仅用于签名查询套餐窗口 | 随包套餐目录（Coding/Agent 两套端点） | `/volcengine-ark/api` |
@@ -416,14 +416,14 @@
 
 `GET /status` · `GET /quota` · `POST /login` · `GET /login/status` · `PUT|POST /credentials` · `DELETE /credentials` · `GET|POST|PATCH /settings` · `POST /connection`（别名 `/connection/test`）· `POST /cache/reset`。所有写操作校验 Origin + Host 同源。
 
-## 16. MOSBRIDGE：`relayone`
+## 16. MOSSBRIDGE：`relayone`
 
-- **鉴权**：一个或多个 MOSBRIDGE `sk-` API Key，Bearer 鉴权；Windows DPAPI / macOS Keychain / Linux Secret Service（或设置里选的 DSH 凭据库）。每个 Key 入库前先向 `/v1/models` 验证。
-- **号池（手动切换，不轮询）**：一个 MOSBRIDGE token 按 Key 计费，所以一条请求悄悄落到用户没选的 Key 上是错误行为。设置卡里「切换到此 Key」决定后续所有请求用哪一把，选择持久化；401/403 只把该 Key 标为拒绝，429 只记 60 秒冷却，两者都不换号——请求失败，卡片提示切换。升级前保存的单 Key 文件投影为 `acc_primary` 并继续作为镜像目标，已有安装不需要重新录入。
+- **鉴权**：一个或多个 MOSSBRIDGE `sk-` API Key，Bearer 鉴权；Windows DPAPI / macOS Keychain / Linux Secret Service（或设置里选的 DSH 凭据库）。每个 Key 入库前先向 `/v1/models` 验证。
+- **号池（手动切换，不轮询）**：一个 MOSSBRIDGE token 按 Key 计费，所以一条请求悄悄落到用户没选的 Key 上是错误行为。设置卡里「切换到此 Key」决定后续所有请求用哪一把，选择持久化；401/403 只把该 Key 标为拒绝，429 只记 60 秒冷却，两者都不换号——请求失败，卡片提示切换。升级前保存的单 Key 文件投影为 `acc_primary` 并继续作为镜像目标，已有安装不需要重新录入。
 - **目录**：当前选中 Key 的 `GET /v1/models` 决定可用 id；公开 `/api/pricing` 只补充分组、端点、vendor 与媒体元数据。快照按 Key 指纹隔离，后台 TTL 刷新，内容变化才通知模型选择器。对话模型额外按厂商能力表显示上下文、输出上限、图片输入和思考档位（该线路的 DeepSeek 系列不接受图片输入，统一按纯文本显示）；目录外的未知 id 保持保守默认值。
 - **协议**：OpenAI 优先 `/v1/responses`，Claude 优先 `/v1/messages`，其他对话模型使用 `/v1/chat/completions`。仅明确协议不支持且在流输出前回退。
 - **额度**：通过官方 `GET /api/usage/token` 读取当前选中 Key 的授予、已用与剩余额度，结合 `/api/status` 的 `quota_per_unit` 显示百分比与美元；无限令牌与有限账户余额并存时取有效较小值。切换 Key 后会重新读取。
-- **状态栏余额**：选用 MOSBRIDGE 模型时，底部状态栏（`conversation.composer.dock`）的居中统计行里，余额紧挨在上下文占用右侧并沿用全栏统一的 12px 间距显示：Lucide Coins 图标、货币符号与数字和该栏其他统计同为普通文字样式，无毛玻璃、渐变或阴影。同内容的隐藏同宽占位抵消插入宽度，缓存命中、上下文占用等原有元素的位置不变。无法折算时显示剩余百分比或额度。悬停通过 DSH 原生 Tooltip 气泡可看授予、已用与过期提示，点击可手动刷新。页面可见时每 5 秒单独刷新余额，上一轮未结束则跳过本轮。
+- **状态栏余额**：选用 MOSSBRIDGE 模型时，底部状态栏（`conversation.composer.dock`）的居中统计行里，余额紧挨在上下文占用右侧并沿用全栏统一的 12px 间距显示：Lucide Coins 图标、货币符号与数字和该栏其他统计同为普通文字样式，无毛玻璃、渐变或阴影。同内容的隐藏同宽占位抵消插入宽度，缓存命中、上下文占用等原有元素的位置不变。无法折算时显示剩余百分比或额度。悬停通过 DSH 原生 Tooltip 气泡可看授予、已用与过期提示，点击可手动刷新。页面可见时每 5 秒单独刷新余额，上一轮未结束则跳过本轮。
 - **数字轮转**：状态栏和设置页首次显示时，数字依次滚入；刷新时仅新增或变化的数位滚动，未变化的读数不重播。数字槽、货币符号、小数点和百分号共用同一行高（`20px + 字号差值`），数字使用 `tabular-nums`；进入动画用 `backwards` 填充、只改 `transform`/`opacity`，结束后无残留位移，跳动过程和落定后都保持同一基线。设置页的百分比和金额分别更新。系统启用「减少动态效果」时直接显示最新读数。
 - **会话粘性**：同一 Key、模型和 DSH 会话使用稳定的匿名标识：Responses 及 GPT 的 Chat 回退发送 `prompt_cache_key`，Anthropic Messages 发送 `metadata.user_id`。身份不明或辅助请求不共用主会话键。是否复用渠道取决于网关配置；缓存读取量以实际 `usage` 为准。
 - **GPT 本地策略**：GPT-6.2 / 6.3 默认上下文 500K，其他已知 GPT-6 / GPT-5 按目录值或 272K 水位；完整推理档位原值透传，覆盖值作为独立元数据显示，不改变模型名。支持的模型在 Responses 面请求 `reasoning.summary: 'auto'`，网关明确拒绝时只重试一次不带摘要的请求。

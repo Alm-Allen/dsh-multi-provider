@@ -147,13 +147,9 @@ describe('GLM 目录逐模型能力表', () => {
       'https://api.z.ai/api/anthropic',
       'https://open.bigmodel.cn/api/anthropic',
     ])
-    // GLM-5.1 是唯一的显式例外：它的已核验资料只确认纯文本输入，窗口与输出上限
-    // 有出处但图片能力没有，所以目录按 false 声明（不认图比乱认图安全）。其余模型
-    // 都在这两个基址上收图，漏标任何一个都要在这里失败。
-    const declaresNoImages = new Set(['GLM-5.1'])
-    expect(glmModelSupportsImages('GLM-5.1')).toBe(false)
+    // 全线路图片输入改造后，GLM-5.1 的旧目录标志不再限制收图。
+    expect(glmModelSupportsImages('GLM-5.1')).toBe(true)
     for (const entry of GLM_MODEL_CATALOG) {
-      if (declaresNoImages.has(entry.id)) continue
       expect(glmModelSupportsImages(entry.id)).toBe(true)
     }
   })

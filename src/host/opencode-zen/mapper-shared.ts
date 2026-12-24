@@ -104,7 +104,7 @@ export function openCodeZenFinishMetadata(chunks: StreamChunk[], protocol: strin
 /** 复用的助手用自己的线路名报错；这里统一改回本线路。 */
 export function openCodeZenProtocolError(error: unknown): unknown {
   if (!(error instanceof Error)) return error
-  const message = error.message.replace(/RelayOne|MOSBRIDGE|Codex|ChatGPT/g, 'OpenCode Zen')
+  const message = error.message.replace(/RelayOne|MOSSBRIDGE|Codex|ChatGPT/g, 'OpenCode Zen')
   if (error instanceof LlmError) return new LlmError(message, error.code, { cause: error })
   return new Error(message)
 }

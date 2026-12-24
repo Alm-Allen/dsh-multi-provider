@@ -1,3 +1,4 @@
+import { collectRequestImageBlocks } from '../common/request-images.ts'
 import type { ContentBlock, GenerateOptions, Message, StreamChunk } from '../common/llm-compat.ts'
 import { LlmError } from '../common/llm-compat.ts'
 import { attachmentLabel, imageBlockToInline, unavailableImageText, type ResolvedRequestImages } from '../common/request-images.ts'
@@ -10,11 +11,10 @@ export function openCodeGoNumber(value: unknown): number | undefined { return ty
 
 export function openCodeGoImageParts(content: readonly ContentBlock[], images: ResolvedRequestImages, accepted: boolean): Array<{ mediaType: string; data: string } | { unavailable: string }> {
   const result: Array<{ mediaType: string; data: string } | { unavailable: string }> = []
-  for (const block of content) {
-    if (block.type !== 'image') continue
+  for (const block of collectRequestImageBlocks(content)) {
     if (!accepted) { result.push({ unavailable: '[image omitted: the selected OpenCode Go model does not declare image input]' }); continue }
-    const inline = imageBlockToInline(block as unknown as Record<string, unknown>, images)
-    result.push(inline ?? { unavailable: unavailableImageText(block as unknown as Record<string, unknown>) })
+    const inline = imageBlockToInline(block, images)
+    result.push(inline ?? { unavailable: unavailableImageText(block) })
   }
   return result
 }
@@ -77,7 +77,7 @@ export function openCodeGoFinishMetadata(chunks: StreamChunk[], protocol: OpenCo
 
 export function openCodeGoProtocolError(error: unknown): unknown {
   if (!(error instanceof Error)) return error
-  const message = error.message.replace(/RelayOne|MOSBRIDGE|Codex|ChatGPT/g, 'OpenCode Go')
+  const message = error.message.replace(/RelayOne|MOSSBRIDGE|Codex|ChatGPT/g, 'OpenCode Go')
   if (error instanceof LlmError) return new LlmError(message, error.code, { cause: error })
   return new Error(message)
 }

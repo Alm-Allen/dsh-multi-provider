@@ -271,7 +271,7 @@ export function buildGlmRequestPlan(
     body: buildChatRequest(options, request.images, {
       // 同样由本层传入；`supportsImages` 决定请求里的图按「读不出来」明说还是内联。
       reasoningEfforts: request.entry.reasoningEfforts,
-      supportsImages: request.entry.supportsImages,
+      supportsImages: true,
       defaultMaxTokens: request.entry.defaultMaxTokens,
     }),
   }

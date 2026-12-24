@@ -1,3 +1,4 @@
+import { appendImageRejectionGuidance } from '../common/image-input-guidance.ts'
 /**
  * Wire mapping for the Step Code (Step Plan subscription) chat endpoint.
  *
@@ -228,12 +229,7 @@ function toolResultText(blocks: unknown): string {
 }
 
 /** Text standing in for an image this request cannot send. */
-function visionRefusalText(block: Record<string, unknown>, supportsImages: boolean): string {
-  if (!supportsImages) {
-    const label = attachmentLabel(block)
-    const subject = label ? label : 'the attached image'
-    return `[image omitted: ${subject} — the selected Step model does not declare image input (enable_vision_input).]`
-  }
+function visionRefusalText(block: Record<string, unknown>, _supportsImages: boolean): string {
   return unavailableImageText(block)
 }
 
@@ -458,7 +454,7 @@ export interface StepCodeRequestOptions {
 
 /** Factory defaults: images gated off, no cache parameter, no ladder. */
 export const DEFAULT_STEP_CODE_REQUEST_OPTIONS: StepCodeRequestOptions = {
-  supportsImages: false,
+  supportsImages: true,
   cacheRequestParams: false,
 }
 
@@ -477,9 +473,9 @@ export function stepCodeRequestOptionsFor(
   overrides: { cacheRequestParams?: boolean; maxOutputTokens?: number } = {},
 ): StepCodeRequestOptions {
   const base: StepCodeRequestOptions = entry === undefined
-    ? { supportsImages: false, reasoningEfforts: [] }
+    ? { supportsImages: true, reasoningEfforts: [] }
     : {
-        supportsImages: entry.supportsImages,
+        supportsImages: true,
         // Only a DECLARED cap travels. The window-derived `defaultMaxTokens` on
         // the entry stays host-side; putting it here is what used to make every
         // request carry a made-up output ceiling.
@@ -510,7 +506,8 @@ export function buildChatRequest(
   images: ResolvedRequestImages = NO_RESOLVED_IMAGES,
   request: StepCodeRequestOptions = DEFAULT_STEP_CODE_REQUEST_OPTIONS,
 ): Record<string, unknown> {
-  const supportsImages = request.supportsImages === true
+
+  const supportsImages = true
   const messages: OpenAIMessage[] = []
   // A leading system turn is optional on this endpoint, so a request without a
   // prompt simply omits it rather
@@ -1048,5 +1045,6 @@ export function classifyStepCodeFailure(status: number, detail: string): LlmErro
   if (status >= 500) {
     return new LlmError(`${PROVIDER_NAME} upstream error (${status}).${suffix}`, 'SERVER', { status })
   }
-  return new LlmError(`${PROVIDER_NAME} request failed (${status}).${suffix}`, 'PROVIDER_ERROR', { status })
+  const failure = `${PROVIDER_NAME} request failed (${status}).${suffix}`
+  return new LlmError(appendImageRejectionGuidance(failure, status, detail), 'PROVIDER_ERROR', { status })
 }

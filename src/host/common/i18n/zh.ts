@@ -179,7 +179,7 @@ export const zh = {
   'glm.notSignedIn': '还没有登录 {provider} 账号。',
 
   'provider.qianwen-token-plan': 'Qwen Token Plan（千问）',
-  'provider.relayone': 'MOSBRIDGE',
+  'provider.relayone': 'MOSSBRIDGE',
   'provider.claude-api': 'Claude API',
   'provider.opencode-go': 'OpenCode Go（订阅）',
   'provider.copilot': 'GitHub Copilot（订阅）',

@@ -1,3 +1,4 @@
+import { appendImageRejectionGuidance } from '../common/image-input-guidance.ts'
 /**
  * Zen 的 Chat Completions 面：请求体与 SSE 状态机都来自 common/opencode-chat-mapper.ts，
  * 本文件只留下 Zen 自己的三件东西——错误信封、用量字段口径、按线路名改写的错误文案。
@@ -51,7 +52,7 @@ export function classifyOpenCodeZenFailure(status: number, detail: string): LlmE
   if (status === 429) return new LlmError('OpenCode Zen is rate limiting this account: ' + text, 'RATE_LIMIT')
   if (status === 404) return new LlmError('OpenCode Zen has no such model or endpoint: ' + text, 'NOT_FOUND')
   if (status >= 500) return new LlmError('OpenCode Zen upstream failed: ' + text, 'SERVER')
-  return new LlmError('OpenCode Zen refused the request: ' + text, 'PROVIDER_ERROR')
+  return new LlmError(appendImageRejectionGuidance('OpenCode Zen refused the request: ' + text, status, text), 'PROVIDER_ERROR')
 }
 
 export function imageParts(
