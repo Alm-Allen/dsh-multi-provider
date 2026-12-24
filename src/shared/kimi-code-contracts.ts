@@ -9,6 +9,7 @@
  */
 
 import type { AccountRotationStrategy, PoolAccountSummaryDto } from './account-pool-contracts.ts'
+import type { IdleWarmupReason, IdleWarmupSuccess } from './kimi-code-idle.ts'
 
 /** Region a Kimi Code account belongs to; decides which hosts the client uses. */
 export type KimiCodeRegion = 'mainland-cn' | 'global'
@@ -240,6 +241,8 @@ export interface KimiCodeWebStatus {
   cacheHint?: KimiCodeCacheHintDto | null
   /** Whether Preserved Thinking is currently requested on the wire. */
   preserveThinking: boolean
+  /** Current cache-affinity switches and idle-warmup limits, when the host exposes them. */
+  cacheSettings?: KimiCodeCacheSettingsDto
   models: KimiCodeModelOption[]
   contextWindowOverrides: Record<string, number>
   defaultReasoningEffort: KimiCodeReasoningEffort | null
@@ -377,6 +380,9 @@ export interface KimiCodeCacheStatsDto {
   continuation?: KimiCodeCacheContinuationDto
   /** Most recent bounded request diagnostic, including an unsuccessful request. */
   lastRequest?: KimiCodeRequestDiagnostic
+  idleWarmup?: IdleWarmupReason
+  idleWarmupSuccess?: IdleWarmupSuccess
+  idleWarmupNextAt?: number
   /**
    * Per-request image payload budget and the latest turn's image usage, when known.
    */
@@ -430,6 +436,20 @@ export interface KimiCodeSettingsUpdateDto {
   contextWindowOverrides?: Record<string, number | null>
   defaultReasoningEffort?: KimiCodeReasoningEffort | null
 }
+
+/** Global plugin switches that control the Kimi Code cache-cost features. */
+export interface KimiCodeCacheSettingsDto {
+  cacheAffinity: boolean
+  kimiSpeedAffinity: boolean
+  cacheWaitWarmup: boolean
+  idleCacheWarmup: boolean
+  idleCacheWarmupMaxCount: number
+  idleCacheWarmupMaxMinutes: number
+  idleCacheWarmupMinTokens: number
+}
+
+/** A partial update of the global cache switches; at least one field is sent. */
+export type KimiCodeCacheSettingsUpdateDto = Partial<KimiCodeCacheSettingsDto>
 
 /** One pooled Kimi Code account as the settings card renders it; never carries a token. */
 export interface KimiCodeAccountSummaryDto extends PoolAccountSummaryDto {

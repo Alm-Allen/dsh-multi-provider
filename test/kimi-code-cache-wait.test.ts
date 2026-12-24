@@ -7,7 +7,6 @@ import {
   createCacheWaitWorkReader,
   evaluateCacheWait,
   installKimiCacheWait,
-  isKimiCacheWaitSession,
   resolveCacheWaitWarmupEnabled,
   type CacheWaitSession,
   type CacheWaitTimer,
@@ -96,7 +95,7 @@ function harness(options: {
   const controller = new KimiCacheWaitController({
     now: () => clock.now,
     timer: clock.timer,
-    warmup: options.warmup ?? true,
+    warmup: options.warmup,
     ...(options.keepalive === undefined ? {} : { keepalive: options.keepalive }),
     ...(options.onWorkSettled === undefined ? {} : { onWorkSettled: options.onWorkSettled }),
     ...(options.authoritativeWork === undefined ? {} : { authoritativeWork: options.authoritativeWork }),
@@ -357,7 +356,6 @@ describe('KimiCacheWaitController', () => {
         now: () => clock.now, timer: clock.timer, warmup: true,
         agents: { get: () => ({ id: sessionId, steer: vi.fn() }) },
         authoritativeWork: async () => activeChild(),
-        kimiSession: isKimiCacheWaitSession,
       })
       const parent = { ...session(sessionId, 'kimi-code'), requestHeader: () => ({ config: { provider: 'kimi-code', model } }) }
       controller.observe(parent, catalog())
@@ -693,8 +691,8 @@ describe('authoritative pending-work reconciliation (#172)', () => {
 })
 
 describe('cacheWaitWarmupEnabled & resolveCacheWaitWarmupEnabled', () => {
-  it('defaults to disabled and honors explicit config and environment overrides', () => {
-    expect(cacheWaitWarmupEnabled({})).toBe(false)
+  it('defaults to enabled and honors config and environment overrides', () => {
+    expect(cacheWaitWarmupEnabled({})).toBe(true)
     expect(cacheWaitWarmupEnabled({ [CACHE_WAIT_WARMUP_ENV]: '1' })).toBe(true)
     expect(cacheWaitWarmupEnabled({ [CACHE_WAIT_WARMUP_ENV]: 'off' })).toBe(false)
     expect(cacheWaitWarmupEnabled({ [CACHE_WAIT_WARMUP_ENV]: '0' })).toBe(false)
@@ -702,58 +700,7 @@ describe('cacheWaitWarmupEnabled & resolveCacheWaitWarmupEnabled', () => {
     expect(resolveCacheWaitWarmupEnabled({ cacheWaitWarmup: { get: () => false } }, {})).toBe(false)
     expect(resolveCacheWaitWarmupEnabled({ cacheWaitWarmup: { get: () => true } }, {})).toBe(true)
     expect(resolveCacheWaitWarmupEnabled({ cacheWaitWarmup: false }, { [CACHE_WAIT_WARMUP_ENV]: '1' })).toBe(true)
-    expect(resolveCacheWaitWarmupEnabled({}, {})).toBe(false)
-    expect(resolveCacheWaitWarmupEnabled({ cacheWaitWarmup: { get: () => undefined } }, {})).toBe(false)
-  })
-})
-
-describe('Kimi cache-wait provider isolation', () => {
-  it('accepts only a live Kimi Code request header', () => {
-    expect(isKimiCacheWaitSession(session(PARENT, 'kimi-code'))).toBe(true)
-    expect(isKimiCacheWaitSession(session(PARENT, 'claude-subscription'))).toBe(false)
-    expect(isKimiCacheWaitSession(session(PARENT, 'claude-api'))).toBe(false)
-    expect(isKimiCacheWaitSession(session(PARENT))).toBe(false)
-    expect(isKimiCacheWaitSession({ id: PARENT, requestHeader: () => { throw new Error('gone') } })).toBe(false)
-  })
-
-  it('never schedules a Claude session through the gate installed for Kimi Code', async () => {
-    const clock = new ManualClock()
-    const listeners = new Map<string, (first: any, second?: any) => void>()
-    const steer = vi.fn()
-    let controller: KimiCacheWaitController | undefined
-    const dispose = installKimiCacheWait({
-      on: (event, listener) => {
-        listeners.set(event, listener)
-        return () => undefined
-      },
-      get: () => undefined,
-    }, {
-      now: () => clock.now,
-      timer: clock.timer,
-      warmup: true,
-      kimiSession: isKimiCacheWaitSession,
-      agents: { get: () => ({ id: PARENT, steer }) },
-      activity: () => ({ lastActiveAt: 0, totalTokens: MIN_TOKENS_TO_HINT }),
-      authoritativeWork: async () => activeChild(),
-      overrides: {
-        'claude-subscription': { waitWarmup: true, ttlMs: 60 * 60 * 1000 },
-        'claude-api': { waitWarmup: true, ttlMs: 60 * 60 * 1000 },
-      },
-      onController: value => { controller = value },
-    })
-    for (const provider of ['claude-subscription', 'claude-api']) {
-      const parent = session(PARENT + provider, provider)
-      listeners.get('session/event')!(parent, catalog())
-      listeners.get('session/event')!(parent, turn('turn/end'))
-      await vi.waitFor(() => expect(controller).toBeDefined())
-      expect(controller?.snapshot(parent.id).scheduled ?? false).toBe(false)
-    }
-    expect(clock.pending).toBe(0)
-    const kimi = session(PARENT + 'kimi-code', 'kimi-code')
-    listeners.get('session/event')!(kimi, catalog())
-    listeners.get('session/event')!(kimi, turn('turn/end'))
-    await vi.waitFor(() => expect(controller?.snapshot(kimi.id).scheduled).toBe(true))
-    expect(steer).not.toHaveBeenCalled()
-    dispose?.()
+    expect(resolveCacheWaitWarmupEnabled({}, {})).toBe(true)
+    expect(resolveCacheWaitWarmupEnabled({ cacheWaitWarmup: { get: () => undefined } }, {})).toBe(true)
   })
 })

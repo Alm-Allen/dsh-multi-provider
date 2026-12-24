@@ -55,6 +55,8 @@ import {
   KIMI_CODE_REASONING_EFFORTS,
   type KimiCodeAccount,
   type KimiCodeCacheHintDto,
+  type KimiCodeCacheSettingsDto,
+  type KimiCodeCacheSettingsUpdateDto,
   type KimiCodeCacheStatsDto,
   type KimiCodeReasoningEffort,
   type KimiCodeRegion,
@@ -68,6 +70,32 @@ function isKimiCodeEffort(value: unknown): value is KimiCodeReasoningEffort {
 
 function isRegion(value: unknown): value is KimiCodeRegion {
   return value === 'mainland-cn' || value === 'global'
+}
+
+const CACHE_SETTINGS_BOOLEAN_FIELDS = ['cacheAffinity', 'kimiSpeedAffinity', 'cacheWaitWarmup', 'idleCacheWarmup'] as const
+const CACHE_SETTINGS_NUMBER_FIELDS = [
+  ['idleCacheWarmupMaxCount', 1, 6],
+  ['idleCacheWarmupMaxMinutes', 1, 240],
+  ['idleCacheWarmupMinTokens', 1, 1_048_576],
+] as const
+
+/** Validate only the cache fields present in a /settings patch; undefined means none were sent. */
+function parseKimiCodeCacheSettingsPatch(body: Record<string, unknown>): KimiCodeCacheSettingsUpdateDto | string | undefined {
+  const patch: KimiCodeCacheSettingsUpdateDto = {}
+  for (const field of CACHE_SETTINGS_BOOLEAN_FIELDS) {
+    if (body[field] === undefined) continue
+    if (typeof body[field] !== 'boolean') return `${field} must be a boolean`
+    patch[field] = body[field]
+  }
+  for (const [field, min, max] of CACHE_SETTINGS_NUMBER_FIELDS) {
+    const value = body[field]
+    if (value === undefined) continue
+    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < min || value > max) {
+      return `${field} must be an integer between ${min} and ${max}`
+    }
+    patch[field] = value
+  }
+  return Object.keys(patch).length === 0 ? undefined : patch
 }
 
 const MAX_BODY_BYTES = 64 * 1024
@@ -160,6 +188,10 @@ export interface KimiCodeStatusOptions {
    * is the only way its hit ratio describes something a reader can act on.
    */
   sessionId?: string
+  /** Reads the global cache switches for the settings card when the host wires them. */
+  cacheSettings?: () => KimiCodeCacheSettingsDto
+  /** Persists a validated patch of those global switches. */
+  updateCacheSettings?: (patch: KimiCodeCacheSettingsUpdateDto) => Promise<void>
   /**
    * 打开授权页的方式；缺省用 oauth.ts 的平台实现。
    *
@@ -254,6 +286,7 @@ export async function getKimiCodeWebStatus(
     credentialsRejected: active !== null && active !== undefined && isRefreshTokenRejected(active.refreshToken),
     cache: cacheStatsOrNull(options.sessionId),
     cacheHint: cacheHintOrNull(options.sessionId),
+    ...(options.cacheSettings === undefined ? {} : { cacheSettings: options.cacheSettings() }),
     preserveThinking: preserveThinkingEnabled(),
     models,
     contextWindowOverrides: settings.contextWindowOverrides,
@@ -321,6 +354,7 @@ function cacheStatsOrNull(sessionId?: string): KimiCodeCacheStatsDto | null {
   const opening = openingInheritanceOf(sessionId)
   const continuation = continuationOf(sessionId)
   const lastRequest = lastRequestDiagnosticOf(sessionId)
+  const record = sessionCacheState.read(sessionId)
   // Whether a write was ever stated is an input to the card's wording, not a
   // field of its own: the DTO says it as `cacheWriteTokens: null`.
   const { cacheWriteReported, ...totals } = stats
@@ -330,6 +364,10 @@ function cacheStatsOrNull(sessionId?: string): KimiCodeCacheStatsDto | null {
     ...(opening === undefined ? {} : { opening }),
     ...(continuation === undefined ? {} : { continuation }),
     ...(lastRequest === undefined ? {} : { lastRequest }),
+    ...(record?.idleWarmup === undefined ? {} : { idleWarmup: record.idleWarmup }),
+    ...(record?.idleWarmupSuccess === undefined ? {} : { idleWarmupSuccess: record.idleWarmupSuccess }),
+    ...(record?.idleWarmupNextAt !== undefined && record.idleWarmupNextAt > Date.now()
+      ? { idleWarmupNextAt: record.idleWarmupNextAt } : {}),
     // What the image budget did on the last turn, next to the ceiling it
     // enforces: a card that shows the budget without showing what it cost
     // cannot say whether the conversation is close to losing a picture.
@@ -413,6 +451,10 @@ function durableCacheStats(sessionId?: string): KimiCodeCacheStatsDto | null {
     ...(opening === undefined ? {} : { opening }),
     ...(continuation === undefined ? {} : { continuation }),
     ...(lastRequest === undefined ? {} : { lastRequest }),
+    ...(durable.idleWarmup === undefined ? {} : { idleWarmup: durable.idleWarmup }),
+    ...(durable.idleWarmupSuccess === undefined ? {} : { idleWarmupSuccess: durable.idleWarmupSuccess }),
+    ...(durable.idleWarmupNextAt !== undefined && durable.idleWarmupNextAt > Date.now()
+      ? { idleWarmupNextAt: durable.idleWarmupNextAt } : {}),
     imageBudget: imageBudgetOf(sessionId),
   }
 }
@@ -865,6 +907,18 @@ export function registerKimiCodeRoutes(
           if (method !== 'POST') return sendMethodNotAllowed(response)
           if (!isSameOriginMutation(request)) return sendJson(response, 403, { ok: false, error: 'Cross-origin request rejected.' })
           const body = await readRequestJson(request)
+          const cachePatch = parseKimiCodeCacheSettingsPatch(body)
+          if (typeof cachePatch === 'string') return sendJson(response, 400, { ok: false, error: cachePatch })
+          if (cachePatch !== undefined) {
+            if (options.updateCacheSettings === undefined) {
+              return sendJson(response, 400, { ok: false, error: 'Cache settings cannot be saved in this host.' })
+            }
+            try {
+              await options.updateCacheSettings(cachePatch)
+            } catch (error) {
+              return sendJson(response, 500, { ok: false, error: error instanceof Error ? error.message : String(error) })
+            }
+          }
           const patch: Parameters<KimiCodePreferenceStore['update']>[0] = {}
           if (typeof body.enabled === 'boolean') {
             patch.enabled = body.enabled

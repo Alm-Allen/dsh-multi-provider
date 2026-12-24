@@ -1,7 +1,8 @@
 import { boundContextSummary, createUserMessage } from '@deepseek-ai/dsh-llm/message'
 import { PLUGIN_MESSAGE_SOURCE_KIND } from '../common/llm-compat.ts'
+import type { KimiIdleWarmup } from './idle-warmup.ts'
 import { CACHE_TTL_MS, sessionLastActiveAt } from './cache-hint.ts'
-import { sessionCacheState } from './session-cache-state.ts'
+import { cacheActivityAt, sessionCacheState } from './session-cache-state.ts'
 import { promptCacheActivityStore } from '../common/cache-activity.ts'
 import { promptCachePolicyKey, promptCachePolicyOf, type PromptCacheOverride } from '../common/prompt-cache-policy.ts'
 
@@ -46,15 +47,6 @@ export interface CacheWaitSession {
   requestHeader?(): { readonly config?: { readonly provider?: unknown; readonly model?: unknown } | undefined } | undefined
   /** Durable Session header; a child carries its parent's id here (newer hosts only). */
   readonly header?: { readonly parentSession?: unknown; readonly origin?: unknown } | undefined
-}
-
-/** Opt-in gate: only a live request header that names Kimi Code may receive cache-wait traffic. */
-export function isKimiCacheWaitSession(session: CacheWaitSession): boolean {
-  try {
-    return session.requestHeader?.()?.config?.provider === 'kimi-code'
-  } catch {
-    return false
-  }
 }
 
 export interface CacheWaitEvent {
@@ -114,7 +106,8 @@ export interface CacheWaitFallbackPolicy {
 }
 
 export interface CacheWaitOptions {
-  /** Whether wait-time cache warmup is enabled (boolean or live getter). Disabled by default. */
+  readonly idle?: KimiIdleWarmup
+  /** Whether wait-time cache warmup is enabled (boolean or live getter). Enabled by default. */
   readonly warmup?: boolean | (() => boolean)
   /**
    * Called once per delegation batch, right after the last tracked child or
@@ -145,7 +138,6 @@ export interface CacheWaitOptions {
   readonly timer?: CacheWaitTimer
   readonly agents?: CacheWaitAgents
   readonly activity?: (sessionId: string, provider?: string, model?: string) => CacheWaitActivity | undefined
-  readonly kimiSession?: (session: CacheWaitSession) => boolean
   /** Deployment policy overrides; unknown providers remain inert. */
   readonly overrides?: Readonly<Record<string, PromptCacheOverride>>
   readonly logger?: CacheWaitLogger
@@ -208,9 +200,9 @@ export function createCacheWaitWarmupMessage(): unknown {
 /**
  * Resolve whether wait-time cache warmup is enabled from config and environment.
  *
- * Opt-in: disabled by default. An explicit environment variable (`0`/`false`/`no`/`off`
+ * Enabled by default (`true`). An explicit environment variable (`0`/`false`/`no`/`off`
  * or `1`/`true`/`yes`/`on`) overrides when set; otherwise the live `cacheWaitWarmup`
- * setting (default `false`) governs.
+ * setting (default `true`) governs.
  */
 export function resolveCacheWaitWarmupEnabled(
   config?: { cacheWaitWarmup?: { get(): boolean | undefined } | boolean },
@@ -220,18 +212,18 @@ export function resolveCacheWaitWarmupEnabled(
   if (raw === '0' || raw === 'false' || raw === 'no' || raw === 'off') return false
   if (raw === '1' || raw === 'true' || raw === 'yes' || raw === 'on') return true
   const field = config?.cacheWaitWarmup
-  if (field === undefined || field === null) return false
+  if (field === undefined || field === null) return true
   if (typeof field === 'object' && typeof (field as { get(): boolean | undefined }).get === 'function') {
     try {
-      return (field as { get(): boolean | undefined }).get() === true
+      return (field as { get(): boolean | undefined }).get() !== false
     } catch {
-      return false
+      return true
     }
   }
-  return field === true
+  return field !== false
 }
 
-/** Whether wait-time warmup is enabled from environment overrides (default false). */
+/** Whether wait-time warmup is enabled from environment overrides (default true). */
 export function cacheWaitWarmupEnabled(env: Record<string, string | undefined> = process.env): boolean {
   return resolveCacheWaitWarmupEnabled(undefined, env)
 }
@@ -320,7 +312,7 @@ function defaultActivity(sessionId: string, provider: string = 'kimi-code', mode
   const lastModel = durable?.recentRequests?.filter(request => request.usage !== undefined).at(-1)?.model
   if (model !== undefined && lastModel !== undefined && lastModel !== model.trim()) return undefined
   const memory = sessionLastActiveAt(sessionId)
-  const lastActiveAt = memory ?? durable?.lastActiveAt
+  const lastActiveAt = durable ? cacheActivityAt(durable, memory) : memory
   if (lastActiveAt === undefined) return undefined
   return { lastActiveAt, totalTokens: durable?.totalTokens }
 }
@@ -352,7 +344,6 @@ export class KimiCacheWaitController {
   private readonly timer: CacheWaitTimer
   private readonly agents?: CacheWaitAgents
   private readonly activity: (sessionId: string, provider?: string, model?: string) => CacheWaitActivity | undefined
-  private readonly kimiSession?: (session: CacheWaitSession) => boolean
   private readonly warmup: () => boolean
   private readonly logger?: CacheWaitLogger
   private readonly decisionMs?: number
@@ -366,11 +357,10 @@ export class KimiCacheWaitController {
     this.timer = options.timer ?? defaultTimer()
     this.agents = options.agents
     this.activity = options.activity ?? defaultActivity
-    this.kimiSession = options.kimiSession
     const warmupOption = options.warmup
     this.warmup = typeof warmupOption === 'function'
       ? warmupOption
-      : () => (warmupOption ?? false)
+      : () => (warmupOption ?? true)
     this.logger = options.logger
     this.decisionMs = options.decisionMs
     this.minWarmupTokens = options.minWarmupTokens ?? DEFAULT_MIN_WARMUP_TOKENS
@@ -383,6 +373,13 @@ export class KimiCacheWaitController {
     try {
       const type = text(event.type)
       if (type === undefined) return
+      if (type.startsWith('compaction/')) this.options.idle?.cancel(session.id, 'compaction')
+      else if (type === 'turn/start' || type === 'request/header' || type === 'user/message'
+        || type === 'system/message' || type === 'developer/message' || type === 'session/disposed') {
+        this.options.idle?.cancel(session.id, 'changed')
+      } else if (type === 'subagent/catalog' || type === 'job/registered') {
+        this.options.idle?.cancel(session.id, 'work')
+      }
       const data = record(event.data)
       if (type === 'request/header') {
         const cfg = record(record(data?.header)?.config)
@@ -438,6 +435,7 @@ export class KimiCacheWaitController {
         return
       }
       if (type === 'turn/end') {
+        this.options.idle?.end(session, this.pendingWork(session.id))
         // Every completed turn (including a warmup turn or a natural child report)
         // re-arms the wait timer (TTL minus the keepalive margin) while any child
         // subagent, or any background job on a line that opted in, remains active.
@@ -460,6 +458,7 @@ export class KimiCacheWaitController {
   disposeAgent(agent: CacheWaitAgent): void {
     const id = text(agent.id)
     if (id === undefined) return
+    this.options.idle?.cancel(id, 'changed')
     this.dropState(id)
     this.removeChild(id)
     this.providerBySession.delete(id)
@@ -501,6 +500,7 @@ export class KimiCacheWaitController {
 
   dispose(): void {
     if (this.disposed) return
+    this.options.idle?.dispose()
     this.disposed = true
     for (const state of this.states.values()) this.clearTimer(state)
     this.states.clear()
@@ -869,7 +869,6 @@ export class KimiCacheWaitController {
   }
 
   private providerForSession(session: CacheWaitSession): string | undefined {
-    if (this.kimiSession !== undefined) return this.kimiSession(session) ? 'kimi-code' : undefined
     try {
       const current = text(session.requestHeader?.()?.config?.provider)
       if (current !== undefined) return current
@@ -896,9 +895,9 @@ export class KimiCacheWaitController {
 
   private isWarmupEnabled(): boolean {
     try {
-      return this.warmup() === true
+      return this.warmup() !== false
     } catch {
-      return false
+      return true
     }
   }
 

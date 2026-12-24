@@ -1,6 +1,7 @@
 import { DetailHint } from '../common/DetailHint.tsx'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import type {
+  KimiCodeCacheSettingsUpdateDto,
   KimiCodeLoginFlowStatus,
   KimiCodeModelOption,
   KimiCodeRequestDiagnostic,
@@ -24,6 +25,15 @@ import { LineProxySection } from '../common/LineProxySection.tsx'
 
 const API = '/kimi-code/api'
 const api = createLineApi(API, 'Kimi Code')
+
+const IDLE_WARMUP_COUNT_CHOICES = [1, 2, 3, 4, 5, 6] as const
+const IDLE_WARMUP_MINUTE_CHOICES = [15, 30, 60, 90, 120, 180, 240] as const
+const IDLE_WARMUP_TOKEN_CHOICES = [1024, 4096, 16_384, 32_768, 65_536, 131_072] as const
+
+/** Keep a value written through config visible even when it is not one of the common presets. */
+function withCurrentChoice(choices: readonly number[], current: number): number[] {
+  return choices.includes(current) ? [...choices] : [...choices, current].sort((a, b) => a - b)
+}
 
 interface Props {
   onModelChange?: () => void
@@ -480,6 +490,23 @@ export function KimiCodeSection({ onModelChange, loadModelDirectory }: Props): R
     }
   }
 
+
+  const updateCacheSettings = async (patch: KimiCodeCacheSettingsUpdateDto) => {
+    try {
+      setBusy('cache-settings')
+      setError(null)
+      const updated = await api.request<KimiCodeWebStatus>('/settings', {
+        method: 'POST',
+        body: JSON.stringify(patch),
+      })
+      applyStatus(updated)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy(null)
+    }
+  }
+
   const handleSaveContextWindow = async (modelId: string) => {
     const raw = contextDrafts[modelId] || ''
     const parsed = parsePositiveCapacity(raw)
@@ -563,6 +590,7 @@ export function KimiCodeSection({ onModelChange, loadModelDirectory }: Props): R
 
   const quota = status?.quota
   const account = status?.account
+  const cacheSettings = status?.cacheSettings
   const models = status?.models ?? []
   const visibleCount = models.filter((model) => model.enabled).length || 0
   const loginPending = flow?.status === 'pending'
@@ -727,6 +755,63 @@ export function KimiCodeSection({ onModelChange, loadModelDirectory }: Props): R
         <div className="dsha-grouphead">
           <h3>{t.cacheSection}</h3><DetailHint>{t.cacheDesc}</DetailHint>
         </div>
+        {cacheSettings !== undefined && (
+          <div>
+            <p className="dsha-muted">{t.cacheSettingsHint}</p>
+            <div className="dsha-pref-row">
+              <div><strong>{t.cacheAffinitySettingName}</strong><DetailHint>{t.cacheAffinitySettingHint}</DetailHint></div>
+              <input type="checkbox" role="switch" className="dsha-switch" aria-label={t.cacheAffinitySettingName}
+                checked={cacheSettings.cacheAffinity} disabled={busy !== null}
+                onChange={event => void updateCacheSettings({ cacheAffinity: event.currentTarget.checked })} />
+            </div>
+            <div className="dsha-pref-row">
+              <div><strong>{t.kimiSpeedAffinitySettingName}</strong><DetailHint>{t.kimiSpeedAffinitySettingHint}</DetailHint></div>
+              <input type="checkbox" role="switch" className="dsha-switch" aria-label={t.kimiSpeedAffinitySettingName}
+                checked={cacheSettings.kimiSpeedAffinity} disabled={busy !== null}
+                onChange={event => void updateCacheSettings({ kimiSpeedAffinity: event.currentTarget.checked })} />
+            </div>
+            <div className="dsha-pref-row">
+              <div><strong>{t.cacheWaitWarmupSettingName}</strong><DetailHint>{t.cacheWaitWarmupSettingHint}</DetailHint></div>
+              <input type="checkbox" role="switch" className="dsha-switch" aria-label={t.cacheWaitWarmupSettingName}
+                checked={cacheSettings.cacheWaitWarmup} disabled={busy !== null}
+                onChange={event => void updateCacheSettings({ cacheWaitWarmup: event.currentTarget.checked })} />
+            </div>
+            <div className="dsha-pref-row">
+              <div><strong>{t.idleCacheWarmupSettingName}</strong><DetailHint>{t.idleCacheWarmupSettingHint}</DetailHint></div>
+              <input type="checkbox" role="switch" className="dsha-switch" aria-label={t.idleCacheWarmupSettingName}
+                checked={cacheSettings.idleCacheWarmup} disabled={busy !== null}
+                onChange={event => void updateCacheSettings({ idleCacheWarmup: event.currentTarget.checked })} />
+            </div>
+            {cacheSettings.idleCacheWarmup && (
+              <>
+                <div className="dsha-pref-row">
+                  <div><strong>{t.idleWarmupMaxCountLabel}</strong></div>
+                  <select className="dsha-select" aria-label={t.idleWarmupMaxCountLabel}
+                    value={cacheSettings.idleCacheWarmupMaxCount} disabled={busy !== null}
+                    onChange={event => void updateCacheSettings({ idleCacheWarmupMaxCount: Number(event.currentTarget.value) })}>
+                    {withCurrentChoice(IDLE_WARMUP_COUNT_CHOICES, cacheSettings.idleCacheWarmupMaxCount).map(value => <option key={value} value={value}>{value}</option>)}
+                  </select>
+                </div>
+                <div className="dsha-pref-row">
+                  <div><strong>{t.idleWarmupMaxMinutesLabel}</strong></div>
+                  <select className="dsha-select" aria-label={t.idleWarmupMaxMinutesLabel}
+                    value={cacheSettings.idleCacheWarmupMaxMinutes} disabled={busy !== null}
+                    onChange={event => void updateCacheSettings({ idleCacheWarmupMaxMinutes: Number(event.currentTarget.value) })}>
+                    {withCurrentChoice(IDLE_WARMUP_MINUTE_CHOICES, cacheSettings.idleCacheWarmupMaxMinutes).map(value => <option key={value} value={value}>{value}</option>)}
+                  </select>
+                </div>
+                <div className="dsha-pref-row">
+                  <div><strong>{t.idleWarmupMinTokensLabel}</strong></div>
+                  <select className="dsha-select" aria-label={t.idleWarmupMinTokensLabel}
+                    value={cacheSettings.idleCacheWarmupMinTokens} disabled={busy !== null}
+                    onChange={event => void updateCacheSettings({ idleCacheWarmupMinTokens: Number(event.currentTarget.value) })}>
+                    {withCurrentChoice(IDLE_WARMUP_TOKEN_CHOICES, cacheSettings.idleCacheWarmupMinTokens).map(value => <option key={value} value={value}>{value.toLocaleString()}</option>)}
+                  </select>
+                </div>
+              </>
+            )}
+          </div>
+        )}
         {status?.cacheHint != null && (
           // Shown above the card rather than inside it: the card is about how
           // well the cache worked, and this says the next turn will not.

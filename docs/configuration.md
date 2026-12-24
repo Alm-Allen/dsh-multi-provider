@@ -22,6 +22,8 @@
 - `id: dsh-multi-provider`：核心宿主与全部供应线路入口。宿主半边挂 OAuth、状态、额度与设置路由，浏览器半边由 `package.json` 的 `dsh.client` 声明加载 `exports["./client"]`。
 
 > **重要**：Cordis 的 patch 层按 `id` **整体替换**对应条目的 `config` 对象。所有配置字段都声明在这一行上；修改时请把需要的字段合并在同一个 `config:` 块内。
+>
+> Kimi 缓存相关开关也可在 Kimi Code 设置卡的「缓存与 K3 调优」区直接修改；设置页经宿主 `configEditor` 写回本文件的 `config`，volatile 字段保存后即时生效。
 
 ### 配置示例
 
@@ -35,7 +37,11 @@
     fetchMaxResponseBytes: 2097152        # 插件抓取进入解码前的最大字节数（2 MiB）
     codexStreamIdleTimeoutMs: 120000      # Codex 流式传输活动空闲超时毫秒数
     cacheAffinity: true                   # 轮换优先选前缀缓存仍热的账号（剩余额度 ≥20%，热生效）
-    cacheWaitWarmup: false                # 可选：仅 Kimi Code 等待子代理时轻量续热（默认关闭；每次续热会额外发起模型请求）
+    cacheWaitWarmup: true                 # 等待子代理或后台任务期间的续热（默认开启；每次续热会额外发起模型请求）
+    idleCacheWarmup: false                # 普通空闲续热，仅 Kimi Code；可能额外计费
+    idleCacheWarmupMaxCount: 1
+    idleCacheWarmupMaxMinutes: 60
+    idleCacheWarmupMinTokens: 16384
     kimiSpeedAffinity: true               # Kimi K3.1 Pro 新会话优先复用高速缓存键（热生效）
     promptCacheOverrides: {}              # 部署级缓存语义覆盖；修改后重载插件
 ```
@@ -50,7 +56,11 @@
 | `fetchMaxResponseBytes` | 正安全整数 | `2097152` | 重载插件 | 插件抓取解码前截断的响应字节上限 |
 | `codexStreamIdleTimeoutMs` | 正整数（ms） | `120000` | 重载插件 | Codex Responses 流式传输的活动空闲超时；它不是开关，下限为 1ms |
 | `cacheAffinity` | `boolean` | `true` | **热生效（volatile）** | 轮换时优先选择该前缀缓存仍热且剩余额度 ≥20% 的账号 |
-| `cacheWaitWarmup` | `boolean` | `false` | **热生效（volatile）** | 可选：仅 Kimi Code，等待子代理或后台任务期间在缓存到期前轻量续热；默认关闭，开启后每次续热会额外发起模型请求，长时间等待可能多次触发并增加额度消耗 |
+| `cacheWaitWarmup` | `boolean` | `true` | **热生效（volatile）** | 等待子代理或后台任务期间在缓存到期前轻量续热；每次续热会额外发起模型请求，长时间等待可能多次触发并增加额度消耗 |
+| `idleCacheWarmup` | `boolean` | `false` | **热生效（volatile）** | 可选：仅 Kimi Code 的空闲续热，可能额外计费 |
+| `idleCacheWarmupMaxCount` | `number` | `1` | **热生效（volatile）** | 每次空闲最多续热次数（1–6） |
+| `idleCacheWarmupMaxMinutes` | `number` | `60` | **热生效（volatile）** | 允许续热的最长空闲分钟数（1–240） |
+| `idleCacheWarmupMinTokens` | `number` | `16384` | **热生效（volatile）** | 上次主请求实际读取缓存的最低 token 数（1–1048576） |
 | `kimiSpeedAffinity` | `boolean` | `true` | **热生效（volatile）** | 仅 Kimi Code `k3.1-pro`：新会话优先复用历史表现较快的 prompt cache key，正常回复复验；关闭后回到默认会话键 |
 | `promptCacheOverrides` | `Record<string, object>` | `{}` | **重载插件** | 覆盖线路缓存 TTL、账号作用域、冷启动、亲和与提示；未知证据默认关闭 |
 | `skipSessionTitle` | `boolean` | `true` | **热生效（volatile）** | 在本插件自有线路上短路 DSH 的自动会话标题请求（不触达适配器、零消耗） |

@@ -4,6 +4,13 @@ All notable changes to this package are recorded here.
 
 ## Unreleased
 
+## 2.6.2 - 2026-12-24
+
+### 改进
+
+- **Kimi 缓存等待对齐上游设计。** `cacheWaitWarmup` 恢复默认开启；补回 `idleCacheWarmup` 空闲续热与 `sharedSpeedKey`，并恢复缺失 `requestHeader` 时从事件记忆和持久活动识别 Kimi 的路径。
+- **Kimi Code 设置页补缓存开关。** 「缓存与 K3 调优」区新增账号缓存亲和、Kimi 高速缓存亲和、等待缓存续热与空闲续热开关；空闲续热开启时可调次数、分钟数和最低缓存命中 token 数，改动经宿主配置保存并即时生效。
+
 ## 2.6.1 - 2026-12-24
 
 ### 修复

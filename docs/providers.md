@@ -229,7 +229,7 @@
   - 支持视频输入（`k3`、`kimi-for-coding`、`k3.1-pro` 系列）；
   - **粘性双水位内联图片预算**：默认 20 MiB 高水位 / 10 MiB 低水位（`DSH_KIMI_CODE_MAX_IMAGE_BYTES` 可覆盖），只计量实际发送的 base64 字节；OpenAI 协议下成功上传的 `ms://` 图片引用不占该预算，上传失败回退为内联时重新计量。已淘汰旧图持久化记录，避免后续轮次反复重算打断前缀缓存；
   - **请求体守卫与自动压缩衔接**：1M 档模型默认上限 **24 MiB**、256K 档默认 **2 MiB**（`DSH_KIMI_CODE_MAX_BODY_BYTES` 可覆盖），超限抛出 `CONTEXT_WINDOW_EXCEEDED` 交由 DSH 自动压缩重试；另支持 `DSH_KIMI_CODE_BYTES_PER_TOKEN` 提前压缩折算；
-  - **缓存策略**：线路声明约 25 分钟的前缀缓存存活窗口，冷启动只做 in-flight 协调；账号亲和、warm 跳过与提示都受 `promptCacheOverrides` 门控。默认开启的 `kimiSpeedAffinity` 只对 Kimi Code `k3.1-pro` 的 OpenAI wire 主请求按账号历史采样选择较快的 `prompt_cache_key`，正常回复复验，不额外测速；可选 `cacheWaitWarmup` 默认关闭，仅对实时 request header 指名为 `kimi-code` 的会话生效，开启后在等待子代理或后台任务时按约 20 分钟决策点轻量续热，每次续热会额外发起模型请求，长等待可能多次触发并增加额度消耗。
+  - **缓存策略**：线路声明约 25 分钟的前缀缓存存活窗口，冷启动只做 in-flight 协调；账号亲和、warm 跳过与提示都受 `promptCacheOverrides` 门控。默认开启的 `kimiSpeedAffinity` 只对 Kimi Code `k3.1-pro` 的 OpenAI wire 主请求按账号历史采样选择较快的 `prompt_cache_key`，正常回复复验，不额外测速；默认开启的 `cacheWaitWarmup` 在等待子代理或后台任务时按约 20 分钟决策点轻量续热，每次续热会额外发起模型请求，长等待可能多次触发并增加额度消耗；`idleCacheWarmup` 默认关闭，仅 Kimi Code 的 OpenAI 协议主会话可在确认空闲时重放上次成功请求续热，可能额外计费。
   - **共享化边界**：静态前缀排序与 in-flight 冷启动协调已复用到 Codex、Step、Claude、MiniMax；账号亲和、warm 跳过与 hosted media 仍按各线路证据与 `promptCacheOverrides` 启用，Kimi 的 TTL、协议字段和错误词表不向外复制。
   - **慢预填充与断流**：首 chunk 前允许等待 360 秒，专用响应头传输兜底为 420 秒；首 chunk 后按 120 秒传输活动预算检测断流。看门狗 TIMEOUT 不自动重试，避免上游已接收长前缀后重复写入缓存并消耗额度。
 - **查看模型能力**：在「模型」中查看协议、工具支持与额度倍率。点击模型名旁的 ⓘ 可查看简介、可用思考档位和默认值，不会切换勾选状态。内置模型按界面语言显示简介；在线目录另行提供的说明保留原文。

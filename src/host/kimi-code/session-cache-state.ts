@@ -18,6 +18,7 @@ import path from 'node:path'
 import { dshHomeDir } from '../common/home.ts'
 import { CommonSessionCacheStateStore } from '../common/session-cache-state.ts'
 import { isRecord } from '../common/json-utils.ts'
+import { IDLE_WARMUP_REASONS, type IdleWarmupReason, type IdleWarmupSuccess } from '../../shared/kimi-code-idle.ts'
 import type {
   KimiCodeRequestAttemptDiagnostic,
   KimiCodeRequestDiagnostic,
@@ -93,6 +94,10 @@ export interface KimiCodeSessionCacheRecord {
   lastAccountAt?: number
   /** Most recent requests, oldest first, capped at MAX_REQUEST_DIAGNOSTICS. */
   recentRequests?: KimiCodeRequestDiagnostic[]
+  idleWarmup?: IdleWarmupReason
+  idleWarmupSuccess?: IdleWarmupSuccess
+  /** A timer belongs to the running process; never restore it from disk. */
+  idleWarmupNextAt?: number | undefined
   /**
    * Consecutive warmup-qualified hits recorded for this session, when non-zero.
    *
@@ -172,6 +177,18 @@ export class SessionCacheStateStore extends CommonSessionCacheStateStore<KimiCod
       lastActiveAt: Math.max(base.lastActiveAt, request.endedAt),
       recentRequests: [...base.recentRequests ?? [], request].slice(-MAX_REQUEST_DIAGNOSTICS),
       updatedAt: request.endedAt,
+    })
+  }
+
+  noteIdleWarmupStatus(sessionId: string, reason: IdleWarmupReason, nextAt?: number): void {
+    this.update(sessionId, state => ({ ...state, idleWarmup: reason, idleWarmupNextAt: nextAt }))
+  }
+
+  noteIdleWarmupSuccess(sessionId: string, accountId: string, success: IdleWarmupSuccess): void {
+    this.update(sessionId, record => {
+      if (record.lastAccountId !== accountId || success.at < record.lastActiveAt
+        || success.at < (record.lastAccountAt ?? 0)) return record
+      return { ...record, idleWarmupSuccess: success, lastAccountAt: success.at }
     })
   }
 
@@ -305,6 +322,13 @@ function normalizeRecord(value: unknown): KimiCodeSessionCacheRecord | undefined
   const lastRequestImageBytes = nonNegative(value.lastRequestImageBytes)
   const lastDroppedImages = nonNegative(value.lastDroppedImages)
   const recentRequests = normalizeRecentRequests(value.recentRequests)
+  // Pending checks cannot survive a restart; completed touches can.
+  const idleWarmup = IDLE_WARMUP_REASONS.find(reason => reason !== 'scheduled' && reason === value.idleWarmup)
+  const success = value.idleWarmupSuccess
+  const idleWarmupSuccess = isRecord(success) && lastAccountId !== undefined && lastAccountAt !== undefined
+    && success.at === lastAccountAt && Number.isSafeInteger(lastAccountAt) && lastAccountAt >= lastActiveAt
+    && typeof success.count === 'number' && Number.isSafeInteger(success.count) && success.count > 0 && success.count <= 6
+    ? { at: lastAccountAt, count: success.count } : undefined
   const cacheWriteReported = value.cacheWriteReported === true ? true : undefined
   return {
     lastActiveAt,
@@ -327,6 +351,8 @@ function normalizeRecord(value: unknown): KimiCodeSessionCacheRecord | undefined
     ...(lastAccountId === undefined ? {} : { lastAccountId }),
     ...(lastAccountAt === undefined ? {} : { lastAccountAt }),
     ...(recentRequests.length > 0 ? { recentRequests } : {}),
+    ...(idleWarmup === undefined ? {} : { idleWarmup }),
+    ...(idleWarmupSuccess === undefined ? {} : { idleWarmupSuccess }),
     ...(warmupStreak > 0 ? { warmupConsecutiveHits: warmupStreak } : {}),
     ...(budgetDropped.length > 0 ? { budgetDropped } : {}),
     ...(lastRequestImageBytes === undefined ? {} : { lastRequestImageBytes }),
@@ -370,6 +396,22 @@ function nonNegative(value: unknown): number | undefined {
   return Math.floor(value)
 }
 
+/** A replay can renew a prefix after the last in-memory main request. */
+export function cacheActivityAt(record: Pick<KimiCodeSessionCacheRecord, 'lastActiveAt' | 'idleWarmupSuccess'>, memoryLastActiveAt?: number): number {
+  const main = memoryLastActiveAt ?? record.lastActiveAt
+  return Math.max(main, record.idleWarmupSuccess?.at ?? main)
+}
+
+export function kimiWarmupHint(record: KimiCodeSessionCacheRecord) {
+  const total = record.cachedTokens + record.freshTokens
+  return {
+    lastActiveAt: cacheActivityAt(record),
+    lastWarmedAt: record.idleWarmupSuccess?.at,
+    consecutiveHits: record.warmupConsecutiveHits ?? 0,
+    hitRatio: total > 0 ? record.cachedTokens / total : 0,
+  }
+}
+
 /** What the running process knows about one conversation, before any disk read. */
 export interface SessionCacheViewInput {
   /** Last activity the process remembers, if the conversation ran in it. */
@@ -402,12 +444,12 @@ export function resolveSessionCacheView(
   const unnamed = sessionId === undefined || sessionId.trim() === ''
   if (unnamed) {
     return {
-      ...(durable === undefined ? {} : { lastActiveAt: durable.lastActiveAt }),
+      ...(durable === undefined ? {} : { lastActiveAt: cacheActivityAt(durable) }),
       totalTokens: durable?.totalTokens ?? 0,
     }
   }
   return {
-    lastActiveAt: memory.memoryLastActiveAt ?? durable?.lastActiveAt,
+    lastActiveAt: durable ? cacheActivityAt(durable, memory.memoryLastActiveAt) : memory.memoryLastActiveAt,
     totalTokens: durable?.totalTokens ?? memory.memoryTotalTokens,
   }
 }

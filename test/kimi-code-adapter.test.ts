@@ -16,6 +16,7 @@ import {
   resolveDefaultReasoningEffort,
 } from '../src/host/kimi-code/adapter.ts'
 import { normalizeGenerateOptions } from '../src/host/common/llm-compat.ts'
+import type { KimiIdleWarmup } from '../src/host/kimi-code/idle-warmup.ts'
 import { sessionCacheState } from '../src/host/kimi-code/session-cache-state.ts'
 import { KimiSpeedAffinity } from '../src/host/kimi-code/speed-affinity.ts'
 import {
@@ -68,6 +69,7 @@ async function buildAdapter(options: {
   catalog?: KimiCodeCatalogModel[]
   /** Account pool the adapter routes through; absent means the single-credential path. */
   pool?: KimiCodeAccountPool
+  idleWarmup?: KimiIdleWarmup
   /** Override of the cache-affinity switch (default: enabled, as in production). */
   cacheAffinity?: () => boolean
   speedAffinity?: KimiSpeedAffinity
@@ -86,6 +88,7 @@ async function buildAdapter(options: {
   const adapter = new KimiCodeAdapter(store, modelSettings, undefined, {
     loadCatalog: async () => options.catalog ?? CATALOG,
     fetchFn: options.fetchFn,
+    idleWarmup: options.idleWarmup,
     attachments: options.attachments,
     ...(options.cacheAffinity === undefined ? {} : { cacheAffinity: options.cacheAffinity }),
     ...(options.speedAffinity === undefined ? {} : { speedAffinity: options.speedAffinity }),
@@ -1751,9 +1754,12 @@ describe('KimiCodeAdapter speed affinity', () => {
     let enabled = false
     const speedAffinity = new KimiSpeedAffinity(() => enabled)
     const { pool, setDefault } = fakePool({ ids: ['one', 'two'], defaultId: 'one' })
+    pool.idleCredential = vi.fn(async () => credentials())
+    const remember = vi.fn()
     const sent: string[] = []
     const { adapter } = await buildAdapter({ pool, speedAffinity, catalog: speedCatalog, cacheAffinity: () => false,
       enabledModelIds: ['k3.1-pro'],
+      idleWarmup: { begin: () => remember } as unknown as KimiIdleWarmup,
       fetchFn: async (_url, init) => {
         sent.push(JSON.parse(String(init?.body)).prompt_cache_key)
         now += 20000
@@ -1783,7 +1789,41 @@ describe('KimiCodeAdapter speed affinity', () => {
     setDefault('one')
     expect(await send('speed-next')).toBe('dsh-speed-source')
     enabled = false
+    const warm = remember.mock.calls.at(-1)![0]
+    expect(JSON.parse(warm.body).prompt_cache_key).toBe('dsh-speed-source')
+    expect(warm.sharedSpeedKey).toBe(true)
+    expect(await adapter.sendIdleWarmup(warm, new AbortController().signal, () => true)).toBe('failed')
     expect(await send('speed-next')).toBe('dsh-speed-next')
     expect(sent).toHaveLength(11)
+  })
+})
+
+describe('KimiCodeAdapter idle warmup', () => {
+  it('replays only the successful cached wire request and never rotates an idle request', async () => {
+    const id = 'kc-idle-replay'
+    const { pool } = fakePool({ ids: ['acc-1'], defaultId: 'acc-1' })
+    const read = vi.fn(async (key: string): Promise<KimiCodeCredentials | undefined> => credentials({ accessToken: `at-${key}` }))
+    pool.idleCredential = read
+    const sent: RequestInit[] = []
+    const remember = vi.fn()
+    const { adapter } = await buildAdapter({ pool, idleWarmup: { begin: () => remember } as unknown as KimiIdleWarmup,
+      fetchFn: async (_url, init) => {
+        sent.push(init!)
+        return sseResponse([{ choices: [{ delta: { content: 'ok' }, finish_reason: 'stop' }],
+          usage: { prompt_tokens: 30_000, completion_tokens: 1, prompt_tokens_details: { cached_tokens: 29_900 } } }])
+      },
+    })
+    await drain(adapter.stream(generateOptions('k3', { sessionId: id as never, system: 'cacheable' })))
+    const snapshot = remember.mock.calls[0]![0]
+    expect(snapshot).toMatchObject({ accountId: 'acc-1', cached: 29_900 })
+    const signal = new AbortController().signal
+    expect(await adapter.sendIdleWarmup(snapshot, signal, () => true)).toBe('warmed')
+    expect(authTokenOf(sent[1])).toBe(authTokenOf(sent[0]))
+    expect(JSON.parse(String(sent[1]!.body))).toEqual({ ...JSON.parse(String(sent[0]!.body)), max_completion_tokens: 1 })
+    expect(sessionCacheState.read(id)?.requests).toBe(1)
+    expect(await adapter.sendIdleWarmup(snapshot, signal, () => false)).toBe('failed')
+    read.mockResolvedValueOnce(undefined)
+    expect(await adapter.sendIdleWarmup(snapshot, signal, () => true)).toBe('account')
+    expect(sent).toHaveLength(2)
   })
 })

@@ -102,6 +102,7 @@ import {
 import { isKimiToolArgumentGuardCode } from './tool-argument-guard.ts'
 import { MAX_REQUEST_DIAGNOSTICS, sessionCacheState } from './session-cache-state.ts'
 import type { KimiSpeedAffinity, SpeedRoute } from './speed-affinity.ts'
+import type { IdlePrefix, KimiIdleWarmup } from './idle-warmup.ts'
 import { nextWarmupStreak } from './warmup-streak.ts'
 import {
   createMediaFilesUploader,
@@ -881,6 +882,7 @@ export interface KimiCodeAdapterOptions {
    */
   cacheAffinity?: () => boolean
   speedAffinity?: KimiSpeedAffinity
+  idleWarmup?: KimiIdleWarmup
 }
 
 /** Minimum cooldown for a proven account-owned usage limit near its reset. */
@@ -903,6 +905,12 @@ function rememberSameAccountRetry(signal: AbortSignal | undefined, accountId: st
 
 function clearSameAccountRetry(signal: AbortSignal | undefined): void {
   if (signal !== undefined) sameAccountRetryBySignal.delete(signal)
+}
+
+interface KimiRequestBuild {
+  body: string
+  options: NormalizedGenerateOptions
+  payload: Record<string, unknown>
 }
 
 /** Only these non-secret, bounded upstream identities may enter durable diagnostics. */
@@ -1544,6 +1552,32 @@ export class KimiCodeAdapter extends LlmAdapter {
     }
   }
 
+  async sendIdleWarmup(prefix: IdlePrefix, signal: AbortSignal, valid: () => boolean):
+    Promise<'warmed' | 'account' | 'failed'> {
+    const settings = await this.settings()
+    if (settings.enabled === false || !settings.enabledModelIds.includes(prefix.model)) return 'failed'
+    const credentials = await this.accountPool?.idleCredential(prefix.accountId)
+    if (!credentials || !credentials.accessToken) return 'account'
+    const base = credentials.baseUrl ?? codingBaseUrl(credentials.region ?? await resolveRegion())
+    if (prefix.endpoint !== `${base.replace(/\/+$/, '')}/v1/chat/completions`) return 'account'
+    const headers = await modelRequestHeaders(credentials.accessToken, 'openai')
+    if (!valid() || signal.aborted) return 'failed'
+    if (prefix.sharedSpeedKey && !this.options.speedAffinity?.isEnabled()) return 'failed'
+    const response = await (this.options.fetchFn ?? fetch)(prefix.endpoint, {
+      method: 'POST', headers, body: prefix.body, signal: AbortSignal.any([signal, AbortSignal.timeout(60_000)]),
+    })
+    if (!response.ok || !response.body) {
+      await response.body?.cancel()
+      return 'failed'
+    }
+    const state = createStreamState('openai', undefined, true)
+    for await (const line of readStreamLines(response.body, { cancelOnEarlyReturn: true })) {
+      processLine(line, state, 'openai')
+      if (state.finished) break
+    }
+    return state.sawUsage && state.cacheReadTokens > 0 ? 'warmed' : 'failed'
+  }
+
   async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
     const settings = await this.settings()
     // A title request on a harness that states no purpose is recognised by shape.
@@ -1590,6 +1624,8 @@ export class KimiCodeAdapter extends LlmAdapter {
     // hit-rate counters, activity clock, or image budget.
     const sideChannel = titleSideChannel || isAuxiliaryRequest(normalized)
     const sessionKey = typeof options.sessionId === 'string' ? options.sessionId.trim() : ''
+    const idle = sideChannel ? undefined : this.options.idleWarmup?.begin(sessionKey)
+    let idlePrefix: IdlePrefix | undefined
     const retrySignal = options.signal
     const sameAccountRetryId = sideChannel || retrySignal === undefined
       ? undefined
@@ -1801,7 +1837,7 @@ export class KimiCodeAdapter extends LlmAdapter {
     const buildBodyWithinLimit = (
       media: RequestMediaOptions,
       baseline: NormalizedGenerateOptions = boundedOptions,
-    ): { body: string; options: NormalizedGenerateOptions } => {
+    ): KimiRequestBuild => {
       let buildOptions = baseline
       for (let attempt = 0; ; attempt++) {
         const built = buildRequest(buildOptions, wire, images, undefined, media, speedRoute?.key)
@@ -1812,7 +1848,7 @@ export class KimiCodeAdapter extends LlmAdapter {
         // The options come back WITH the body because they are what the upload set
         // is read off: an occurrence the loop dropped here is no longer sent, so it
         // must not be uploaded either.
-        if (bytes <= bodyLimit) return { body, options: buildOptions }
+        if (bytes <= bodyLimit) return { body, options: buildOptions, payload: built }
         // Nothing left to give back: the remainder is conversation text, tool
         // schemas or video, none of which this route may silently discard. The
         // guard then reports the composition so the remedy names the real cause.
@@ -1851,8 +1887,8 @@ export class KimiCodeAdapter extends LlmAdapter {
      * The OPTIONS travel with the body because they, not the plan, name the media
      * this request still carries: see {@link mediaAttachmentIdsIn}.
      */
-    let measured: { body: string; options: NormalizedGenerateOptions } | undefined
-    let sentBuild: { body: string; options: NormalizedGenerateOptions } | undefined
+    let measured: KimiRequestBuild | undefined
+    let sentBuild: KimiRequestBuild | undefined
     // Actual hosted image references in the build that reached the service.
     // Planned references are not enough: an upload failure makes those bytes
     // inline again, and the usage card must describe the build that was sent.
@@ -2141,7 +2177,7 @@ export class KimiCodeAdapter extends LlmAdapter {
         for (const item of uploads.cited) {
           uploader.forget({ baseUrl: base, accountScope, mediaType: item.mediaType, data: item.data })
         }
-        let inlineBuild: { body: string; options: NormalizedGenerateOptions } | undefined
+        let inlineBuild: KimiRequestBuild | undefined
         // Every formerly cited image is inline on this resend, so none of the
         // references that were forgotten above may remain budget-exempt.
         const inlineOffload = offloadRequestImagesWithStickyBudget(
@@ -2181,6 +2217,13 @@ export class KimiCodeAdapter extends LlmAdapter {
       if (response.ok) {
         attemptDiagnostic.endedAt = Date.now()
         if (accountId !== undefined) requestDiagnostic.accountId = accountId
+        if (idle && wire === 'openai' && accountId && body.length <= 4 * 1024 * 1024) {
+          idlePrefix = {
+            model: options.model, accountId, endpoint, cached: 0,
+            ...(speedRoute && speedRoute.key !== promptCacheKey(requestOptions) ? { sharedSpeedKey: true } : {}),
+            body: JSON.stringify({ ...finalBuild.payload, max_completion_tokens: 1 }),
+          }
+        }
         clearSameAccountRetry(retrySignal)
         break
       }
@@ -2267,7 +2310,7 @@ export class KimiCodeAdapter extends LlmAdapter {
     // conversation's own prefix, so it keeps the timestamp honest: letting the
     // clock run past the TTL because only reports were running would tell the user
     // their cache went cold while it was in fact being refreshed.
-    if (!titleSideChannel) markSessionActive(requestOptions.sessionId)
+    if (!sideChannel) markSessionActive(requestOptions.sessionId)
     /**
      * Set the moment ANY chunk reaches the caller, and never cleared.
      *
@@ -2394,6 +2437,8 @@ export class KimiCodeAdapter extends LlmAdapter {
           sessionCacheState.noteRequest(sessionKey, requestDiagnostic)
         }
       }
+      idle?.(requestDiagnostic.outcome === 'success' && diagnosticState?.sawUsage && idlePrefix
+        ? { ...idlePrefix, cached: diagnosticState.cacheReadTokens } : undefined)
       mainHeaderRelease()
     }
   }

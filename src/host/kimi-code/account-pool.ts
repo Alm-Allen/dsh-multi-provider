@@ -334,6 +334,14 @@ export class KimiCodeAccountPool extends AccountPoolCore<
     this.store = store
   }
 
+  /** No rotation, refresh, or fallback is safe for a background replay. */
+  async idleCredential(id: string): Promise<KimiCodeCredentials | undefined> {
+    const data = await this.read()
+    if (data.activeAccountId !== id) return undefined
+    const account = data.accounts.find(entry => entry.id === id)
+    return account && this.isEligible(account, Date.now()) ? account.credentials : undefined
+  }
+
   /**
    * Pick the account for the next request.
    *

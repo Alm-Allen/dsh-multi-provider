@@ -21,7 +21,7 @@ import { createCodexSearchProvider } from './host/codex-search.ts'
 import { OAuthService } from './host/oauth-service.ts'
 import { ProxyManager } from './host/proxy-manager.ts'
 import { CONTROLLED_PROVIDERS, createControlledModelFetch, readModelRequestLimits, type ControlledProvider } from './host/common/model-request-control.ts'
-import { parsePromptCacheOverrides } from './host/common/prompt-cache-policy.ts'
+import { parsePromptCacheOverrides, promptCachePolicyKey, promptCachePolicyOf } from './host/common/prompt-cache-policy.ts'
 import type { PromptCacheOverride } from './host/common/prompt-cache-policy.ts'
 import { claimProviderRoute } from './host/common/provider-route.ts'
 import { catalogTotal } from './host/common/catalog-snapshot.ts'
@@ -56,9 +56,14 @@ import { PROVIDER_ID as OLLAMA_PROVIDER_ID, PROVIDER_NAME as OLLAMA_PROVIDER_NAM
 import { FileCredentialStore as OllamaCredentialStore, FileModelSettingsStore as OllamaModelSettingsStore } from './host/ollama/token-store.ts'
 import { KimiCodeAdapter } from './host/kimi-code/adapter.ts'
 import { KimiSpeedAffinity } from './host/kimi-code/speed-affinity.ts'
+import { KimiIdleWarmup } from './host/kimi-code/idle-warmup.ts'
+import { IDLE_WARMUP_DEFAULTS } from './shared/kimi-code-idle.ts'
 import {
+  CACHE_WAIT_WARMUP_SETTING_DESCRIPTION,
+  agentRegistry,
+  createCacheWaitWorkReader,
+  defaultTimer,
   installKimiCacheWait,
-  isKimiCacheWaitSession,
   resolveCacheWaitWarmupEnabled,
   type KimiCacheWaitContext,
 } from './host/kimi-code/cache-wait.ts'
@@ -296,8 +301,12 @@ export interface Config {
   cacheAffinity?: Volatile<boolean>
   /** Kimi K3.1 Pro 新会话优先尝试历史表现较快的缓存键；默认开启，热生效。 */
   kimiSpeedAffinity?: Volatile<boolean>
-  /** 等待子代理或后台任务期间按缓存有效期轻量续热（默认关闭，显式启用后热生效；会额外发请求）。 */
+  /** 等待缓存续热：Kimi 主会话等待子代理时每 20 分钟续热一次，防止 25 分钟缓存过期重建。 */
   cacheWaitWarmup?: Volatile<boolean>
+  idleCacheWarmup?: Volatile<boolean>
+  idleCacheWarmupMaxCount?: Volatile<number>
+  idleCacheWarmupMaxMinutes?: Volatile<number>
+  idleCacheWarmupMinTokens?: Volatile<number>
   /** 部署级缓存语义覆盖；非 volatile，修改后重载插件。 */
   promptCacheOverrides?: Record<string, PromptCacheOverride>
   /** Independent web fetch selection; auto preserves proxy/search-driven selection.
@@ -361,8 +370,12 @@ export interface ConfigInput {
   /** 「账号缓存亲和」开关（默认开启；轮换优先选前缀缓存还热的账号）。 */
   cacheAffinity?: boolean
   kimiSpeedAffinity?: boolean
-  /** 等待子代理或后台任务期间按缓存有效期轻量续热（默认关闭，会额外发请求）。 */
+  /** 等待缓存续热：Kimi 主会话等待子代理时每 20 分钟续热一次，防止 25 分钟缓存过期重建。 */
   cacheWaitWarmup?: boolean
+  idleCacheWarmup?: boolean
+  idleCacheWarmupMaxCount?: number
+  idleCacheWarmupMaxMinutes?: number
+  idleCacheWarmupMinTokens?: number
   /** 部署级缓存语义覆盖；非 volatile，修改后重载插件。 */
   promptCacheOverrides?: Record<string, PromptCacheOverride>
   /** Idle budget for one Codex Responses stream, in milliseconds. */
@@ -395,8 +408,16 @@ export const Config: z<ConfigInput, Config> = z.object({
     .description(CACHE_AFFINITY_SETTING_DESCRIPTION),
   kimiSpeedAffinity: z.boolean().default(true).volatile()
     .description('Kimi K3.1 Pro 新会话优先尝试历史表现较快的线路。重启后保留记录，不额外发送测速请求。'),
-  cacheWaitWarmup: z.boolean().default(false).volatile()
-    .description('可选：等待子代理或后台任务期间在缓存到期前轻量续热（仅 Kimi Code，默认关闭；开启后每次续热会额外发起模型请求，长时间等待可能多次触发并增加额度消耗）。'),
+  cacheWaitWarmup: z.boolean().default(true).volatile()
+    .description(CACHE_WAIT_WARMUP_SETTING_DESCRIPTION),
+  idleCacheWarmup: z.boolean().default(false).volatile()
+    .description('空闲时按限额为 Kimi 会话续热，可能产生额外请求费用。'),
+  idleCacheWarmupMaxCount: z.number().min(1).max(6).step(1)
+    .default(IDLE_WARMUP_DEFAULTS.idleCacheWarmupMaxCount).volatile().description('每次空闲最多续热次数。'),
+  idleCacheWarmupMaxMinutes: z.number().min(1).max(240).step(1)
+    .default(IDLE_WARMUP_DEFAULTS.idleCacheWarmupMaxMinutes).volatile().description('允许续热的最长空闲分钟数。'),
+  idleCacheWarmupMinTokens: z.number().min(1).max(1048576).step(1)
+    .default(IDLE_WARMUP_DEFAULTS.idleCacheWarmupMinTokens).volatile().description('允许续热的最低缓存命中量。'),
   promptCacheOverrides: z.object({}).default({})
     .description('按线路覆盖缓存语义（ttlMs、scope、coldStart、affinity、waitWarmup 等）；仅用于已有证据的部署，修改后重载插件。'),
   // `min(1)` on purpose: this is a deadline, not a switch. There is no "off".
@@ -458,11 +479,37 @@ export function apply(ctx: Context, pluginConfig: Config = {}): void {
     )
     return () => handle?.dispose()
   }, 'dsh-multi-provider: session title guard')
+  /** 该线路自动续热使用的缓存档；无续热时 undefined。 */
+  const keepaliveTierMs = (provider: string): number | undefined => {
+    try {
+      const override = promptCacheOverrides[provider] ?? promptCacheOverrides[promptCachePolicyKey(provider)]
+      const policy = promptCachePolicyOf(provider, override)
+      return policy.waitWarmup ? policy.ttlMs : undefined
+    } catch {
+      return undefined
+    }
+  }
+  let idleWarmup: KimiIdleWarmup | undefined
+  let idleAdapter: KimiCodeAdapter | undefined
   ctx.effect(() => {
-    const dispose = installKimiCacheWait(ctx as unknown as KimiCacheWaitContext, {
+    const host = ctx as unknown as KimiCacheWaitContext
+    idleWarmup = new KimiIdleWarmup({
+      timer: defaultTimer(), agents: agentRegistry(host), work: createCacheWaitWorkReader(host),
+      policy: () => ({
+        enabled: pluginConfig.idleCacheWarmup?.get() === true,
+        ttlMs: keepaliveTierMs(KIMI_CODE_PROVIDER_ID),
+        maxCount: pluginConfig.idleCacheWarmupMaxCount?.get() ?? IDLE_WARMUP_DEFAULTS.idleCacheWarmupMaxCount,
+        maxMinutes: pluginConfig.idleCacheWarmupMaxMinutes?.get() ?? IDLE_WARMUP_DEFAULTS.idleCacheWarmupMaxMinutes,
+        minTokens: pluginConfig.idleCacheWarmupMinTokens?.get() ?? IDLE_WARMUP_DEFAULTS.idleCacheWarmupMinTokens,
+      }),
+      report: (id, reason, nextAt) => sessionCacheState.noteIdleWarmupStatus(id, reason, nextAt),
+      onWarmed: (id, accountId, success) => sessionCacheState.noteIdleWarmupSuccess(id, accountId, success),
+      send: async (...args) => await idleAdapter?.sendIdleWarmup(...args) ?? 'failed',
+    })
+    const dispose = installKimiCacheWait(host, {
+      idle: idleWarmup,
       warmup: () => resolveCacheWaitWarmupEnabled(pluginConfig, process.env),
       overrides: promptCacheOverrides,
-      kimiSession: isKimiCacheWaitSession,
     })
     return dispose ?? (() => undefined)
   }, 'dsh-multi-provider: Kimi cache wait')
@@ -673,9 +720,11 @@ export function apply(ctx: Context, pluginConfig: Config = {}): void {
         // would keep routing by an answer the user has already changed.
         cacheAffinity: () => resolveCacheAffinityEnabled(pluginConfig, process.env),
         speedAffinity: kimiSpeedAffinity,
+        idleWarmup,
       },
       kimiCodeAccountPool,
     )
+    idleAdapter = kimiCodeAdapter
     const kimiCodeClaim = claimProviderRoute(ctx, {
       providerId: KIMI_CODE_PROVIDER_ID,
       label: KIMI_CODE_PROVIDER_NAME,
@@ -715,6 +764,25 @@ export function apply(ctx: Context, pluginConfig: Config = {}): void {
         fetchFn: proxyFetchFor('kimi-code'),
         serving: () => kimiCodeClaim.serving(),
         conflict: () => kimiCodeClaim.conflict(),
+        cacheSettings: () => ({
+          cacheAffinity: resolveCacheAffinityEnabled(pluginConfig, process.env),
+          kimiSpeedAffinity: pluginConfig.kimiSpeedAffinity?.get() !== false,
+          cacheWaitWarmup: resolveCacheWaitWarmupEnabled(pluginConfig, process.env),
+          idleCacheWarmup: pluginConfig.idleCacheWarmup?.get() === true,
+          idleCacheWarmupMaxCount: pluginConfig.idleCacheWarmupMaxCount?.get() ?? IDLE_WARMUP_DEFAULTS.idleCacheWarmupMaxCount,
+          idleCacheWarmupMaxMinutes: pluginConfig.idleCacheWarmupMaxMinutes?.get() ?? IDLE_WARMUP_DEFAULTS.idleCacheWarmupMaxMinutes,
+          idleCacheWarmupMinTokens: pluginConfig.idleCacheWarmupMinTokens?.get() ?? IDLE_WARMUP_DEFAULTS.idleCacheWarmupMinTokens,
+        }),
+        updateCacheSettings: async patch => {
+          const fiber = (ctx as unknown as { fiber?: { entry?: unknown } }).fiber
+          const editor = ctx.get('configEditor') as {
+            edit?: (entry: unknown, change: (current: Record<string, unknown>) => Record<string, unknown>) => Promise<unknown>
+          } | undefined
+          if (fiber?.entry === undefined || editor === undefined || typeof editor.edit !== 'function') {
+            throw new Error('Plugin configuration cannot be saved in this profile.')
+          }
+          await editor.edit(fiber.entry, current => ({ ...current, ...patch }))
+        },
       },
       kimiCodeAccountPool,
     )

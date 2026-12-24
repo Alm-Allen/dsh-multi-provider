@@ -2,7 +2,7 @@
 
 This is a reproducible offline test index, not a claim that every upstream subscription feature was live-tested. Existing mechanisms are retained rather than counted as newly implemented. No fixture contains live credentials.
 
-Provider 同步与 Kimi 缓存（2026-12-23）：本轮补齐 OpenCode Zen 的 Claude 5.6 自适应思考与 `schema_enforcement_failed` 错误回包回归，新增 Claude 5.6 能力档位、Kimi speed-affinity 与 cache-wait 默认关闭及 Kimi 专属隔离测试；`npm test` 全量 474 个文件 / 6752 个用例（6743 通过、9 跳过）。仍为离线契约核对，未做真实账号计费验证。
+Kimi 缓存对齐（2026-12-24）：按上游原设计将 `cacheWaitWarmup` 默认恢复为 true，补齐 `idleCacheWarmup` 空闲续热、`sharedSpeedKey` 与缺失 `requestHeader` 时的 Kimi 活动回退；并在 Kimi Code 设置页「缓存与 K3 调优」补缓存开关与 idle 限额控件及 UI/路由回归。`npm test` 全量 481 个文件 / 6863 个用例（6854 通过、9 跳过）。仍为离线契约核对，未做真实账号计费验证。
 
 | Route | Text / tools / replay / usage | Request lifecycle / errors | Boundaries |
 | --- | --- | --- | --- |
