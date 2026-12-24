@@ -4,6 +4,12 @@ All notable changes to this package are recorded here.
 
 ## Unreleased
 
+## 2.6.1 - 2026-12-24
+
+### 修复
+
+- **Kimi 缓存等待续热按请求模型隔离。** 切换模型后不再沿用旧模型留下的请求活动来安排续热，避免向新模型发送无用的续热请求；并补齐 speed-affinity 的适配器集成回归测试。
+
 ## 2.6.0 - 2026-12-24
 
 ### 新增
