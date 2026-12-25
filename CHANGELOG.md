@@ -4,6 +4,8 @@ All notable changes to this package are recorded here.
 
 ## Unreleased
 
+## 2.6.3 - 2026-12-25
+
 ### 修复
 
 - **MOSSBRIDGE 云端压缩遇到普通 400 不再永久停用。** 普通 400 冷却 10 秒后最多重试 2 次，仍失败交回 DSH 的本地压缩流程；其他临时失败仍保持原有组冷却 30 秒。只有响应正文明确表示不支持 remote compaction 的 400 才把该入口的端点模型在本次运行停用。
