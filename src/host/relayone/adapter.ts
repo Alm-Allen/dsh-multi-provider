@@ -87,6 +87,7 @@ import {
   RelayOneCompactionRequests,
   shouldCompactRelayOneTokens,
   relayOneRemoteCompactionOwns,
+  isExplicitRelayOneCompactionRefusal,
   withRelayOneCompactionMetadata,
   withRelayOneCompactionTrigger,
   type RelayOneRemoteCompactionCheckpoint,
@@ -442,8 +443,8 @@ export class RelayOneAdapter extends LlmAdapter {
         process.env, settings.compactionThresholdPercent,
       )
     if (manual || automatic) {
+      const group = JSON.stringify([scope, settings.endpoint, entry.id, sessionId, contextWindow])
       try {
-        const group = JSON.stringify([scope, settings.endpoint, entry.id, sessionId, contextWindow])
         freshCompaction = manual
           ? await this.remoteCompact(manual.payload, entry.id, scope, key, settings.endpoint, signal, activity, manual.recordUsage)
           : await this.compactions.compact(group, body, signal, activity, (sharedSignal, sharedActivity) =>
@@ -456,7 +457,7 @@ export class RelayOneAdapter extends LlmAdapter {
         }
       } catch (error) {
         if (signal.aborted) throw error
-        if (isDefiniteRelayOneCompactionFailure(error)) {
+        if (isExplicitRelayOneCompactionRefusal(error) || this.compactions.isRetryExhausted(group)) {
           this.unsupportedRemoteCompaction.add(remotePair)
           noteRelayOneRemoteCompactionResult(sessionId, entry.id, false)
         }

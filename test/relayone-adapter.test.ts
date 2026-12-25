@@ -550,6 +550,49 @@ describe('RelayOne adapter protocol integration', () => {
     }
   })
 
+  it('压缩旁路收到普通 400 时每次隔 10 秒重试，最多 2 次，仍失败后不再走云端压缩', async () => {
+    const { run, requests, turn } = await compactionFixture(async compact => {
+      if (!compact) return compactionResponse(false)
+      // 模拟压缩请求本身耗时 120 秒；这 120 秒不能算进返回失败后的 10 秒冷却
+      vi.setSystemTime(Date.now() + 120_000)
+      return new Response('invalid request', { status: 400 })
+    })
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      await run()
+      const again = () => run({ messages: [...turn.messages, ...options(turn.model).messages] })
+      await again()
+      expect(requests).toEqual(['compact', 'main', 'main'])
+      vi.advanceTimersByTime(10_001)
+      await again()
+      expect(requests.slice(3)).toEqual(['compact', 'main'])
+      vi.advanceTimersByTime(10_001)
+      await again()
+      expect(requests.slice(5)).toEqual(['compact', 'main'])
+      vi.advanceTimersByTime(60_001)
+      await again()
+      expect(requests.slice(7)).toEqual(['main'])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('压缩旁路收到明确不支持 remote compaction 的 400 时，本次运行不再重试该端点模型', async () => {
+    const { run, requests, turn } = await compactionFixture(async compact => compact
+      ? Response.json({ error: { message: 'Unsupported compaction' } }, { status: 400 })
+      : compactionResponse(false))
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      await run()
+      await run({ messages: [...turn.messages, ...options(turn.model).messages] })
+      vi.advanceTimersByTime(60_001)
+      await run()
+      expect(requests).toEqual(['compact', 'main', 'main', 'main'])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('一方取消不影响仍在等待相同压缩的请求', async () => {
     const caller = new AbortController()
     const { run, requests } = await compactionFixture(async (compact, signal) => {
