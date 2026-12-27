@@ -77,3 +77,87 @@ describe('Kimi K3.2 Flash gateway model facts', () => {
     expect(relay?.fields.inputModalities?.value).toEqual(['text', 'image'])
   })
 })
+
+describe('WorkBuddy 2026-12-25 desktop catalog facts', () => {
+  it('records the international K3.2 Flash paid alias without losing the base row', () => {
+    const base = resolveModelFacts('workbuddy-subscription', 'kimi-k3.2-flash')!
+    expect(base.asOf).toBe('2026-12-25')
+    expect(base.fields.contextWindowTokens?.value).toBe(1_000_000)
+    expect(base.fields.maxOutputTokens?.value).toBe(128_000)
+    expect(base.fields.reasoningEfforts?.value).toEqual(['low', 'medium', 'high', 'xhigh', 'max'])
+
+    const paid = resolveModelFacts('workbuddy-subscription', 'kimi-k3.2-flash-paid')!
+    expect(paid.identity).toBe('provider-alias')
+    expect(paid.canonicalId).toBe('kimi-k3.2-flash')
+    expect(paid.asOf).toBe('2026-12-25')
+    expect(paid.fields.contextWindowTokens?.value).toBe(1_000_000)
+    expect(paid.fields.maxOutputTokens?.value).toBe(128_000)
+    expect(paid.fields.reasoningEfforts?.value).toEqual(['low', 'medium', 'high', 'xhigh', 'max'])
+    expect(paid.fields.defaultReasoningEffort?.value).toBe('high')
+    expect(paid.fields.inputModalities?.value).toEqual(['text', 'image'])
+  })
+})
+
+describe('Hy4.1 flash model facts and capability tier', () => {
+  it('records the 2026-12-24 Hy4.1 flash rows without crossing the legacy wire ids into other routes', () => {
+    for (const [wireId, identity, canonicalId] of [
+      ['hy4.1-flash', 'exact', 'hy4.1-flash'],
+      ['hy4.1-flash-paid', 'provider-alias', 'hy4.1-flash'],
+    ] as const) {
+      const workbuddy = resolveModelFacts('workbuddy-subscription', wireId)!
+      expect(workbuddy.identity, wireId).toBe(identity)
+      expect(workbuddy.canonicalId, wireId).toBe(canonicalId)
+      expect(workbuddy.resolvedVersion, wireId).toBe('Hy4.1 flash')
+      expect(workbuddy.asOf, wireId).toBe('2026-12-24')
+      expect(workbuddy.fields.contextWindowTokens?.value, wireId).toBe(1_000_000)
+      expect(workbuddy.fields.maxOutputTokens?.value, wireId).toBe(64_000)
+      expect(workbuddy.fields.reasoningEfforts?.value, wireId).toEqual(['high'])
+      expect(workbuddy.fields.defaultReasoningEffort?.value, wireId).toBe('high')
+      expect(workbuddy.fields.inputModalities?.value, wireId).toEqual(['text', 'image'])
+      expect(workbuddy.fields.openWeights?.value, wireId).toBe(true)
+    }
+
+    const go = resolveModelFacts('opencode-go', 'hy4-flash')!
+    expect(go.identity).toBe('provider-alias')
+    expect(go.resolvedVersion).toBe('Hy4.1 flash')
+    expect(go.canonicalId).toBe('tencent/hy4-flash')
+    expect(go.fields.contextWindowTokens?.value).toBe(1_048_576)
+    expect(go.fields.maxOutputTokens?.value).toBe(65_536)
+    expect(go.fields.reasoningEfforts?.value).toEqual(['none', 'high'])
+    expect(go.fields.inputModalities?.value).toEqual(['text', 'image'])
+
+    const zen = resolveModelFacts('opencode-zen', 'hy4-flash-free')!
+    expect(zen.identity).toBe('provider-alias')
+    expect(zen.resolvedVersion).toBe('Hy4.1 flash Free')
+    expect(zen.canonicalId).toBe('tencent/hy4-flash')
+    expect(zen.fields.contextWindowTokens?.value).toBe(1_048_576)
+    expect(zen.fields.maxOutputTokens?.value).toBe(65_536)
+    expect(zen.fields.inputModalities?.value).toEqual(['text', 'image'])
+
+    const commandCode = resolveModelFacts('command-code', 'tencent/hy4.1-flash')!
+    expect(commandCode.identity).toBe('exact')
+    expect(commandCode.resolvedVersion).toBe('Hy4.1 flash')
+    expect(commandCode.canonicalId).toBe('tencent/hy4.1-flash')
+    expect(commandCode.fields.contextWindowTokens?.value).toBe(1_024_000)
+    expect(commandCode.fields.maxOutputTokens?.status).toBe('not-disclosed')
+    expect(commandCode.fields.reasoningEfforts?.value).toEqual(['high'])
+    expect(commandCode.fields.defaultReasoningEffort?.value).toBe('high')
+    expect(commandCode.fields.inputModalities?.value).toEqual(['text', 'image'])
+    expect(commandCode.fields.openWeights?.value).toBe(true)
+
+    expect(resolveModelFacts('tencent-tokenhub', 'hy4.1-flash')).toBeUndefined()
+    expect(resolveModelFacts('opencode-go', 'hy4.1-flash')).toBeUndefined()
+  })
+
+  it('sets the route-scoped capability tiers and leaves unrelated routes alone', () => {
+    expect(resolveModelCapabilityTier('hy4.1-flash', 'workbuddy-subscription')).toBe('lightweight')
+    expect(resolveModelCapabilityTier('hy4.1-flash-paid', 'workbuddy-subscription')).toBe('lightweight')
+    expect(resolveModelCapabilityTier('hy4-flash', 'opencode-go')).toBe('lightweight')
+    expect(resolveModelCapabilityTier('hy4-flash-free', 'opencode-zen')).toBe('lightweight')
+    expect(resolveModelCapabilityTier('tencent/hy4.1-flash', 'command-code')).toBe('lightweight')
+    expect(resolveModelCapabilityTier('hy4.1-flash-paid', 'opencode-go')).toBeUndefined()
+    expect(resolveModelCapabilityTier('hy4-flash-free', 'tencent-tokenhub')).toBeUndefined()
+    expect(resolveModelCapabilityTier('hy4.1-flash-free', 'workbuddy-subscription')).toBeUndefined()
+    expect(resolveModelCapabilityTier('kimi-k3.2-flash-paid', 'workbuddy-subscription')).toBe('standard')
+  })
+})

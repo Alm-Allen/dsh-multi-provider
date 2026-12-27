@@ -864,7 +864,10 @@ function perRequestNonce(): number {
 interface ToolState {
   index: number
   id: string
+  /** First upstream call id; later conflicting frames cannot replace it. */
+  callId?: string
   itemId?: string
+  outputIndex?: number
   name: string
   arguments: string
   started: boolean
@@ -912,25 +915,87 @@ export async function* parseResponsesStream(
   let replayOutput: Array<Record<string, unknown>> = nativeCompaction === undefined
     ? []
     : [structuredClone(nativeCompaction.item)]
-  const tools = new Map<string, ToolState>()
+  const tools: ToolState[] = []
+  const toolsByItemId = new Map<string, ToolState>()
+  const toolsByCallId = new Map<string, ToolState>()
+  const toolsByOutputIndex = new Map<number, ToolState>()
+  const replayOwners = new WeakMap<Record<string, unknown>, ToolState>()
 
   const toolFor = (event: Record<string, unknown>, item?: Record<string, unknown>): ToolState => {
-    const itemId = string(event.item_id) ?? string(item?.id)
+    const itemId = [string(item?.id), string(event.item_id)]
+      .find((value): value is string => value !== undefined && value !== '')
+    const callId = [string(item?.call_id), string(event.call_id)]
+      .find((value): value is string => value !== undefined && value !== '')
     const outputIndex = number(event.output_index)
-    const key = itemId ?? (outputIndex === undefined ? `tool-${tools.size}` : `index-${outputIndex}`)
-    let tool = tools.get(key)
+    const itemOwner = itemId === undefined ? undefined : toolsByItemId.get(itemId)
+    const callOwner = callId === undefined ? undefined : toolsByCallId.get(callId)
+    // A bound output slot owns its position even when another frame reuses an identifier
+    // already held by a different call. Identifiers are consulted only when the position
+    // is unknown or still unbound, and an alias held elsewhere is never reassigned.
+    let tool: ToolState | undefined
+    if (outputIndex !== undefined) {
+      tool = toolsByOutputIndex.get(outputIndex)
+      if (tool === undefined && itemOwner !== undefined
+        && (itemOwner.outputIndex === undefined || itemOwner.outputIndex === outputIndex)) tool = itemOwner
+      if (tool === undefined && callOwner !== undefined
+        && (callOwner.outputIndex === undefined || callOwner.outputIndex === outputIndex)) tool = callOwner
+    } else {
+      tool = itemOwner ?? callOwner
+    }
     if (tool === undefined) {
+      const adoptedItemId = itemOwner === undefined ? itemId : undefined
+      const adoptedCallId = callOwner === undefined ? callId : undefined
+      const key = adoptedItemId ?? (outputIndex === undefined ? `tool-${tools.length}` : `index-${outputIndex}`)
       tool = {
         index: nextIndex++,
-        id: acceptIdentity(`call_${key}`, item?.call_id ?? event.call_id),
-        itemId,
+        id: acceptIdentity(`call_${key}`, adoptedCallId),
+        callId: adoptedCallId,
+        itemId: adoptedItemId,
+        outputIndex,
         name: acceptIdentity('', item?.name ?? event.name),
         arguments: '',
         started: false,
       }
-      tools.set(key, tool)
+      tools.push(tool)
+      if (adoptedItemId !== undefined) toolsByItemId.set(adoptedItemId, tool)
+      if (adoptedCallId !== undefined) toolsByCallId.set(adoptedCallId, tool)
+      if (outputIndex !== undefined) toolsByOutputIndex.set(outputIndex, tool)
+      return tool
+    }
+    if (itemId !== undefined && itemOwner === undefined) {
+      toolsByItemId.set(itemId, tool)
+      if (tool.itemId === undefined) tool.itemId = itemId
+    }
+    if (callId !== undefined && callOwner === undefined) {
+      toolsByCallId.set(callId, tool)
+      if (tool.callId === undefined) {
+        tool.callId = callId
+        tool.id = callId
+      }
+    }
+    if (outputIndex !== undefined && tool.outputIndex === undefined) {
+      tool.outputIndex = outputIndex
+      toolsByOutputIndex.set(outputIndex, tool)
     }
     return tool
+  }
+
+  const replayOwnerFor = (item: Record<string, unknown>): ToolState | undefined => {
+    const signature = `${string(item.name) ?? ''}\u0000${string(item.arguments) ?? ''}`
+    const matchingPayloads = tools.filter(candidate => `${candidate.name}\u0000${candidate.arguments}` === signature)
+    const itemId = string(item.id)
+    const callId = string(item.call_id)
+    const itemOwner = itemId === undefined || itemId === '' ? undefined : toolsByItemId.get(itemId)
+    const callOwner = callId === undefined || callId === ''
+      ? undefined
+      : toolsByCallId.get(callId) ?? tools.find(candidate => candidate.id === callId)
+    if (itemOwner === undefined && callOwner === undefined) return matchingPayloads[0]
+    if (itemOwner === undefined || callOwner === undefined || itemOwner === callOwner) return itemOwner ?? callOwner
+    // A reused identifier can point at a different parallel slot. When the two owners
+    // disagree, the streamed payload identifies the terminal item; equal payloads have
+    // the same validity, so either owner yields the same replay decision.
+    const matchingOwners = [itemOwner, callOwner].filter(candidate => matchingPayloads.includes(candidate))
+    return matchingOwners[0] ?? matchingPayloads[0]
   }
 
   /**
@@ -1011,14 +1076,18 @@ export async function* parseResponsesStream(
     }
     if (type === 'response.output_item.added' || type === 'response.output_item.done') {
       const item = record(event.item)
-      if (item !== null && type === 'response.output_item.done') replayOutput.push(structuredClone(item))
+      let replayedItem: Record<string, unknown> | undefined
+      if (item !== null && type === 'response.output_item.done') {
+        replayedItem = structuredClone(item)
+        replayOutput.push(replayedItem)
+      }
       if (string(item?.type) !== 'function_call') {
         if (type === 'response.output_item.done') yield* adoptText(messageItemText(item))
         return
       }
       const tool = toolFor(event, item ?? undefined)
-      tool.id = acceptIdentity(tool.id, item?.call_id)
-      tool.name = acceptIdentity(tool.name, item?.name)
+      if (replayedItem !== undefined) replayOwners.set(replayedItem, tool)
+      if (tool.name === '') tool.name = acceptIdentity(tool.name, item?.name)
       const initial = string(item?.arguments) ?? ''
       if (!tool.started) {
         tool.started = true
@@ -1038,8 +1107,7 @@ export async function* parseResponsesStream(
     }
     if (type === 'response.function_call_arguments.delta') {
       const tool = toolFor(event)
-      tool.id = acceptIdentity(tool.id, event.call_id)
-      tool.name = acceptIdentity(tool.name, event.name)
+      if (tool.name === '') tool.name = acceptIdentity(tool.name, event.name)
       const delta = string(event.delta) ?? ''
       if (!tool.started) {
         tool.started = true
@@ -1057,8 +1125,7 @@ export async function* parseResponsesStream(
     }
     if (type === 'response.function_call_arguments.done') {
       const tool = toolFor(event)
-      tool.id = acceptIdentity(tool.id, event.call_id)
-      tool.name = acceptIdentity(tool.name, event.name)
+      if (tool.name === '') tool.name = acceptIdentity(tool.name, event.name)
       const finalArguments = string(event.arguments)
       if (finalArguments !== undefined) tool.arguments = finalArguments
       return
@@ -1072,6 +1139,11 @@ export async function* parseResponsesStream(
       if (Array.isArray(output)) {
         const terminalOutput = output.filter((item): item is Record<string, unknown> => record(item) !== null)
           .map((item) => structuredClone(item))
+        for (const item of terminalOutput) {
+          if (item.type !== 'function_call') continue
+          const owner = replayOwnerFor(item)
+          if (owner !== undefined) replayOwners.set(item, owner)
+        }
         // sub2api can deliver the sole compaction item in output_item.done while
         // the terminal response.output is empty. Preserve that raw item without
         // duplicating a terminal copy; dropping it makes remote-v2 report zero
@@ -1155,19 +1227,31 @@ export async function* parseResponsesStream(
     // blocks unfinished so the harness drops them at the finish. This holds for
     // every incomplete reason, including a steered turn that finishes as a
     // plain stop: the turn was cut short, so its tool calls are unanswered.
-    tools.clear()
+    tools.length = 0
     replayOutput = replayOutput.filter((item) => item.type !== 'function_call')
   }
-  let validToolCount = 0
+  const validTools: ToolState[] = []
+  const invalidTools: ToolState[] = []
+  for (const tool of tools) {
+    if (!tool.started) continue
+    if (tool.name !== '' && isSafeJsonArguments(tool.arguments)) validTools.push(tool)
+    else invalidTools.push(tool)
+  }
+  if (validTools.length === 0 && invalidTools.length > 0) throw invalidToolArgumentsError(invalidTools[0])
+  if (invalidTools.length > 0) {
+    // Unfinished streamed blocks are discarded by the host. Drop only replayed items that
+    // belong to an invalid slot; matching aliases or argument text alone can also belong to
+    // a healthy parallel call and must not erase it from the next request.
+    const invalid = new Set(invalidTools)
+    replayOutput = replayOutput.filter((item) => {
+      const owner = replayOwners.get(item)
+      return owner === undefined || !invalid.has(owner)
+    })
+  }
   const replayedToolCallIds = new Set(replayOutput.flatMap((item) => (
     item.type === 'function_call' && typeof item.call_id === 'string' ? [item.call_id] : []
   )))
-  for (const tool of tools.values()) {
-    if (!tool.started) continue
-    if (!isSafeJsonArguments(tool.arguments) || tool.name === '') {
-      throw new LlmError(`Codex returned invalid JSON arguments for tool ${tool.name || '(unnamed)'}.`, 'INVALID_TOOL_ARGUMENTS')
-    }
-    validToolCount++
+  for (const tool of validTools) {
     if (!replayedToolCallIds.has(tool.id)) {
       replayOutput.push({
         type: 'function_call',
@@ -1191,7 +1275,7 @@ export async function* parseResponsesStream(
     : undefined
   yield {
     type: 'finish',
-    reason: validToolCount > 0 ? { kind: 'tool-calls' } : finalReason,
+    reason: validTools.length > 0 ? { kind: 'tool-calls' } : finalReason,
     replayState: {
       response: {
         ...(options?.provider === undefined ? {} : { provider: options.provider }),
@@ -1271,6 +1355,15 @@ function isSafeJsonArguments(value: string): boolean {
   } catch {
     return false
   }
+}
+
+function invalidToolArgumentsError(tool: ToolState): LlmError {
+  const slot = tool.itemId === undefined ? 'unknown' : JSON.stringify(tool.itemId.slice(0, 80))
+  const outputIndex = tool.outputIndex ?? 'unknown'
+  return new LlmError(
+    `Codex returned invalid JSON arguments for tool ${tool.name || '(unnamed)'} (slot ${slot}, output_index ${outputIndex}, arguments length ${tool.arguments.length} chars).`,
+    'INVALID_TOOL_ARGUMENTS',
+  )
 }
 
 async function responseError(response: Response): Promise<LlmError> {

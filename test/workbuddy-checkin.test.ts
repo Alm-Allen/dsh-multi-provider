@@ -103,16 +103,19 @@ describe('WorkBuddy check-in service', () => {
     expect(fetchLog.urls.length).toBe(callsAfterFirst)
   })
 
-  it('reports pending until the first pass and never repeats a confirmed check-in', async () => {
+  it('reports pending until the first pass and lets a manual pass revalidate a confirmed day', async () => {
     const dir = await makeAuthDir()
     const fetchLog = makeFetch({})
     const service = makeService(dir, { fetch: fetchLog })
     expect(Object.values((await service.summary()).byAccount!)).toEqual(['pending'])
     expect(fetchLog.urls).toHaveLength(0)
     await service.tick()
+    expect(fetchLog.urls.filter(url => url.includes(CHECKIN_PATH))).toHaveLength(1)
+    await service.tick()
+    expect(fetchLog.urls.filter(url => url.includes(CHECKIN_PATH))).toHaveLength(1)
     await service.tick(true)
     expect(Object.values((await service.summary()).byAccount!)).toEqual(['done'])
-    expect(fetchLog.urls.filter(url => url.includes(CHECKIN_PATH))).toHaveLength(1)
+    expect(fetchLog.urls.filter(url => url.includes(CHECKIN_PATH))).toHaveLength(2)
   })
 
   it('skips international accounts outright', async () => {

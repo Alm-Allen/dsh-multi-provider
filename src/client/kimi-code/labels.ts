@@ -5,7 +5,7 @@ import type {
   KimiCodeReasoningEffort,
   KimiCodeWire,
 } from '../../shared/kimi-code-contracts.ts'
-import { KIMI_CODE_MODEL_DESCRIPTIONS, KIMI_CODE_REASONING_EFFORTS } from '../../shared/kimi-code-contracts.ts'
+import { KIMI_CODE_MODEL_DESCRIPTIONS_EN, KIMI_CODE_REASONING_EFFORTS, type KimiCodeDescriptionKey } from '../../shared/kimi-code-contracts.ts'
 import { formatEffortName } from '../../shared/effort-display-name.ts'
 import type { KimiCodeDict } from './locales.ts'
 
@@ -20,23 +20,28 @@ export function wireLabel(wire: KimiCodeWire, t: KimiCodeDict): string {
 }
 
 // Only localize the built-in text. A refreshed catalog can supply newer information.
-const descriptionKeys = new Map(Object.entries(KIMI_CODE_MODEL_DESCRIPTIONS).map(
-  ([key, text]) => [text, key as keyof typeof KIMI_CODE_MODEL_DESCRIPTIONS],
+const descriptionKeys: ReadonlyMap<string, KimiCodeDescriptionKey> = new Map(Object.entries(KIMI_CODE_MODEL_DESCRIPTIONS_EN).map(
+  ([key, text]) => [text, key as KimiCodeDescriptionKey] as const,
 ))
 
 /** Keep comparable facts in the model row and longer explanations in its info control. */
 export function kimiChecklistItem(model: KimiCodeModelOption, t: KimiCodeDict): ModelChecklistItem {
   const ladder = effortLadder(model)
   const thinkingOnly = model.thinkingType === 'only'
+  const quotaLabel = model.quotaHint === 'estimated' ? t.quotaEstimated : t.quotaCost
+  const quotaHint = model.quotaMultiplier === null
+    ? model.quotaHint === 'flash-allowance' ? t.flashAllowance : `${t.quotaCost} ${t.quotaUnknown}`
+    : `${quotaLabel} ${model.quotaMultiplier}x`
   const hint = [
+    ...(model.retiringSoon ? [t.retiringSoon] : []),
     wireLabel(model.wire, t),
     t.capImageOnly,
     thinkingOnly && t.capThinkingOnly,
     model.supportsDynamicTools ? t.capDynamicTools : !model.supportsToolUse && t.capNoTools,
-    `${t.quotaCost} ${model.quotaMultiplier == null ? t.quotaUnknown : `${model.quotaMultiplier}x`}`,
+    quotaHint,
     model.minimumPlan && t.capPlan.replace('{plan}', model.minimumPlan),
   ].filter(Boolean).join(' · ')
-  const descriptionKey = model.description && descriptionKeys.get(model.description)
+  const descriptionKey = model.descriptionKey ?? (model.description ? descriptionKeys.get(model.description) : undefined)
   const details = [
     descriptionKey ? t[descriptionKey] : model.description,
     ladder.length > 0 && t.capEfforts.replace('{list}', ladder.map((effort) => effortLabel(effort, t)).join(' / ')),

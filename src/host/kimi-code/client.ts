@@ -750,6 +750,7 @@ export function buildModelOptions(
 ): KimiCodeModelOption[] {
   const enabled = new Set(enabledModelIds)
   return catalog.map((model) => {
+    const definition = kimiCodeModelDef(model.id)
     const override = contextWindowOverrides[model.id]
     const contextWindow = typeof override === 'number' && Number.isFinite(override) && override > 0
       ? override
@@ -778,16 +779,14 @@ export function buildModelOptions(
       ...(defaultEffort === undefined ? {} : { defaultReasoningEffort: defaultEffort }),
       ...(thinkingType === undefined ? {} : { thinkingType }),
       wire: model.protocol ?? wireForModel(model.id),
-      // The live catalog carries capabilities but not the marketing copy, so
-      // the static registry fills the gaps rather than the card showing blanks.
-      description: model.description ?? kimiCodeModelDef(model.id)?.description ?? null,
-      supportsVideo: model.supportsVideo ?? (kimiCodeModelDef(model.id)?.inputModalities.includes('video') ?? false),
-      minimumPlan: model.minimumPlan ?? kimiCodeModelDef(model.id)?.minimumPlan ?? null,
-      // The live catalog publishes no quota multiplier, so this comes only from
-      // the shipped registry and is null for an id the registry has no row for.
-      // Guessing 1x for an unknown id would understate a 2x or 3x model on the
-      // one page whose purpose is telling the user what actually costs more.
-      quotaMultiplier: kimiCodeModelDef(model.id)?.quotaMultiplier ?? null,
+      // Plan notices belong to the exact wire ID, not to a display name or model family.
+      description: model.description ?? definition?.description ?? null,
+      ...(model.description === undefined && definition ? { descriptionKey: definition.descriptionKey } : {}),
+      supportsVideo: model.supportsVideo ?? (definition?.inputModalities.includes('video') ?? false),
+      minimumPlan: model.minimumPlan ?? definition?.minimumPlan ?? null,
+      quotaMultiplier: definition?.quotaMultiplier ?? null,
+      ...(definition?.quotaHint ? { quotaHint: definition.quotaHint } : {}),
+      ...(definition?.retiringSoon ? { retiringSoon: true } : {}),
       // Resolved through the shared helper so the card cannot drift from what
       // the request builder will actually do with the same catalog.
       supportsDynamicTools: dynamicToolsForEntry(model.id, catalog) && toolUseForEntry(model.id, catalog),

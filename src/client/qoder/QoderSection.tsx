@@ -95,7 +95,8 @@ export function qoderModelRowHint(model: QoderModelOption, t: typeof zh = zh): s
   const efforts = model.reasoningEfforts.length === 0
     ? t.modelRowNoEfforts
     : t.modelRowEfforts.replace('{list}', model.reasoningEfforts.map(formatEffortName).join('/'))
-  const output = t.modelRowOutput.replace('{cap}', formatTokenCount(model.defaultMaxTokens))
+  const outputKey = model.maxTokensSource === 'default' ? t.modelRowOutputDefault : t.modelRowOutput
+  const output = outputKey.replace('{cap}', formatTokenCount(model.defaultMaxTokens))
   return `${capacity} · ${input} · ${efforts} · ${output}`
 }
 
@@ -174,18 +175,18 @@ export function QoderSection({ onModelChange }: QoderSectionProps = {}): React.J
   const { state, derived, actions } = useQoderSection({ onModelChange })
   const {
     status, loading, busy, error, connection, adoptResult, pasteValue, region, pasteOpen,
-    contextDrafts, savingModel,
+    contextDrafts, savingModel, maxTokensDrafts, savingMaxTokens, maxTokensError,
   } = state
   const {
     accounts, models, contextModels, overrideCount, login, quota, authenticated, poolLabels,
-    cache, cacheHitRatio: hitRatio,
+    cache, cacheHitRatio: hitRatio, maxTokensOverrideCount,
   } = derived
   const {
     setRegion, login: startLogin, cancelLogin, submitPaste, setPasteValue, togglePaste, adopt,
     clearAdoptResult, accountAction, setStrategy, toggleModel, setAllModels, saveContextWindow,
     resetContextWindow, resetAllContextWindows, updateContextDraft, setDefaultReasoningEffort,
     refreshQuota, refreshCatalog, testConnection, setCheckinEnabled, setCheckinAutoClaim,
-    setSotaModelsRequireCredits,
+    setSotaModelsRequireCredits, updateMaxTokensDraft, saveMaxTokens, resetMaxTokens, resetAllMaxTokens,
   } = actions
 
   const t = useLineDict(NS_QODER, zh)
@@ -575,6 +576,42 @@ export function QoderSection({ onModelChange }: QoderSectionProps = {}): React.J
           onCommit={(id) => saveContextWindow(id)}
           onReset={(id) => void resetContextWindow(id)}
           onResetAll={() => void resetAllContextWindows()}
+        />
+      </section>
+
+      <section className="dsha-group dsha-context-group" data-hub-detail-category="models">
+        {maxTokensError !== null && <div className="dsha-error" role="alert">{maxTokensError}</div>}
+        <ContextWindowEditor
+          title={t.maxTokensSection}
+          hint={t.maxTokensHint}
+          rows={contextModels.map((model: QoderModelOption) => ({
+            id: model.id,
+            name: model.name,
+            draft: maxTokensDrafts[model.id] ?? formatCapacity(model.defaultMaxTokens),
+            contextWindow: model.defaultMaxTokens,
+            defaultContextWindow: model.baseMaxTokens ?? model.defaultMaxTokens,
+            inputLabel: model.name + ' ' + t.maxTokensSection,
+            hasOverride: status?.maxTokensOverrides?.[model.id] !== undefined,
+            saving: savingMaxTokens,
+          }))}
+          labels={{
+            fieldLabel: t.maxTokensSection,
+            helpLabel: t.maxTokensHelp,
+            tokens: t.tokens,
+            save: t.save,
+            saving: t.saving,
+            reset: t.contextWindowReset,
+            resetAll: t.contextWindowResetAll,
+            empty: t.contextWindowNoneEnabled,
+          }}
+          busy={busy !== null}
+          overrideCount={maxTokensOverrideCount}
+          metaClassName="dshq-model-meta"
+          onDraftChange={updateMaxTokensDraft}
+          onCommit={(id) => saveMaxTokens([id])}
+          onCommitAll={saveMaxTokens}
+          onReset={(id) => void resetMaxTokens(id)}
+          onResetAll={() => void resetAllMaxTokens()}
         />
       </section>
 

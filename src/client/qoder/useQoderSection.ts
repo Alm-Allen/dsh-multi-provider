@@ -14,6 +14,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { AccountRotationStrategy } from '../../shared/account-pool-contracts.ts'
 import {
+  QODER_MAX_OUTPUT_TOKENS_CEILING,
   isQoderRegion,
   type QoderAccountSummaryDto,
   type QoderAdoptResultDto,
@@ -27,9 +28,10 @@ import {
 import type { AccountPoolLabels } from '../common/AccountPoolSection.tsx'
 import { contextDraftsFor } from '../common/ContextWindowEditor.tsx'
 import { formatCapacity, parsePositiveCapacity } from '../common/format.ts'
+import { useLineDict } from '../common/line-locale.ts'
 import { createQuotaFollowUp, type QuotaFollowUp } from '../common/quota-follow-up.ts'
 import { get, messageOf, post } from './api.ts'
-import { zh } from './locales.ts'
+import { NS_QODER, zh } from './locales.ts'
 
 /** 登录状态机的轮询节奏。真实超时与间隔由 host 拥有，卡片只是跟随。 */
 const LOGIN_POLL_INTERVAL_MS = 2_000
@@ -185,6 +187,9 @@ export interface QoderSectionView {
     pasteOpen: boolean
     contextDrafts: Record<string, string>
     savingModel: string | null
+    maxTokensDrafts: Record<string, string>
+    savingMaxTokens: boolean
+    maxTokensError: string | null
   }
   derived: {
     accounts: QoderAccountSummaryDto[]
@@ -192,6 +197,7 @@ export interface QoderSectionView {
     /** 上下文窗口编辑器的行：只有勾选了的模型才有可覆盖的窗口。 */
     contextModels: QoderModelOption[]
     overrideCount: number
+    maxTokensOverrideCount: number
     login: QoderLoginFlowStatus | null
     quota: QoderStatusDto['quota']
     authenticated: boolean
@@ -226,12 +232,17 @@ export interface QoderSectionView {
     setCheckinAutoClaim(enabled: boolean): Promise<void>
     /** SOTA 保护：开启后没有可用 SOTA 积分的账号不再出现在这两个模型上。 */
     setSotaModelsRequireCredits(enabled: boolean): Promise<void>
+    updateMaxTokensDraft(modelId: string, draft: string): void
+    saveMaxTokens(modelIds: readonly string[]): Promise<void>
+    resetMaxTokens(modelId: string): Promise<void>
+    resetAllMaxTokens(): Promise<void>
     testConnection(): Promise<void>
   }
 }
 
 export function useQoderSection({ onModelChange }: QoderSectionProps = {}): QoderSectionView {
-  const t: Translate = fallbackTranslate
+  const dict = useLineDict(NS_QODER, zh)
+  const t: Translate = useCallback((key) => dict[key], [dict])
   const [status, setStatus] = useState<QoderStatusDto | null>(null)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState<string | null>(null)
@@ -245,6 +256,11 @@ export function useQoderSection({ onModelChange }: QoderSectionProps = {}): Qode
   const [region, setRegionState] = useState<QoderRegion>('global')
   const [contextDrafts, setContextDrafts] = useState<Record<string, string>>({})
   const [savingModel, setSavingModel] = useState<string | null>(null)
+  const [maxTokensDrafts, setMaxTokensDrafts] = useState<Record<string, string>>({})
+  const [savingMaxTokens, setSavingMaxTokens] = useState(false)
+  const [maxTokensError, setMaxTokensError] = useState<string | null>(null)
+
+
 
   // 用户是否亲手选过区域。没选过时跟随 host 下发的 status.region，选过之后
   // 不再被 60 秒一次的静默刷新改回去。
@@ -548,6 +564,51 @@ export function useQoderSection({ onModelChange }: QoderSectionProps = {}): Qode
     }
   }
 
+  const postMaxTokens = async (patch: Record<string, number | null>): Promise<void> => {
+    setSavingMaxTokens(true)
+    setMaxTokensError(null)
+    try {
+      setStatus(await post<QoderStatusDto>('/settings', { maxTokensOverrides: patch }))
+      setMaxTokensDrafts(previous => {
+        const remaining = { ...previous }
+        for (const id of Object.keys(patch)) delete remaining[id]
+        return remaining
+      })
+      onModelChange?.()
+    } catch (cause) {
+      setMaxTokensError(messageOf(cause))
+    } finally {
+      setSavingMaxTokens(false)
+    }
+  }
+
+  const saveMaxTokens = async (modelIds: readonly string[]): Promise<void> => {
+    const patch: Record<string, number> = {}
+    for (const modelId of modelIds) {
+      const raw = maxTokensDrafts[modelId] ?? ''
+      const parsed = parsePositiveCapacity(raw)
+      if (parsed === null || parsed > QODER_MAX_OUTPUT_TOKENS_CEILING) {
+        setMaxTokensError(modelId + ': ' + t('maxTokensInvalid').replace('{value}', raw))
+        return
+      }
+      patch[modelId] = parsed
+    }
+    await postMaxTokens(patch)
+  }
+
+  const resetMaxTokens = (modelId: string): Promise<void> => postMaxTokens({ [modelId]: null })
+
+  const resetAllMaxTokens = async (): Promise<void> => {
+    const modelIds = Object.keys(status?.maxTokensOverrides ?? {})
+    if (modelIds.length === 0) return
+    if (typeof window !== 'undefined' && !window.confirm(t('maxTokensResetAllConfirm'))) return
+    await postMaxTokens(Object.fromEntries(modelIds.map((id) => [id, null])))
+  }
+
+  const updateMaxTokensDraft = (modelId: string, draft: string): void => {
+    setMaxTokensDrafts((previous) => ({ ...previous, [modelId]: draft }))
+  }
+
   const setDefaultReasoningEffort = async (effort: QoderReasoningEffort | null): Promise<void> => {
     try {
       setBusy('effort')
@@ -653,12 +714,16 @@ export function useQoderSection({ onModelChange }: QoderSectionProps = {}): Qode
       pasteOpen,
       contextDrafts,
       savingModel,
+      maxTokensDrafts,
+      savingMaxTokens,
+      maxTokensError,
     },
     derived: {
       accounts,
       models,
       contextModels,
       overrideCount: Object.keys(status?.contextWindowOverrides ?? {}).length,
+      maxTokensOverrideCount: Object.keys(status?.maxTokensOverrides ?? {}).length,
       login: status?.login ?? null,
       quota: status?.quota ?? null,
       authenticated: status?.authenticated === true,
@@ -691,6 +756,10 @@ export function useQoderSection({ onModelChange }: QoderSectionProps = {}): Qode
       setCheckinEnabled,
       setCheckinAutoClaim,
       setSotaModelsRequireCredits,
+      updateMaxTokensDraft,
+      saveMaxTokens,
+      resetMaxTokens,
+      resetAllMaxTokens,
       testConnection,
     },
   }

@@ -7,8 +7,13 @@
  * a request body, or the service answers 401 "Your model id does not exist".
  */
 
-import { KIMI_CODE_MODEL_DESCRIPTIONS } from '../../shared/kimi-code-contracts.ts'
-import type { KimiCodeReasoningEffort, KimiCodeThinkingType } from '../../shared/kimi-code-contracts.ts'
+import {
+  KIMI_CODE_MODEL_DESCRIPTIONS_EN,
+  type KimiCodeDescriptionKey,
+  type KimiCodeModelPlan,
+  type KimiCodeReasoningEffort,
+  type KimiCodeThinkingType,
+} from '../../shared/kimi-code-contracts.ts'
 import { MAX_MESSAGE_BODY_BYTES } from '../common/request-images.ts'
 
 /**
@@ -35,7 +40,7 @@ import { MAX_MESSAGE_BODY_BYTES } from '../common/request-images.ts'
 export const LONG_CONTEXT_MESSAGE_BODY_BYTES = 24 * 1024 * 1024
 
 /** One model the Kimi Code endpoint serves to subscription accounts. */
-export interface KimiCodeCatalogModel {
+export interface KimiCodeCatalogModel extends KimiCodeModelPlan {
   /** Exact model id to put on the wire. */
   id: string
   /** Display name shown in the picker. */
@@ -81,12 +86,11 @@ export interface KimiCodeCatalogModel {
    * not say, which is not the same as "can be switched off".
    */
   thinkingType?: KimiCodeThinkingType
-  /** Subscription tier needed for the full model, when not every member has it. */
-  minimumPlan: string | null
   /** Subscription tier needed for the full context window, when it differs. */
   contextPlan: string | null
   /** One-line description from the official table. */
   description: string
+  descriptionKey: KimiCodeDescriptionKey
   /**
    * Whether the model accepts message-level tool declarations.
    *
@@ -101,17 +105,12 @@ export interface KimiCodeCatalogModel {
    * `supports_dynamic_tools` overrides this flag, including to turn it off.
    */
   supportsDynamicTools: boolean
-  /**
-   * Relative quota cost of this model against the cheapest one.
-   *
-   * `null` where the official table publishes no multiplier for the id. The
-   * number is never guessed: this field is the only place a user can see why
-   * one model spends quota faster than another, so an invented 1x would
-   * understate a model that is really 2x or 3x.
-   */
-  quotaMultiplier: number | null
   /** How fast the model emits output. */
   speed: 'regular' | 'highspeed'
+}
+
+function describeModel(descriptionKey: KimiCodeDescriptionKey) {
+  return { descriptionKey, description: KIMI_CODE_MODEL_DESCRIPTIONS_EN[descriptionKey] }
 }
 
 /**
@@ -136,7 +135,8 @@ export const KIMI_CODE_MODELS: readonly KimiCodeCatalogModel[] = [
     defaultReasoningEffort: 'high',
     minimumPlan: 'Moderato',
     contextPlan: 'Allegretto',
-    description: KIMI_CODE_MODEL_DESCRIPTIONS.modelK3Desc,
+    ...describeModel('descK3'),
+    retiringSoon: true,
     supportsDynamicTools: true,
     quotaMultiplier: 2,
     speed: 'regular',
@@ -155,7 +155,8 @@ export const KIMI_CODE_MODELS: readonly KimiCodeCatalogModel[] = [
     defaultReasoningEffort: 'high',
     minimumPlan: 'Moderato',
     contextPlan: null,
-    description: KIMI_CODE_MODEL_DESCRIPTIONS.modelK3ShortDesc,
+    ...describeModel('descK3Short'),
+    retiringSoon: true,
     supportsDynamicTools: true,
     quotaMultiplier: 1,
     speed: 'regular',
@@ -175,7 +176,7 @@ export const KIMI_CODE_MODELS: readonly KimiCodeCatalogModel[] = [
     defaultReasoningEffort: 'max',
     minimumPlan: null,
     contextPlan: null,
-    description: KIMI_CODE_MODEL_DESCRIPTIONS.modelCodingDesc,
+    ...describeModel('descK28Preview'),
     supportsDynamicTools: true,
     quotaMultiplier: 1,
     speed: 'regular',
@@ -197,7 +198,7 @@ export const KIMI_CODE_MODELS: readonly KimiCodeCatalogModel[] = [
     defaultReasoningEffort: 'high',
     minimumPlan: 'Allegretto',
     contextPlan: null,
-    description: KIMI_CODE_MODEL_DESCRIPTIONS.modelCodingFastDesc,
+    ...describeModel('descK27Highspeed'),
     supportsDynamicTools: false,
     quotaMultiplier: 3,
     speed: 'highspeed',
@@ -232,7 +233,7 @@ export const KIMI_CODE_MODELS: readonly KimiCodeCatalogModel[] = [
     thinkingType: 'only',
     minimumPlan: 'Moderato',
     contextPlan: 'Allegretto',
-    description: KIMI_CODE_MODEL_DESCRIPTIONS.modelK31ProDesc,
+    ...describeModel('descK31Pro'),
     supportsDynamicTools: true,
     // The official pages state no figure for this id. Recorded as 2 by decision:
     // the regular version is treated as consuming what K3 consumes, which the
@@ -240,6 +241,7 @@ export const KIMI_CODE_MODELS: readonly KimiCodeCatalogModel[] = [
     // measurement puts K3.1 Pro about 1.5-1.8x above K3, so this is a ruling
     // about what to display rather than a transcription of the table.
     quotaMultiplier: 2,
+    quotaHint: 'estimated',
     speed: 'regular',
   },
   {
@@ -262,12 +264,13 @@ export const KIMI_CODE_MODELS: readonly KimiCodeCatalogModel[] = [
     thinkingType: 'only',
     minimumPlan: 'Allegretto',
     contextPlan: null,
-    description: KIMI_CODE_MODEL_DESCRIPTIONS.modelK31FastDesc,
+    ...describeModel('descK31Highspeed'),
     supportsDynamicTools: true,
     // The only official statement is "消耗约为普速版两倍" — a comparison inside
     // the K3.1 pair. With the regular version recorded as 2, the multiplier
     // against k3-256k is 2 x 2 = 4.
     quotaMultiplier: 4,
+    quotaHint: 'estimated',
     speed: 'highspeed',
   },
 ]

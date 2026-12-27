@@ -17,6 +17,8 @@
  * @module dsh-multi-provider/video
  */
 
+import type {} from '@deepseek-ai/dsh-llm/types'
+
 /**
  * Container formats the coding endpoints accept as video input.
  *
@@ -66,7 +68,7 @@ export interface VideoBlock {
   attachment: VideoAttachmentRef
 }
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface ModelModalityMap {
     /** Widened by this plugin for the providers that accept video. */
     video: 'video'

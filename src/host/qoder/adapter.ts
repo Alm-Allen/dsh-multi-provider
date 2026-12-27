@@ -54,6 +54,7 @@ import {
 } from '../common/llm-compat.ts'
 import { SessionEffortMemory } from '../common/session-effort-memory.ts'
 import { outputReservation } from '../common/output-reservation.ts'
+import { openAiGptContextWindow } from '../common/openai-gpt-defaults.ts'
 import { requestImageTargetOrOriginal, type AttachmentImageReader } from '../common/request-images.ts'
 import { retryAfterMs } from '../wire-auth.ts'
 import {
@@ -78,7 +79,7 @@ import {
   resolveQoderModel,
   type QoderModelEntry,
 } from './model-catalog.ts'
-import { loadQoderOutputBudget, resolveQoderOutputTokens } from './output-budget.ts'
+import { loadQoderOutputBudget, resolveQoderOutputBudgetDetail, type QoderOutputBudget } from './output-budget.ts'
 import {
   assertQoderStreamComplete,
   buildQoderChatRequest,
@@ -404,6 +405,40 @@ export interface QoderAdapterOptions {
   cacheAffinity?: () => boolean
 }
 
+/** 与 `buildResolvedRegionalModelInfo` 对齐的生效上下文窗口，供输出上限安全钳位共用。 */
+function effectiveQoderContextWindow(
+  model: string,
+  defaultContextWindow: number,
+  contextWindowOverride: unknown,
+): number {
+  const override = typeof contextWindowOverride === 'number'
+    && Number.isFinite(contextWindowOverride)
+    && contextWindowOverride > 0
+    ? contextWindowOverride
+    : openAiGptContextWindow(model) ?? defaultContextWindow
+  return override > 0 ? Math.floor(override) : defaultContextWindow
+}
+
+function clampQoderOutputTokens(
+  entry: QoderModelEntry,
+  requestedModel: string,
+  settings: QoderModelSettings,
+  outputBudget: QoderOutputBudget | undefined,
+): number {
+  const detail = resolveQoderOutputBudgetDetail({
+    modelKey: entry.upstreamKey,
+    catalogMaxTokens: entry.catalogMaxTokens,
+    budget: outputBudget,
+    maxTokensOverride: settings.maxTokensOverrides[entry.id] ?? settings.maxTokensOverrides[requestedModel],
+  })
+  const effectiveWindow = effectiveQoderContextWindow(
+    requestedModel,
+    entry.defaultContextWindow,
+    settings.contextWindowOverrides[requestedModel] ?? settings.contextWindowOverrides[entry.id],
+  )
+  return Math.max(1, Math.min(detail.tokens, effectiveWindow))
+}
+
 /** 单凭据存储读出的凭据 → 上游面认得的切片。 */
 function upstreamCredentialOf(credentials: QoderCredentials): QoderUpstreamCredential {
   return {
@@ -707,10 +742,8 @@ export class QoderAdapter extends LlmAdapter {
         ...(this.options.fetchFn === undefined ? {} : { fetchFn: this.options.fetchFn }),
         ...(signal === undefined ? {} : { signal }),
       })
-    const override = settings.contextWindowOverrides[model]
-    const contextWindow = typeof override === 'number' && Number.isFinite(override) && override > 0
-      ? override
-      : entry.defaultContextWindow
+    const contextWindowOverride = settings.contextWindowOverrides[model] ?? settings.contextWindowOverrides[entry.id]
+    const contextWindow = effectiveQoderContextWindow(model, entry.defaultContextWindow, contextWindowOverride)
     const efforts = entry.reasoningEfforts
     // 用户配置的那一档优先；模型不认就交回上游自己的默认（发一个上游拒收的值更糟）。
     const configured = settings.defaultReasoningEffort
@@ -726,7 +759,7 @@ export class QoderAdapter extends LlmAdapter {
       toolUpdate: 'in-history',
       ...outputReservation(
         contextWindow > 0 ? contextWindow : entry.defaultContextWindow,
-        resolveQoderOutputTokens(entry.upstreamKey, entry.catalogMaxTokens, outputBudget),
+        clampQoderOutputTokens(entry, model, settings, outputBudget),
       ),
       // 空梯子 = 该模型不接受 reasoning_effort，这时**不**声明 reasoning 段。
       ...(efforts.length === 0
@@ -1049,7 +1082,7 @@ export class QoderAdapter extends LlmAdapter {
         signal,
       })
       const wireOptions = qoderRequestOptionsFor(entry, {
-        defaultMaxTokens: resolveQoderOutputTokens(entry.upstreamKey, entry.catalogMaxTokens, outputBudget),
+        defaultMaxTokens: clampQoderOutputTokens(entry, currentModel, settings, outputBudget),
       })
       // 请求体拼一次、串行化一次；编码与签名都吃这同一份字节。
       const replay = createQoderReplayDiagnostics()

@@ -23,6 +23,7 @@ import {
   type ToolSchema as HarnessToolSchema,
 } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm/message'
+import type {} from '@deepseek-ai/dsh-llm/types'
 
 export {
   type FinishReason,
@@ -48,7 +49,7 @@ export type LlmError = HarnessLlmError
 export const LlmError: LlmErrorConstructorCompat =
   HarnessLlmError as unknown as LlmErrorConstructorCompat
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     /** Content this package injects into a request no user turn produced. */
     'dsh-multi-provider': { kind: 'dsh-multi-provider' } & ContextFormed

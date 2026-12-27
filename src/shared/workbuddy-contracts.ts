@@ -183,7 +183,7 @@ export interface WorkBuddyCheckinSummary {
   skippedToday: number
   /** Accounts that exhausted today's retry cap without signing in. */
   failedToday: number
-  /** Unix milliseconds the scheduler last ran, automatic or manual. */
+  /** Unix milliseconds the scheduler last actually checked an account, automatic or manual; skipped ticks leave it unchanged. */
   lastRunAt: number | null
 }
 

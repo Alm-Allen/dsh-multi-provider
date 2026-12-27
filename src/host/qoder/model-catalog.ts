@@ -19,6 +19,7 @@
 
 import type {
   QoderModelOption,
+  QoderOutputTokensSource,
   QoderReasoningEffort,
   QoderRegion,
 } from '../../shared/qoder-contracts.ts'
@@ -715,6 +716,12 @@ export interface QoderCatalogOptionOverrides {
   contextWindowOverrides?: Readonly<Record<string, number | null | undefined>>
   /** 该模型的输出预算；缺省时按「目录声明 → 随包默认值」决定。 */
   outputTokens?: (entry: QoderModelEntry) => number
+  /** 完整输出预算解析详情（含基线值与来源）；优先于 `outputTokens`。 */
+  outputBudget?: (entry: QoderModelEntry) => {
+    tokens: number
+    baseTokens: number
+    source: QoderOutputTokensSource
+  }
 }
 
 function positiveInt(value: unknown): number | undefined {
@@ -739,6 +746,12 @@ export function catalogModelOptions(
   return catalog.map((entry) => {
     const override = overrides.contextWindowOverrides?.[entry.id]
     const contextWindow = positiveInt(override) ?? entry.defaultContextWindow
+    const detail = overrides.outputBudget?.(entry)
+    const fallbackMaxTokens = entry.catalogMaxTokens ?? entry.defaultMaxTokens
+    const defaultMaxTokens = detail?.tokens ?? overrides.outputTokens?.(entry) ?? fallbackMaxTokens
+    const baseMaxTokens = detail?.baseTokens ?? (overrides.outputTokens === undefined ? fallbackMaxTokens : undefined)
+    const maxTokensSource = detail?.source
+      ?? (overrides.outputTokens === undefined ? (entry.catalogMaxTokens !== undefined ? 'catalog' : 'default') : undefined)
     return {
       id: entry.id,
       name: entry.name,
@@ -748,7 +761,9 @@ export function catalogModelOptions(
       contextWindow,
       // 卡片显示的是当前实际生效的预算：目录声明优先，缺了就报随包默认值；
       // 宿主拿到 QCS 的逐模型预算时通过 overrides.outputTokens 覆盖。
-      defaultMaxTokens: overrides.outputTokens?.(entry) ?? entry.catalogMaxTokens ?? entry.defaultMaxTokens,
+      defaultMaxTokens,
+      ...(baseMaxTokens === undefined ? {} : { baseMaxTokens }),
+      ...(maxTokensSource === undefined ? {} : { maxTokensSource }),
       reasoningEfforts: entry.reasoningEfforts,
       thinkingDisableable: entry.thinkingDisableable,
       supportsImages: entry.supportsImages,

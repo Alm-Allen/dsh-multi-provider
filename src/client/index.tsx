@@ -145,7 +145,7 @@ export const inject = [
   'conversation',
   'sessions',
   'remote',
-  'remote.session',
+  'remote:session',
 ]
 
 export function apply(ctx: ClientContext): void {

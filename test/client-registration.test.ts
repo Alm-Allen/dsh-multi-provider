@@ -696,7 +696,7 @@ describe('client registration', () => {
     })
     rootCtx.provide('sessions', {} as any)
     rootCtx.provide('remote', { session: {} } as any)
-    rootCtx.provide('remote.session', {} as any)
+    rootCtx.provide('remote:session', {} as any)
 
     const errors: unknown[] = []
     ;(rootCtx as any).on('internal/error', (err: unknown) => { errors.push(err) })
@@ -738,7 +738,7 @@ describe('client registration', () => {
     }
     class MockRemoteSessionService extends Service {
       constructor(ctx: any) {
-        super(ctx, 'remote.session')
+        super(ctx, 'remote:session')
       }
     }
     await rootCtx.plugin(MockRemoteService)
@@ -777,7 +777,7 @@ describe('client registration', () => {
     })
     rootCtx.provide('sessions', {} as any)
     rootCtx.provide('remote', { session: {} } as any)
-    rootCtx.provide('remote.session', {} as any)
+    rootCtx.provide('remote:session', {} as any)
 
     let capturedCtx: any
     await rootCtx.plugin({
@@ -811,7 +811,7 @@ describe('client registration', () => {
       subagentAddress: () => undefined,
     } as any)
     rootCtx.provide('remote', { session: { modelCatalog: async () => ({}) } } as any)
-    rootCtx.provide('remote.session', { modelCatalog: async () => ({}) } as any)
+    rootCtx.provide('remote:session', { modelCatalog: async () => ({}) } as any)
 
     class MockModelDirectoryResolver extends Service {
       constructor(ctx: any) {

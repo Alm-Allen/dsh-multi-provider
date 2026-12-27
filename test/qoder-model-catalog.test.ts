@@ -398,3 +398,21 @@ describe('Kimi K3.2 Flash 随包目录', () => {
     expect(global.find((entry) => entry.id === 'Kimi-K3.1-Pro')?.upstreamKey).toBe('kmodel_latest')
   })
 })
+
+describe('catalogModelOptions 的输出预算详情', () => {
+  it('outputBudget 优先于 outputTokens，并回显基线与来源', () => {
+    const lite = QODER_MODEL_CATALOG_GLOBAL.find((entry) => entry.id === 'Lite')!
+    const [option] = catalogModelOptions([{ ...lite, catalogMaxTokens: 48_000 }], {
+      outputBudget: () => ({ tokens: 100_000, baseTokens: 96_000, source: 'override' }),
+    })
+    expect(option).toMatchObject({ defaultMaxTokens: 100_000, baseMaxTokens: 96_000, maxTokensSource: 'override' })
+  })
+
+  it('没有 outputBudget 时按目录声明或默认预算标注来源', () => {
+    const lite = QODER_MODEL_CATALOG_GLOBAL.find((entry) => entry.id === 'Lite')!
+    const [withCatalog] = catalogModelOptions([{ ...lite, catalogMaxTokens: 48_000 }], {})
+    expect(withCatalog).toMatchObject({ defaultMaxTokens: 48_000, baseMaxTokens: 48_000, maxTokensSource: 'catalog' })
+    const [fallback] = catalogModelOptions([lite], {})
+    expect(fallback).toMatchObject({ defaultMaxTokens: 32_000, baseMaxTokens: 32_000, maxTokensSource: 'default' })
+  })
+})

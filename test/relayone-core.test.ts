@@ -315,13 +315,13 @@ describe('RelayOne OpenAI request mapping', () => {
     expect(body).toMatchObject({ stream_options: { include_usage: true }, tool_choice: 'auto', parallel_tool_calls: true, reasoning_effort: 'low' })
     expect(JSON.stringify(body.tools)).toContain('"function"')
   })
-  it.each(['minimax-m3.1-flash', 'glm-5.3-flash', 'step-5-preview', 'free/deepseek-v4.1-flash-1017', 'deepseek-v4.1-flash (0.35x)', 'gemini-4-carbon'])('uses max_tokens for %s', model => {
+  it.each(['minimax-m3.1-flash', 'glm-5.3-flash', 'step-5-preview', 'gemini-4-carbon'])('uses max_tokens for %s', model => {
     const body = buildRelayOneChatRequest(options({ model, maxTokens: 4096 }), NO_RESOLVED_IMAGES, liveEntry(model), defaultRelayOneSettings())
     expect(body.model).toBe(model)
     expect(body.max_tokens).toBe(4096)
     expect(body).not.toHaveProperty('max_completion_tokens')
   })
-  it.each(['moonshotai/kimi-k3.1-pro', 'qwen4-max', 'gpt-6-astra'])('keeps max_completion_tokens for %s', model => {
+  it.each(['moonshotai/kimi-k3.1-pro', 'qwen4-max', 'gpt-6-astra', 'deepseek-v4.1-flash-1017', 'free/deepseek-v4.1-flash-1017', 'deepseek-v4.1-flash (0.35x)', 'deepseek-v4.1-flash-1214 (0.12x)'])('keeps max_completion_tokens for %s', model => {
     const body = buildRelayOneChatRequest(options({ model, maxTokens: 4096 }), NO_RESOLVED_IMAGES, liveEntry(model), defaultRelayOneSettings())
     expect(body.max_completion_tokens).toBe(4096)
     expect(body).not.toHaveProperty('max_tokens')
@@ -334,6 +334,24 @@ describe('RelayOne OpenAI request mapping', () => {
     expect(body).not.toHaveProperty('stream_options')
     expect(body).not.toHaveProperty('parallel_tool_calls')
   })
+  it('sends the reported DeepSeek reasoning route its full completion budget', () => {
+    const model = 'deepseek-v4.1-flash-1214 (0.12x)'
+    const tools = [{ name: 'lookup', description: 'lookup', parameters: { type: 'object' } }] as NonNullable<GenerateOptions['tools']>
+    const body = buildRelayOneChatRequest(
+      options({ model, maxTokens: 393_216, reasoningEffort: effort('high'), tools }),
+      NO_RESOLVED_IMAGES,
+      liveEntry(model),
+      defaultRelayOneSettings(),
+    )
+    expect(body).toMatchObject({
+      model,
+      max_completion_tokens: 393_216,
+      reasoning_effort: 'high',
+      stream_options: { include_usage: true },
+    })
+    expect(body).not.toHaveProperty('max_tokens')
+  })
+
   it('maps DeepSeek none to its thinking switch instead of an unknown effort', () => {
     const model = 'free/deepseek-v4.1-flash-1017'
     const body = buildRelayOneChatRequest(options({ model, reasoningEffort: effort('none') }), NO_RESOLVED_IMAGES, liveEntry(model), defaultRelayOneSettings())
@@ -355,8 +373,8 @@ describe('RelayOne OpenAI request mapping', () => {
       })
       const body = buildRelayOneChatRequest(options({ model, maxTokens: 131_072 }), NO_RESOLVED_IMAGES, liveEntry(model), defaultRelayOneSettings())
       expect(body.model).toBe(model)
-      expect(body.max_tokens).toBe(131_072)
-      expect(body).not.toHaveProperty('max_completion_tokens')
+      expect(body.max_completion_tokens).toBe(131_072)
+      expect(body).not.toHaveProperty('max_tokens')
     },
   )
   it.each([
@@ -402,6 +420,35 @@ describe('RelayOne Chat streaming tools', () => {
     const state = createRelayOneChatStreamState()
     feedRelayOneChatPayload(state, { choices: [{ delta: { tool_calls: [{ index: 0, id: 'bad', function: { name: 'bad', arguments: '{broken' } }] }, finish_reason: 'tool_calls' }] })
     expect(() => closeRelayOneChatStream(state)).toThrowError(/invalid JSON arguments/)
+  })
+
+  it('keeps text in one block when a delta carries an empty tool-call array', () => {
+    const state = createRelayOneChatStreamState()
+    const first = feedRelayOneChatPayload(state, { choices: [{ delta: { content: 'Man, what can', tool_calls: [] }, finish_reason: null }] })
+    const second = feedRelayOneChatPayload(state, { choices: [{ delta: { content: ' I say?', tool_calls: [] }, finish_reason: null }] })
+    const closing = processRelayOneChatLine('data: [DONE]', state)
+
+    expect(first.filter(chunk => chunk.type === 'block-start')).toHaveLength(1)
+    expect(second.filter(chunk => chunk.type === 'block-end')).toHaveLength(0)
+    expect(closing).toContainEqual({ type: 'block-end', index: 0, block: { type: 'text', text: 'Man, what can I say?' } })
+  })
+
+  it('retains an established tool name and id across empty later updates', () => {
+    const state = createRelayOneChatStreamState()
+    const first = feedRelayOneChatPayload(state, { choices: [{ delta: { tool_calls: [
+      { index: 0, id: 'write_0', function: { name: 'write', arguments: '{"file_path":"/tmp/hello.txt"' } },
+    ] }, finish_reason: null }] })
+    const opening = first.find(chunk => chunk.type === 'tool-call-delta')
+    if (opening?.type !== 'tool-call-delta') throw new Error('missing opening tool delta')
+
+    feedRelayOneChatPayload(state, { choices: [{ delta: { tool_calls: [
+      { index: 0, id: '', function: { name: '', arguments: ',"content":"hi"}' } },
+    ] }, finish_reason: 'tool_calls' }] })
+    const closing = closeRelayOneChatStream(state)
+
+    expect(closing).toContainEqual({ type: 'block-end', index: 0, block: {
+      type: 'tool-call', id: opening.id, name: 'write', arguments: '{"file_path":"/tmp/hello.txt","content":"hi"}',
+    } })
   })
 })
 

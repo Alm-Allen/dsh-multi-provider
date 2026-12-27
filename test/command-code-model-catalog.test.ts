@@ -145,7 +145,7 @@ describe('Command Code model catalog against the official registry', () => {
 
   it('offers every visible model in the offline fallback', () => {
     const visible = fixture.models.filter((model) => !model.hidden).map((model) => model.id)
-    expect(FALLBACK_MODELS.map((model) => model.id)).toEqual([...visible, 'gpt-6.3-astra', 'deepseek/deepseek-v4.1-flash-ultrafast', 'google/gemini-helium'])
+    expect(FALLBACK_MODELS.map((model) => model.id)).toEqual([...visible, 'tencent/hy4.1-flash', 'gpt-6.3-astra', 'deepseek/deepseek-v4.1-flash-ultrafast', 'google/gemini-helium'])
   })
 
   it('describes the live-only Gemini Helium row without inventing an output cap', () => {
@@ -178,5 +178,25 @@ describe('Command Code model catalog against the official registry', () => {
     expect(reasoningEffortsFor('deepseek/deepseek-v4.1-flash-ultrafast')).toEqual(['none', 'low', 'high', 'max'])
     expect(declaredMaxOutputTokens('deepseek/deepseek-v4.1-flash-ultrafast')).toBeUndefined()
     expect(FALLBACK_MODELS.find((model) => model.id === 'deepseek/deepseek-v4.1-flash-ultrafast')?.contextWindow).toBe(1048576)
+  })
+
+  it('declares the live-only Hy4.1 flash from its public row and official model card without inventing an output cap', () => {
+    const id = 'tencent/hy4.1-flash'
+    expect(fixture.models.some((model) => model.id === id)).toBe(false)
+    expect(commandCodeModelDef(id)).toMatchObject({
+      name: 'Hy4.1 flash',
+      inputModalities: ['text', 'image'],
+      reasoningEfforts: ['high'],
+      contextWindow: 1024000,
+      maxTokens: null,
+      hidden: false,
+    })
+    expect(inputModalitiesFor(id)).toEqual(['text', 'image'])
+    expect(reasoningEffortsFor(id)).toEqual(['high'])
+    expect(declaredMaxOutputTokens(id)).toBeUndefined()
+    expect(FALLBACK_MODELS.find((model) => model.id === id)?.contextWindow).toBe(1024000)
+    // The gateway's older Hy4 entries remain distinct models.
+    expect(commandCodeModelDef('tencent/hy4-flash')).toBeUndefined()
+    expect(commandCodeModelDef('tencent/hy4-preview')?.contextWindow).toBe(1048576)
   })
 })

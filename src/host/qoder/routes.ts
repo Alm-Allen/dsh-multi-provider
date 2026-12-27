@@ -32,6 +32,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { t } from '../common/i18n/index.ts'
+import { isRecord } from '../common/json-utils.ts'
 import type { ContextWindowOverridePatch } from '../common/context-window-overrides.ts'
 import { QuotaRefresh } from '../common/quota-refresh.ts'
 import { isSameOriginMutation } from '../common/same-origin.ts'
@@ -95,7 +96,12 @@ import {
   type QoderPreferenceStore,
   type QoderSettingsPatch,
 } from './token-store.ts'
-import { loadQoderOutputBudget, resolveQoderOutputTokens, type QoderOutputBudget } from './output-budget.ts'
+import {
+  isValidQoderMaxOutputTokens,
+  loadQoderOutputBudget,
+  resolveQoderOutputBudgetDetail,
+  type QoderOutputBudget,
+} from './output-budget.ts'
 import { DISCOVERY_TIMEOUT_MS, PROVIDER_NAME, regionSupportsDeviceLogin } from './types.ts'
 
 const MAX_BODY_BYTES = 64 * 1024
@@ -292,6 +298,7 @@ export async function getQoderStatus(
 ): Promise<QoderStatusDto> {
   const { options, settings } = sources
   const settingsValue = await settings.status()
+  const env = sources.options.env ?? process.env
   const quota = sources.quota
   const cacheStats = sources.cacheStats
   const accountCount = sources.pool.accounts.length
@@ -312,6 +319,7 @@ export async function getQoderStatus(
     checkinEnabled: settingsValue.checkinEnabled === true,
     checkinAutoClaim: settingsValue.checkinAutoClaim === true,
     sotaModelsRequireCredits: settingsValue.sotaModelsRequireCredits === true,
+    maxTokensOverrides: settingsValue.maxTokensOverrides,
     // 「有没有凭据」以号池为准：池是路由与轮转的权威。
     authenticated: accountCount > 0,
     hasCredentials: sources.account !== null || accountCount > 0,
@@ -330,10 +338,13 @@ export async function getQoderStatus(
     models: catalogModelOptions(sources.catalog, {
       enabledModelIds,
       contextWindowOverrides: settingsValue.contextWindowOverrides,
-      // 卡片与选择器报的是同一个预算：宿主已拿到 QCS 覆盖时按它算，否则按目录声明。
-      ...(sources.outputBudget === undefined
-        ? {}
-        : { outputTokens: (entry: QoderModelEntry) => resolveQoderOutputTokens(entry.upstreamKey, entry.catalogMaxTokens, sources.outputBudget) }),
+      outputBudget: (entry) => resolveQoderOutputBudgetDetail({
+        modelKey: entry.upstreamKey,
+        catalogMaxTokens: entry.catalogMaxTokens,
+        budget: sources.outputBudget,
+        maxTokensOverride: settingsValue.maxTokensOverrides[entry.id],
+        env,
+      }),
     }),
     // 三态如实下发：null 也是一个值（客户端据此区分「没挑过」与「全关」）。
     enabledModelIds,
@@ -366,6 +377,15 @@ function patchFromBody(body: Record<string, unknown>): QoderSettingsPatch {
       else if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) overrides[key] = Math.floor(raw)
     }
     patch.contextWindowOverrides = overrides
+  }
+  if (isRecord(body.maxTokensOverrides)) {
+    const overrides: ContextWindowOverridePatch = {}
+    for (const [key, raw] of Object.entries(body.maxTokensOverrides)) {
+      if (key.trim() === '') continue
+      if (raw === null) overrides[key] = null
+      else if (isValidQoderMaxOutputTokens(raw)) overrides[key] = raw
+    }
+    if (Object.keys(overrides).length > 0) patch.maxTokensOverrides = overrides
   }
   if (body.defaultReasoningEffort !== undefined) {
     const effort = body.defaultReasoningEffort
@@ -817,12 +837,11 @@ export function registerQoderRoutes(
         const patch = patchFromBody(await readRequestJson(request))
         // **本线路设置的唯一写入点**。先落盘再发事件。
         await settings.update(patch)
-        if (patch.enabled !== undefined || patch.enabledModelIds !== undefined) {
+        if (patch.enabled !== undefined || patch.enabledModelIds !== undefined || patch.maxTokensOverrides !== undefined || patch.sotaModelsRequireCredits !== undefined) {
           ctx.emit?.('llm/adapters-updated')
         }
         if (patch.sotaModelsRequireCredits !== undefined) {
           // 开关本身会立刻改变可见模型；开启后的首次全池扫描再按真实额度校正一次。
-          ctx.emit?.('llm/adapters-updated')
           sotaRefresh.start(() => refreshSotaAvailability(true))
         }
         if (patch.checkinEnabled === true || patch.checkinAutoClaim === true) {

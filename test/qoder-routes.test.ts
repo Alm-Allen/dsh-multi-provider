@@ -17,6 +17,7 @@ import { QoderModelSettingsStore, type QoderCredentials } from '../src/host/qode
 import { QODER_ROUTE_PREFIX, type QoderStatusDto } from '../src/shared/qoder-contracts.ts'
 import { QODER_MODEL_CATALOG_GLOBAL } from '../src/host/qoder/model-catalog.ts'
 import { resetQoderLogin } from '../src/host/qoder/oauth.ts'
+import { QODER_MAX_OUTPUT_TOKENS_CEILING } from '../src/host/qoder/output-budget.ts'
 
 const HOST = '127.0.0.1:3000'
 const ORIGIN = 'http://127.0.0.1:3000'
@@ -90,7 +91,7 @@ function credentials(overrides: Partial<QoderCredentials> = {}): QoderCredential
   }
 }
 
-function setup(options: { fetchFn?: typeof fetch } = {}) {
+function setup(options: { fetchFn?: typeof fetch; env?: NodeJS.ProcessEnv } = {}) {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'qoder-routes-'))
   const pool = new QoderAccountPool({ backend: new MemoryBackend() as never })
   const modelSettings = new QoderModelSettingsStore(path.join(dir, 'models.json'))
@@ -110,6 +111,7 @@ function setup(options: { fetchFn?: typeof fetch } = {}) {
     serving: () => true,
     conflict: () => null,
     accountPool: pool,
+    ...(options.env === undefined ? {} : { env: options.env }),
   })
   const handler = registrations[0]!.handler
   const call = async (input: { url: string; method?: string; body?: unknown; origin?: string | null }): Promise<Captured> => {
@@ -542,5 +544,89 @@ describe('Qoder 路由', () => {
     expect(again.status).toBe(409)
     expect(claimCalls).toHaveLength(1)
     dispose()
+  })
+
+  it('POST /settings 支持逐模型 maxTokensOverrides，过滤非法项并广播 adapters-updated', async () => {
+    const catalog = catalogFetchSpy(['Kimi-K3.2-Flash', 'Lite'])
+    const { pool, call, dispose, ctx } = setup({
+      fetchFn: catalog.fetchFn,
+      env: { QODER_MAX_OUTPUT_TOKENS: '65536' } as NodeJS.ProcessEnv,
+    })
+    await pool.addAccount(credentials())
+
+    const initial = await call({ url: QODER_ROUTE_PREFIX + '/status' })
+    const initialStatus = initial.body.value as QoderStatusDto
+    expect(initialStatus.maxTokensOverrides).toEqual({})
+    expect(initialStatus.models.find((model) => model.id === 'Kimi-K3.2-Flash')).toMatchObject({
+      defaultMaxTokens: 65_536,
+      baseMaxTokens: 65_536,
+      maxTokensSource: 'env',
+    })
+
+    await waitFor(() => catalog.catalogCalls() === 1)
+    const emit = ctx.emit as unknown as ReturnType<typeof vi.fn>
+    emit.mockClear()
+    const invalidOnly = await call({
+      url: QODER_ROUTE_PREFIX + '/settings',
+      method: 'POST',
+      body: { maxTokensOverrides: { 'Kimi-K3.2-Flash': -1, Over: QODER_MAX_OUTPUT_TOKENS_CEILING + 1, Bad: '100k' } },
+    })
+    expect((invalidOnly.body.value as QoderStatusDto).maxTokensOverrides).toEqual({})
+    expect(emit).not.toHaveBeenCalledWith('llm/adapters-updated')
+
+    const updated = await call({
+      url: QODER_ROUTE_PREFIX + '/settings',
+      method: 'POST',
+      body: { maxTokensOverrides: { 'Kimi-K3.2-Flash': 100_000, Bad: 1.5 } },
+    })
+    const updatedStatus = updated.body.value as QoderStatusDto
+    expect(updatedStatus.maxTokensOverrides).toEqual({ 'Kimi-K3.2-Flash': 100_000 })
+    expect(updatedStatus.models.find((model) => model.id === 'Kimi-K3.2-Flash')).toMatchObject({
+      defaultMaxTokens: 100_000,
+      baseMaxTokens: 65_536,
+      maxTokensSource: 'override',
+    })
+    expect(emit).toHaveBeenCalledWith('llm/adapters-updated')
+    expect(updated.raw).not.toContain('jt-secret')
+
+    emit.mockClear()
+    const reset = await call({
+      url: QODER_ROUTE_PREFIX + '/settings',
+      method: 'POST',
+      body: { maxTokensOverrides: { 'Kimi-K3.2-Flash': null } },
+    })
+    expect((reset.body.value as QoderStatusDto).maxTokensOverrides).toEqual({})
+    expect((reset.body.value as QoderStatusDto).models.find((model) => model.id === 'Kimi-K3.2-Flash')).toMatchObject({
+      defaultMaxTokens: 65_536,
+      baseMaxTokens: 65_536,
+      maxTokensSource: 'env',
+    })
+    expect(emit).toHaveBeenCalledWith('llm/adapters-updated')
+
+    emit.mockClear()
+    await call({
+      url: QODER_ROUTE_PREFIX + '/settings',
+      method: 'POST',
+      body: { sotaModelsRequireCredits: true },
+    })
+    await waitFor(() => emit.mock.calls.filter(([name]) => name === 'llm/adapters-updated').length >= 2)
+    emit.mockClear()
+    await call({
+      url: QODER_ROUTE_PREFIX + '/settings',
+      method: 'POST',
+      body: { maxTokensOverrides: { 'Kimi-K3.2-Flash': 100_000 }, sotaModelsRequireCredits: true },
+    })
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    expect(emit.mock.calls.filter(([name]) => name === 'llm/adapters-updated')).toHaveLength(1)
+    dispose()
+  })
+
+  it('GET /status 在 QCS 无配置时将模型输出上限标注为 default 兜底', async () => {
+    const { pool, call, dispose } = setup()
+    await pool.addAccount(credentials())
+    const captured = await call({ url: QODER_ROUTE_PREFIX + '/status' })
+    dispose()
+    const kimi = (captured.body.value as QoderStatusDto).models.find((model) => model.id === 'Kimi-K3.2-Flash')
+    expect(kimi).toMatchObject({ defaultMaxTokens: 32_000, baseMaxTokens: 32_000, maxTokensSource: 'default' })
   })
 })

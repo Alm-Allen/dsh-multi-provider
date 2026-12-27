@@ -284,6 +284,7 @@ export const EXACT_MODEL_TIERS: Readonly<Record<string, ModelCapabilityTier>> = 
   'ling-3.2-air': 'lightweight',
   'ling-3.2-air:free': 'lightweight',
   'hy4-flash': 'lightweight',
+  'hy4.1-flash': 'lightweight',
   'muse-ember-1.0': 'lightweight',
   'muse-ember-1.1': 'lightweight',
   'openpangu-2.0-flash': 'lightweight',
@@ -327,9 +328,15 @@ export const PROVIDER_SCOPED_TIERS: Readonly<Record<string, Readonly<Record<stri
   }),
   'workbuddy-subscription': Object.freeze({
     'kimi-k3.2-flash': 'standard',
+    'kimi-k3.2-flash-paid': 'standard',
+    'hy4.1-flash-paid': 'lightweight',
   }),
   'opencode-go': Object.freeze({
     'kimi-k3.2-flash': 'standard',
+    'hy4-flash': 'lightweight',
+  }),
+  'opencode-zen': Object.freeze({
+    'hy4-flash-free': 'lightweight',
   }),
   'relayone': Object.freeze({
     'gemini-4-argon-按次': 'frontier',

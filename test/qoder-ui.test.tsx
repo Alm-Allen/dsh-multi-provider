@@ -98,6 +98,7 @@ function status(overrides: Partial<QoderStatusDto> = {}): QoderStatusDto {
     // 出厂状态：不过滤（三态的中间那一格）。
     enabledModelIds: null,
     contextWindowOverrides: {},
+    maxTokensOverrides: {},
     defaultReasoningEffort: null,
     login: { status: 'idle' },
     accounts: [account()],
@@ -155,7 +156,7 @@ async function mountSection(payload: QoderStatusDto, options: {
 /** 按组标题取出本线路的某个区块（卡片是一串 .dsha-group）。 */
 function groupOf(node: HTMLElement, heading: string): HTMLElement {
   return [...node.querySelectorAll<HTMLElement>('.dsha-group')]
-    .find((group) => group.querySelector('.dsha-grouphead h3')?.textContent === heading)!
+    .find((group) => group.querySelector('h3')?.textContent === heading)!
 }
 
 beforeEach(() => {
@@ -233,6 +234,7 @@ describe('Qoder 设置卡片', () => {
         model('Efficient', { reasoningEfforts: [], thinkingDisableable: false }),
         // 用户覆盖过的窗口按覆盖值显示（defaultContextWindow 仍是目录值）。
         model('Overridden', { defaultContextWindow: 1_000_000, contextWindow: 200_000 }),
+        model('DefaultFallback', { defaultMaxTokens: 32_000, baseMaxTokens: 32_000, maxTokensSource: 'default' }),
       ],
     })
     const { node } = await mountSection(payload)
@@ -245,6 +247,129 @@ describe('Qoder 设置卡片', () => {
     // 目录没给档位的模型说「无档位」，不是留空也不是套默认三档。
     expect(hintOf('Efficient')).toBe('1M · text+image · 无档位 · 输出 131k')
     expect(hintOf('Overridden')).toContain('200k ·')
+    expect(hintOf('DefaultFallback')).toBe('1M · text+image · 档位 Low/High · 默认输出 32k')
+  })
+
+  it('单次输出上限分组位于上下文窗口之后、额度之前，支持编辑、校验、单项重置与全部重置', async () => {
+    let current = status({
+      models: [
+        model('Kimi-K3.2-Flash', {
+          enabled: true,
+          defaultMaxTokens: 32_000,
+          baseMaxTokens: 32_000,
+          maxTokensSource: 'default',
+        }),
+        model('Lite', {
+          enabled: true,
+          defaultMaxTokens: 64_000,
+          baseMaxTokens: 32_000,
+          maxTokensSource: 'override',
+        }),
+      ],
+      maxTokensOverrides: { Lite: 64_000 },
+    })
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const { node, calls } = await mountSection(current, { answered: () => current })
+    try {
+      const headings = [...node.querySelectorAll<HTMLElement>('h3')].map((el) => el.textContent)
+      expect(headings.indexOf(zh.maxTokensSection)).toBeGreaterThan(headings.indexOf(zh.contextWindowSection))
+      expect(headings.indexOf(zh.maxTokensSection)).toBeLessThan(headings.indexOf(zh.quotaSection))
+
+      expect(headings.filter(title => title === zh.maxTokensSection)).toHaveLength(1)
+      const maxGroup = groupOf(node, zh.maxTokensSection)
+      expect(maxGroup.querySelector('.dsha-context-field-label')?.textContent).toBe(zh.maxTokensSection)
+      expect(maxGroup.querySelector('.dsha-context-help')?.getAttribute('aria-label')).toBe(zh.maxTokensHelp)
+      expect(maxGroup.textContent).toContain('32k')
+      expect(maxGroup.textContent).toContain('兜底预算')
+
+      const kimiRow = () => maxGroup.querySelector<HTMLElement>('[data-model="Kimi-K3.2-Flash"]')!
+      const kimiInput = () => kimiRow().querySelector<HTMLInputElement>('input')!
+      expect(kimiInput().value).toBe('32K')
+      expect(kimiRow().querySelector('button.dsha-context-reset')).toBeNull()
+
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+      await act(async () => {
+        const lite = maxGroup.querySelector<HTMLInputElement>('[data-model="Lite"] input')!
+        setter.call(lite, '80K')
+        lite.dispatchEvent(new Event('input', { bubbles: true }))
+        setter.call(kimiInput(), '2M')
+        kimiInput().dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      const saveChanges = [...maxGroup.querySelectorAll<HTMLButtonElement>('button')]
+        .find((button) => button.textContent === '保存更改')!
+      await act(async () => { saveChanges.click() })
+      expect(maxGroup.querySelector('[role="alert"]')?.textContent).toContain('2M')
+      const lite = maxGroup.querySelector<HTMLInputElement>('[data-model="Lite"] input')!
+      expect(lite.value).toBe('80K')
+      await act(async () => {
+        setter.call(lite, '64K')
+        lite.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      expect(calls.filter((call) => call.url === PREFIX + '/settings')).toHaveLength(0)
+
+      current = status({
+        ...current,
+        models: [
+          model('Kimi-K3.2-Flash', {
+            enabled: true,
+            defaultMaxTokens: 100_000,
+            baseMaxTokens: 32_000,
+            maxTokensSource: 'override',
+          }),
+          current.models[1]!,
+        ],
+        maxTokensOverrides: { Lite: 64_000, 'Kimi-K3.2-Flash': 100_000 },
+      })
+      await act(async () => {
+        setter.call(kimiInput(), '100k')
+        kimiInput().dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      await act(async () => { saveChanges.click() })
+      expect(calls.filter((call) => call.url === PREFIX + '/settings').at(-1)?.body)
+        .toEqual({ maxTokensOverrides: { 'Kimi-K3.2-Flash': 100_000 } })
+      expect(kimiInput().value).toBe('100K')
+      expect(kimiRow().querySelector<HTMLButtonElement>('button.dsha-context-reset')?.disabled).toBe(false)
+
+      current = status({
+        ...current,
+        models: [
+          model('Kimi-K3.2-Flash', {
+            enabled: true,
+            defaultMaxTokens: 32_000,
+            baseMaxTokens: 32_000,
+            maxTokensSource: 'default',
+          }),
+          current.models[1]!,
+        ],
+        maxTokensOverrides: { Lite: 64_000 },
+      })
+      await act(async () => { kimiRow().querySelector<HTMLButtonElement>('button.dsha-context-reset')!.click() })
+      expect(calls.filter((call) => call.url === PREFIX + '/settings').at(-1)?.body)
+        .toEqual({ maxTokensOverrides: { 'Kimi-K3.2-Flash': null } })
+      expect(kimiInput().value).toBe('32K')
+
+      current = status({
+        ...current,
+        models: [
+          current.models[0]!,
+          model('Lite', {
+            enabled: true,
+            defaultMaxTokens: 32_000,
+            baseMaxTokens: 32_000,
+            maxTokensSource: 'default',
+          }),
+        ],
+        maxTokensOverrides: {},
+      })
+      const resetAll = [...maxGroup.querySelectorAll<HTMLButtonElement>('button')]
+        .find((button) => button.textContent === zh.contextWindowResetAll)!
+      await act(async () => { resetAll.click() })
+      expect(confirmSpy).toHaveBeenCalledWith(zh.maxTokensResetAllConfirm)
+      expect(calls.filter((call) => call.url === PREFIX + '/settings').at(-1)?.body)
+        .toEqual({ maxTokensOverrides: { Lite: null } })
+    } finally {
+      confirmSpy.mockRestore()
+    }
   })
 
   it('模型勾选走三态：「全不选」提交空数组（全关），「全选」提交全部 id', async () => {

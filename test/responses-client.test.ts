@@ -179,6 +179,247 @@ describe('Responses streaming', () => {
     expect(emitted.some((chunk) => chunk.type === 'block-end' && chunk.block.type === 'tool-call')).toBe(false)
   })
 
+  it('merges tool deltas by output_index when item ids are omitted or inconsistent', async () => {
+    const chunks = await collect(parseResponsesStream(sse([
+      {
+        type: 'response.output_item.added', output_index: 4,
+        item: { type: 'function_call', id: 'fc_added', call_id: 'call_added', name: 'bash', arguments: '' },
+      },
+      { type: 'response.function_call_arguments.delta', output_index: 4, delta: '{"command":' },
+      { type: 'response.function_call_arguments.delta', item_id: 'fc_stale', output_index: 4, delta: '"p' },
+      { type: 'response.function_call_arguments.delta', call_id: 'call_added', delta: 'wd"}' },
+      { type: 'response.completed', response: {} },
+    ])))
+
+    const call = { type: 'tool-call', id: 'call_added', name: 'bash', arguments: '{"command":"pwd"}' }
+    expect(chunks.filter((chunk) => chunk.type === 'block-start' && chunk.blockType === 'tool-call')).toHaveLength(1)
+    expect(chunks.filter((chunk) => chunk.type === 'block-end')).toEqual([{ type: 'block-end', index: 0, block: call }])
+    expect(chunks.at(-1)).toMatchObject({
+      type: 'finish',
+      reason: { kind: 'tool-calls' },
+      replayState: { response: { outputItems: [{ type: 'function_call', call_id: 'call_added', name: 'bash', arguments: '{"command":"pwd"}' }] } },
+    })
+  })
+
+  it('adopts a late output item into the index-only slot its arguments already opened', async () => {
+    const chunks = await collect(parseResponsesStream(sse([
+      { type: 'response.function_call_arguments.delta', output_index: 2, delta: '{"x":1}' },
+      {
+        type: 'response.output_item.added', output_index: 2,
+        item: { type: 'function_call', id: 'fc_late', call_id: 'call_late', name: 'lookup', arguments: '' },
+      },
+      { type: 'response.completed', response: {} },
+    ])))
+
+    expect(chunks.filter((chunk) => chunk.type === 'block-end')).toEqual([
+      { type: 'block-end', index: 0, block: { type: 'tool-call', id: 'call_late', name: 'lookup', arguments: '{"x":1}' } },
+    ])
+    expect(chunks.at(-1)).toMatchObject({ reason: { kind: 'tool-calls' } })
+  })
+
+  it('keeps arguments in their bound output slots when item ids cross over on deltas', async () => {
+    const chunks = await collect(parseResponsesStream(sse([
+      {
+        type: 'response.output_item.added', output_index: 0,
+        item: { type: 'function_call', id: 'fc_read', call_id: 'call_read', name: 'read_file', arguments: '' },
+      },
+      {
+        type: 'response.output_item.added', output_index: 1,
+        item: { type: 'function_call', id: 'fc_bash', call_id: 'call_bash', name: 'bash', arguments: '' },
+      },
+      { type: 'response.function_call_arguments.delta', item_id: 'fc_bash', output_index: 0, delta: '{"path":"a"}' },
+      { type: 'response.function_call_arguments.delta', item_id: 'fc_read', output_index: 1, delta: '{"command":"pwd"}' },
+      { type: 'response.completed', response: {} },
+    ])))
+
+    expect(chunks.filter((chunk) => chunk.type === 'block-end')).toEqual([
+      { type: 'block-end', index: 0, block: { type: 'tool-call', id: 'call_read', name: 'read_file', arguments: '{"path":"a"}' } },
+      { type: 'block-end', index: 1, block: { type: 'tool-call', id: 'call_bash', name: 'bash', arguments: '{"command":"pwd"}' } },
+    ])
+    expect(chunks.at(-1)).toMatchObject({
+      type: 'finish',
+      reason: { kind: 'tool-calls' },
+      replayState: { response: { outputItems: [
+        { type: 'function_call', call_id: 'call_read', name: 'read_file', arguments: '{"path":"a"}' },
+        { type: 'function_call', call_id: 'call_bash', name: 'bash', arguments: '{"command":"pwd"}' },
+      ] } },
+    })
+  })
+
+  it('opens a separate slot when a new output index reuses a bound call item id', async () => {
+    const chunks = await collect(parseResponsesStream(sse([
+      {
+        type: 'response.output_item.added', output_index: 0,
+        item: { type: 'function_call', id: 'fc_read', call_id: 'call_read', name: 'read_file', arguments: '' },
+      },
+      { type: 'response.function_call_arguments.delta', item_id: 'fc_read', output_index: 0, delta: '{"path":"a"}' },
+      { type: 'response.function_call_arguments.delta', item_id: 'fc_read', output_index: 1, delta: '{"command":' },
+      { type: 'response.function_call_arguments.delta', item_id: 'fc_bash', output_index: 1, delta: '"pwd"}' },
+      {
+        type: 'response.output_item.done', output_index: 1,
+        item: { type: 'function_call', id: 'fc_bash', call_id: 'call_bash', name: 'bash', arguments: '{"command":"pwd"}' },
+      },
+      { type: 'response.completed', response: {} },
+    ])))
+
+    expect(chunks.filter((chunk) => chunk.type === 'block-end')).toEqual([
+      { type: 'block-end', index: 0, block: { type: 'tool-call', id: 'call_read', name: 'read_file', arguments: '{"path":"a"}' } },
+      { type: 'block-end', index: 1, block: { type: 'tool-call', id: 'call_bash', name: 'bash', arguments: '{"command":"pwd"}' } },
+    ])
+    const finish = chunks.at(-1)
+    expect(finish).toMatchObject({ type: 'finish', reason: { kind: 'tool-calls' } })
+    const outputItems = (finish as { replayState: { response: { outputItems: unknown[] } } }).replayState.response.outputItems
+    expect(outputItems).toHaveLength(2)
+    expect(outputItems).toEqual(expect.arrayContaining([
+      { type: 'function_call', call_id: 'call_read', name: 'read_file', arguments: '{"path":"a"}' },
+      { type: 'function_call', id: 'fc_bash', call_id: 'call_bash', name: 'bash', arguments: '{"command":"pwd"}' },
+    ]))
+  })
+
+  it('keeps a valid call in replay when an invalid slot reuses its call id', async () => {
+    const metadata = { type: 'reasoning', id: 'rs_terminal', summary: [] }
+    const validItem = {
+      type: 'function_call', id: 'fc_good', call_id: 'call_shared', name: 'bash', arguments: '{"command":"pwd"}',
+    }
+    const invalidItem = {
+      type: 'function_call', id: 'fc_junk', call_id: 'call_shared', name: '', arguments: '{bad',
+    }
+    const chunks = await collect(parseResponsesStream(sse([
+      {
+        type: 'response.output_item.added', output_index: 0,
+        item: { type: 'function_call', id: 'fc_good', call_id: 'call_shared', name: 'bash', arguments: '' },
+      },
+      { type: 'response.function_call_arguments.delta', item_id: 'fc_good', output_index: 0, delta: '{"command":"pwd"}' },
+      {
+        type: 'response.function_call_arguments.delta', item_id: 'fc_junk', call_id: 'call_shared',
+        output_index: 1, delta: '{bad',
+      },
+      { type: 'response.output_item.done', output_index: 1, item: invalidItem },
+      { type: 'response.completed', response: { output: [metadata, validItem, invalidItem] } },
+    ])))
+
+    expect(chunks.filter((chunk) => chunk.type === 'block-end')).toEqual([
+      { type: 'block-end', index: 0, block: { type: 'tool-call', id: 'call_shared', name: 'bash', arguments: '{"command":"pwd"}' } },
+    ])
+    expect(chunks.at(-1)).toMatchObject({
+      type: 'finish',
+      reason: { kind: 'tool-calls' },
+      replayState: { response: { outputItems: [metadata, validItem] } },
+    })
+  })
+
+  it('does not replay an invalid item that reuses a valid item id with its own call id', async () => {
+    const metadata = { type: 'reasoning', id: 'rs_reused_id', summary: [] }
+    const validItem = {
+      type: 'function_call', id: 'fc_good', call_id: 'call_good', name: 'bash', arguments: '{"command":"pwd"}',
+    }
+    const invalidItem = {
+      type: 'function_call', id: 'fc_good', call_id: 'call_junk', name: '', arguments: '{bad',
+    }
+    const chunks = await collect(parseResponsesStream(sse([
+      {
+        type: 'response.output_item.added', output_index: 0,
+        item: { type: 'function_call', id: 'fc_good', call_id: 'call_good', name: 'bash', arguments: '' },
+      },
+      { type: 'response.function_call_arguments.delta', item_id: 'fc_good', output_index: 0, delta: '{"command":"pwd"}' },
+      {
+        type: 'response.function_call_arguments.delta', item_id: 'fc_good', call_id: 'call_junk',
+        output_index: 1, delta: '{bad',
+      },
+      { type: 'response.output_item.done', output_index: 1, item: invalidItem },
+      { type: 'response.completed', response: { output: [metadata, validItem, invalidItem] } },
+    ])))
+
+    expect(chunks.filter((chunk) => chunk.type === 'block-end')).toEqual([
+      { type: 'block-end', index: 0, block: { type: 'tool-call', id: 'call_good', name: 'bash', arguments: '{"command":"pwd"}' } },
+    ])
+    expect(chunks.at(-1)).toMatchObject({
+      type: 'finish',
+      reason: { kind: 'tool-calls' },
+      replayState: { response: { outputItems: [metadata, validItem] } },
+    })
+  })
+  it('drops an unnamed invalid slot while keeping a valid parallel call and its replay', async () => {
+    const chunks = await collect(parseResponsesStream(sse([
+      {
+        type: 'response.output_item.added', output_index: 0,
+        item: { type: 'function_call', id: 'fc_good', call_id: 'call_good', name: 'bash', arguments: '' },
+      },
+      { type: 'response.function_call_arguments.delta', item_id: 'fc_good', output_index: 0, delta: '{"command":"pwd"}' },
+      { type: 'response.function_call_arguments.delta', item_id: 'fc_junk', output_index: 9, delta: '{"broken":' },
+      {
+        type: 'response.output_item.done', output_index: 9,
+        item: { type: 'function_call', id: 'fc_junk', name: '', arguments: '{"broken":' },
+      },
+      { type: 'response.completed', response: {} },
+    ])))
+
+    const call = { type: 'tool-call', id: 'call_good', name: 'bash', arguments: '{"command":"pwd"}' }
+    expect(chunks.filter((chunk) => chunk.type === 'block-end')).toEqual([{ type: 'block-end', index: 0, block: call }])
+    expect(chunks.at(-1)).toMatchObject({
+      type: 'finish',
+      reason: { kind: 'tool-calls' },
+      replayState: { response: { outputItems: [{ type: 'function_call', call_id: 'call_good', name: 'bash', arguments: '{"command":"pwd"}' }] } },
+    })
+  })
+
+  it('drops a malformed parallel tool slot without losing the valid call', async () => {
+    const chunks = await collect(parseResponsesStream(sse([
+      {
+        type: 'response.output_item.added', output_index: 0,
+        item: { type: 'function_call', id: 'fc_good', call_id: 'call_good', name: 'read_file', arguments: '{"path":"a"}' },
+      },
+      {
+        type: 'response.output_item.added', output_index: 1,
+        item: { type: 'function_call', id: 'fc_bad', call_id: 'call_bad', name: 'shell', arguments: '' },
+      },
+      { type: 'response.function_call_arguments.delta', item_id: 'fc_bad', output_index: 1, delta: '{"command":' },
+      { type: 'response.completed', response: {} },
+    ])))
+
+    expect(chunks.filter((chunk) => chunk.type === 'block-end')).toEqual([
+      { type: 'block-end', index: 0, block: { type: 'tool-call', id: 'call_good', name: 'read_file', arguments: '{"path":"a"}' } },
+    ])
+    expect(chunks.at(-1)).toMatchObject({ reason: { kind: 'tool-calls' } })
+  })
+
+  it('reports bounded slot diagnostics when an unnamed tool is the only call', async () => {
+    const failure = await collect(parseResponsesStream(sse([
+      { type: 'response.function_call_arguments.delta', item_id: 'fc_bad', output_index: 2, delta: '{bad' },
+      { type: 'response.completed', response: {} },
+    ]))).catch((error: unknown) => error)
+
+    expect(failure).toMatchObject({ code: 'INVALID_TOOL_ARGUMENTS' })
+    const message = (failure as Error).message
+    expect(message).toContain('tool (unnamed)')
+    expect(message).toContain('output_index 2')
+    expect(message).toContain('arguments length 4 chars')
+    expect(message).not.toContain('{bad')
+  })
+
+  it('prefers the response output slot over a conflicting call_id on a delta', async () => {
+    const chunks = await collect(parseResponsesStream(sse([
+      {
+        type: 'response.output_item.added', output_index: 0,
+        item: { type: 'function_call', id: 'fc_read', call_id: 'call_read', name: 'read_file', arguments: '{"path":"a"}' },
+      },
+      {
+        type: 'response.output_item.added', output_index: 1,
+        item: { type: 'function_call', id: 'fc_bash', call_id: 'call_bash', name: 'bash', arguments: '' },
+      },
+      {
+        type: 'response.function_call_arguments.delta', item_id: 'fc_stale', call_id: 'call_read',
+        output_index: 1, delta: '{"command":"pwd"}',
+      },
+      { type: 'response.completed', response: {} },
+    ])))
+
+    expect(chunks.filter((chunk) => chunk.type === 'block-end')).toEqual([
+      { type: 'block-end', index: 0, block: { type: 'tool-call', id: 'call_read', name: 'read_file', arguments: '{"path":"a"}' } },
+      { type: 'block-end', index: 1, block: { type: 'tool-call', id: 'call_bash', name: 'bash', arguments: '{"command":"pwd"}' } },
+    ])
+  })
+
   it('handles SSE JSON split across byte chunks and ignores unknown events', async () => {
     const body = 'data: {"type":"unknown.event"}\n\ndata: {"type":"response.output_text.delta","delta":"split"}\n\ndata: {"type":"response.completed","response":{}}\n\n'
     const bytes = new TextEncoder().encode(body)
@@ -691,6 +932,24 @@ describe('Codex stream failure classification', () => {
     const policy = new CodexChatGptAdapter({ stream: () => { throw new Error('unused') } } as never)
       .providerRetryPolicy()
     expect(policy.mode === 'normal' && policy.retryableCodes.includes(failure.code)).toBe(true)
+  })
+
+  it('keeps an audio service outage retryable under the policy this route declares', async () => {
+    const message = 'Audio processing is temporarily unavailable. Please try again.'
+    const client = await codexClient(sse([
+      { type: 'response.created', response: { id: 'resp_audio', status: 'in_progress' } },
+      { type: 'response.failed', response: { id: 'resp_audio', status: 'failed', error: { code: 'audio_processing_unavailable', message } } },
+    ]))
+
+    const failure = await collectFailure(async () => {
+      for await (const chunk of client.stream(requestOptions())) expect(chunk).toBeDefined()
+    })
+
+    const policy = new CodexChatGptAdapter({ stream: () => { throw new Error('unused') } } as never)
+      .providerRetryPolicy()
+    expect(policy.mode === 'normal' && policy.retryableCodes.includes(failure.code)).toBe(true)
+    // Once the retries run out, the report still says what failed.
+    expect(failure.message).toBe(message)
   })
 
   it('leaves a caller abort reported as an abort rather than a transport fault', async () => {

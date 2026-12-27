@@ -150,6 +150,12 @@ export interface QoderQuotaSnapshotDto {
   region: QoderRegion
 }
 
+/** 单次输出上限的解析来源；`'default'` 表示 QCS 未下发配置或读取失败时的兜底预算。 */
+export type QoderOutputTokensSource = 'override' | 'env' | 'catalog' | 'qcs' | 'default'
+
+/** 逐模型覆盖与环境变量允许的单次输出上限硬顶（防止配置误填超大值）。 */
+export const QODER_MAX_OUTPUT_TOKENS_CEILING = 1_048_576
+
 /**
  * 设置卡片渲染的一行模型（图标 + 名称 + 行尾勾）。
  *
@@ -170,8 +176,12 @@ export interface QoderModelOption {
   defaultContextWindow: number
   /** 生效窗口：有覆盖值时用覆盖值，否则等于 `defaultContextWindow`。 */
   contextWindow: number
-  /** 调用方不指定时，本线路请求的输出上限（目录不报输出上限，取文档化的上游上限）。 */
+  /** 当前生效的单次输出上限；按「逐模型覆盖 → 环境变量 → 目录声明 → QCS → 默认 32,000」解析。 */
   defaultMaxTokens: number
+  /** 未应用用户逐模型覆盖前的基线输出上限（用于设置页重置回显）。 */
+  baseMaxTokens?: number
+  /** 当前生效输出上限的解析来源。 */
+  maxTokensSource?: QoderOutputTokensSource
   /** 该模型**真实**接受的思考档位；空数组表示它不接受 `reasoning_effort`。 */
   reasoningEfforts: readonly QoderReasoningEffort[]
   /** 思考能否关闭。与上一条正交：档位非空而本项为 false = 恒定开启。 */
@@ -258,6 +268,8 @@ export interface QoderSettingsUpdateDto {
   enabledModelIds?: string[] | null
   /** 数字表示为该模型设置覆盖值；`null` 恢复目录默认。 */
   contextWindowOverrides?: Record<string, number | null>
+  /** 逐模型单次输出上限覆盖；`null` 删除单个覆盖并恢复基线预算。 */
+  maxTokensOverrides?: Record<string, number | null>
   /** `null` 表示各模型用自己的默认档位。 */
   defaultReasoningEffort?: QoderReasoningEffort | null
   /** 手动指定下一个请求使用的账号；`null` 交回号池调度。 */
@@ -458,6 +470,8 @@ export interface QoderStatusDto extends Partial<AccountPoolStatusDto> {
    */
   enabledModelIds: string[] | null
   contextWindowOverrides: Record<string, number>
+  /** 已保存的逐模型单次输出上限覆盖（正安全整数，不超过 `QODER_MAX_OUTPUT_TOKENS_CEILING`）。 */
+  maxTokensOverrides?: Record<string, number>
   defaultReasoningEffort: QoderReasoningEffort | null
   /** 当前进行中的登录流程；无流程时为 null。 */
   login?: QoderLoginFlowStatus | null

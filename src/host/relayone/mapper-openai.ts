@@ -191,9 +191,11 @@ function chatContent(
 
 function relayOneChatUsesMaxCompletionTokens(entry: RelayOneModelEntry): boolean {
   const model = relayOneGatewayModelId(entry.id)
-  // Kimi and Qwen document the newer field. MiniMax, GLM, Step, DeepSeek,
-  // Gemini and Claude's OpenAI-compatible face document `max_tokens`.
-  return isRelayOneOpenAIModel(entry.id, entry.vendor) || model.startsWith('kimi-') || model.startsWith('qwen')
+  // Kimi, Qwen, and DeepSeek reason through the total completion budget. On
+  // RelayOne's DeepSeek chat route the legacy field can be clamped to a small
+  // reasoning budget even when a much larger limit was requested.
+  return isRelayOneOpenAIModel(entry.id, entry.vendor)
+    || model.startsWith('kimi-') || model.startsWith('qwen') || model.startsWith('deepseek')
 }
 
 export function buildRelayOneChatRequest(
@@ -334,7 +336,7 @@ export function feedRelayOneChatPayload(state: RelayOneChatStreamState, payload:
   if (content !== undefined) out.push(...appendChatText(state, 'text', content))
   const reasoning = relayOneString(delta.reasoning_content) ?? relayOneString(delta.reasoning)
   if (reasoning !== undefined) out.push(...appendChatText(state, 'reasoning', reasoning))
-  if (Array.isArray(delta.tool_calls)) {
+  if (Array.isArray(delta.tool_calls) && delta.tool_calls.length > 0) {
     out.push(...closeChatText(state))
     delta.tool_calls.forEach((raw, position) => {
       if (!isRelayOneRecord(raw)) return
@@ -351,8 +353,8 @@ export function feedRelayOneChatPayload(state: RelayOneChatStreamState, payload:
         state.tools.set(key, tool)
         state.blocks.push({ type: 'tool-call', id: toToolCallId(tool.id), name: tool.name, arguments: '' })
       }
-      tool.id = relayOneString(raw.id) ?? tool.id
-      tool.name = relayOneString(fn.name) ?? tool.name
+      tool.id = relayOneString(raw.id) || tool.id
+      tool.name = relayOneString(fn.name) || tool.name
       const args = relayOneString(fn.arguments) ?? ''
       if (!tool.started) {
         tool.started = true

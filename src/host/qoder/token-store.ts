@@ -46,6 +46,7 @@ import {
   isQoderRegion,
 } from '../../shared/qoder-contracts.ts'
 import { listModelIds } from './model-catalog.ts'
+import { isValidQoderMaxOutputTokens } from './output-budget.ts'
 import {
   PROVIDER_ID,
   QODER_DEFAULT_TOKEN_TTL_MS,
@@ -387,6 +388,8 @@ export interface QoderModelSettings {
   enabledModelIds: string[] | null
   /** 逐模型上下文窗口覆盖；缺省用目录声明值。 */
   contextWindowOverrides: Record<string, number>
+  /** 逐模型单次输出上限覆盖；正安全整数且不超过 `QODER_MAX_OUTPUT_TOKENS_CEILING`。 */
+  maxTokensOverrides: Record<string, number>
   /** 会话没指定档位时用的档位；null 表示各模型用自己的默认。 */
   defaultReasoningEffort: QoderReasoningEffort | null
   /** 手动指定下一个请求使用的账号；null 交回号池调度。 */
@@ -443,6 +446,8 @@ export interface QoderSettingsPatch {
   enabledModelIds?: string[] | null
   /** 补丁而不是整张表：`null` 必须能作为一个**值**活下来（卡片的「恢复目录默认」）。 */
   contextWindowOverrides?: ContextWindowOverridePatch
+  /** `null` 删除单个覆盖并恢复 env / 目录 / QCS / 默认基线预算。 */
+  maxTokensOverrides?: ContextWindowOverridePatch
   defaultReasoningEffort?: QoderReasoningEffort | null
   selectedAccountId?: string | null
   /** 每日签到开关：默认关闭，关闭时一个上游请求都不发。 */
@@ -462,6 +467,30 @@ export interface QoderPreferenceStore {
   update(patch: QoderSettingsPatch): Promise<QoderModelSettings>
 }
 
+function parseQoderMaxTokensOverrides(value: unknown): Record<string, number> {
+  const overrides: Record<string, number> = {}
+  if (!isRecord(value)) return overrides
+  for (const [modelId, raw] of Object.entries(value)) {
+    if (modelId.trim() !== '' && isValidQoderMaxOutputTokens(raw)) {
+      overrides[modelId] = raw
+    }
+  }
+  return overrides
+}
+
+function mergeQoderMaxTokensOverrides(
+  current: Record<string, number> | undefined,
+  patch: ContextWindowOverridePatch,
+): Record<string, number> {
+  const merged: Record<string, number> = { ...(current ?? {}) }
+  for (const [modelId, raw] of Object.entries(patch)) {
+    if (modelId.trim() === '') continue
+    if (raw === null) delete merged[modelId]
+    else if (isValidQoderMaxOutputTokens(raw)) merged[modelId] = raw
+  }
+  return merged
+}
+
 /** 一次全新安装的设置：全开、无过滤、无覆盖、无指定账号。 */
 export function defaultQoderModelSettings(): QoderModelSettings {
   return {
@@ -470,6 +499,7 @@ export function defaultQoderModelSettings(): QoderModelSettings {
     // 才从上游发现，出厂就写死一份白名单会把后来新增的模型挡在外面。
     enabledModelIds: null,
     contextWindowOverrides: {},
+    maxTokensOverrides: {},
     defaultReasoningEffort: null,
     selectedAccountId: null,
     checkinEnabled: false,
@@ -531,6 +561,7 @@ export function parseQoderModelSettings(value: unknown): QoderModelSettings {
     enabled: value.enabled !== false,
     enabledModelIds,
     contextWindowOverrides,
+    maxTokensOverrides: parseQoderMaxTokensOverrides(value.maxTokensOverrides),
     defaultReasoningEffort: isQoderReasoningEffort(value.defaultReasoningEffort)
       ? value.defaultReasoningEffort
       : null,
@@ -567,6 +598,9 @@ export function mergeQoderSettings(
     contextWindowOverrides: patch.contextWindowOverrides !== undefined
       ? mergeContextWindowOverrides(current.contextWindowOverrides, patch.contextWindowOverrides)
       : current.contextWindowOverrides,
+    maxTokensOverrides: patch.maxTokensOverrides !== undefined
+      ? mergeQoderMaxTokensOverrides(current.maxTokensOverrides, patch.maxTokensOverrides)
+      : current.maxTokensOverrides,
     defaultReasoningEffort: patch.defaultReasoningEffort !== undefined
       ? patch.defaultReasoningEffort
       : current.defaultReasoningEffort,
@@ -682,6 +716,7 @@ export function registerQoderPreferenceStore(
     // 三态：null = 不过滤（缺省），[] = 全关，非空 = 白名单。见本函数上方那段注释。
     enabledModelIds: z.union([z.array(z.string()), z.const(null)]).default(null),
     contextWindowOverrides: z.dict(z.number()).default({}),
+    maxTokensOverrides: z.dict(z.number()).default({}),
     defaultReasoningEffort: z
       .union([
         ...QODER_REASONING_EFFORTS.map((effort) => z.const(effort)),
@@ -707,6 +742,7 @@ export function registerQoderPreferenceStore(
     enabled?: boolean
     enabledModelIds?: string[] | null
     contextWindowOverrides: Record<string, number>
+    maxTokensOverrides: Record<string, number>
     defaultReasoningEffort: QoderReasoningEffort | null
     selectedAccountId: string | null
     checkinEnabled?: boolean
@@ -733,6 +769,7 @@ export function registerQoderPreferenceStore(
         // 如实写：`null` 就是不过滤，**不要**折成 `[]`（那会被读成「全关」）。
         enabledModelIds: normalized.enabledModelIds,
         contextWindowOverrides: normalized.contextWindowOverrides,
+        maxTokensOverrides: normalized.maxTokensOverrides,
         defaultReasoningEffort: normalized.defaultReasoningEffort,
         selectedAccountId: normalized.selectedAccountId,
         // 三个开关必须跟着写：漏掉它们，`scope.update` 之外的一切都白做——

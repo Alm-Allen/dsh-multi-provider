@@ -29,6 +29,7 @@ import { promptCachePolicyOf, type PromptCacheOverride } from '../common/prompt-
 import { PrefixRequestCoordinator, fetchWithPrefixCoordination } from '../common/prefix-request-coordinator.ts'
 import { sharedPrefixGroupKey } from '../common/prefix-stability.ts'
 import { promptCacheActivityStore } from '../common/cache-activity.ts'
+import { NullableSessionEffortMemory } from '../common/session-effort-memory.ts'
 import { ClaudeCodeFirstPartyTracker } from '../common/claude-code-first-party.ts'
 import { signClaudeCodeRequest } from '../common/claude-code-cch.ts'
 import { isClaudeThinkingTokenCountUnsupported } from '../common/claude-code-corrections.ts'
@@ -82,8 +83,6 @@ const RETRY_POLICY = resolveRetryPolicy({
 
 /** A pair refused server compaction stays refused for this long (spec: server compaction, fallback). */
 const UNSUPPORTED_TTL_MS = 30 * 60_000
-/** Upper bound of remembered per-session main-turn efforts; the oldest session is dropped first. */
-const SESSION_EFFORT_CAP = 500
 /** 一次流式调用里最多试几个池内账号。 */
 const MAX_FAILOVER_ATTEMPTS = 5
 /** 单账号被 Retry-After 压出的冷却上限。 */
@@ -219,7 +218,7 @@ export class ClaudeApiAdapter extends LlmAdapter {
   /** Endpoint-level compaction refusals (30 min, in memory only); model-level facts live in the capability memory. */
   private readonly unsupported = new Map<string, number>()
   /** The effort each session's most recent MAIN turn resolved; null means "no effort sent". */
-  private readonly sessionEfforts = new Map<string, string | null>()
+  private readonly sessionEfforts = new NullableSessionEffortMemory()
   constructor(
     store: ClaudeApiCredentialStore | ClaudeApiAccountPool,
     private readonly settingsStore: ClaudeApiSettingsStore,
@@ -303,16 +302,6 @@ export class ClaudeApiAdapter extends LlmAdapter {
       (signal, activity) => this.requestStream(rawOptions, entry, signal, activity),
       rawOptions.signal, STREAM_IDLE_TIMEOUT_MS, STREAM_IDLE_TIMEOUT_CODE, PROVIDER_NAME,
     )
-  }
-
-  private rememberSessionEffort(sessionId: string, effort: string | null): void {
-    // Delete-then-set refreshes recency, so the cap drops the least recently used session.
-    this.sessionEfforts.delete(sessionId)
-    this.sessionEfforts.set(sessionId, effort)
-    if (this.sessionEfforts.size > SESSION_EFFORT_CAP) {
-      const oldest = this.sessionEfforts.keys().next().value
-      if (oldest !== undefined) this.sessionEfforts.delete(oldest)
-    }
   }
 
   private isUnsupported(baseUrl: string, model: string): boolean {
@@ -658,7 +647,7 @@ export class ClaudeApiAdapter extends LlmAdapter {
       // Remember the effort this MAIN turn resolves, at issuance (even if the request
       // later fails): the session's next compaction follows exactly this value.
       if (mainTurn) {
-        this.rememberSessionEffort(sessionId, namedEffort ?? settings.defaultReasoningEffort)
+        this.sessionEfforts.remember(sessionId, namedEffort ?? settings.defaultReasoningEffort)
       }
       // Wait-time keepalive: the idle clock starts when the request is SENT, because that
       // is when upstream last touched the cache - a stream that runs for minutes must not

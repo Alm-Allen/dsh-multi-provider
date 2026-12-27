@@ -309,12 +309,15 @@ export class WorkBuddyCheckinService {
       const id = workBuddyAccountId(credentials)
       const existing = this.state[id]
       const sameDay = existing?.date === today
-      if (sameDay && existing.done) continue
+      // Automatic ticks trust a confirmed day; an explicit manual pass revalidates it.
+      const recheckingDone = sameDay && existing?.done === true
+      if (recheckingDone && !manual) continue
       if (!manual && sameDay && existing.attempts >= CHECKIN_ATTEMPT_CAP) continue
       // An inactive activity is re-checked on its own slow cadence rather than
       // every ten minutes, and a manual pass always overrides the throttle.
       if (!manual && sameDay && existing.inactive === true
         && nowMs - (existing.inactiveAt ?? 0) < CHECKIN_INACTIVE_RECHECK_MS) continue
+      if (recheckingDone && existing !== undefined) existing.done = false
       if (ranOne) {
         await this.pause(CHECKIN_JITTER_MIN_MS
           + Math.floor(this.random() * (CHECKIN_JITTER_MAX_MS - CHECKIN_JITTER_MIN_MS)))
@@ -322,8 +325,8 @@ export class WorkBuddyCheckinService {
       await this.checkinOne(id, credentials, today, nowMs)
       ranOne = true
     }
-    // Recorded on every pass, including the idle ones, so the card can show a
-    // real "last run" instead of resetting to "never" on each restart.
+    if (!ranOne) return
+    // A skipped tick performed no check and must not make the card look freshly verified.
     this.lastRunAt = nowMs
     await this.save()
   }

@@ -60,6 +60,9 @@ const ANTHROPIC_IN_BAND_STATUS: Readonly<Record<string, number>> = {
  * would catch. Both fields are read, and the message is read too, because a
  * deployment that says "overloaded" in prose is the whole signal there.
  *
+ * `audio_processing_unavailable` is an outage of the backend's own audio service.
+ * Codes that reject the recording itself (`invalid_audio`, `audio_too_large`) stay
+ * unlisted: sending the same audio again cannot succeed.
  * Anything not recognized keeps the mapper's verdict.
  */
 export function inBandResponsesCode(error: unknown, message: string): string | null {
@@ -77,6 +80,7 @@ export function inBandResponsesCode(error: unknown, message: string): string | n
     || rawCode === 'upstream_error' || rawCode === 'upstream' || rawCode === 'stream_error'
     || (rawCode === '' && text.trim() === 'upstream response stream was interrupted')
     || rawCode === 'service_unavailable'
+    || rawCode === 'audio_processing_unavailable'
     || rawCode === 'internal_error') return 'SERVER'
   return null
 }

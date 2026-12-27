@@ -36,6 +36,8 @@ export interface ContextWindowRow {
 }
 
 export interface ContextWindowLabels {
+  fieldLabel?: string
+  helpLabel?: string
   /** Unit rendered after every capacity input. */
   tokens: string
   save: string
@@ -113,6 +115,7 @@ interface Props {
   onDraftChange(id: string, draft: string): void
   /** May be async: the footer awaits each dirty model in catalog order. */
   onCommit(id: string): void | Promise<void>
+  onCommitAll?(ids: readonly string[]): Promise<void>
   onReset(id: string): void
   onResetAll(): void
 }
@@ -127,6 +130,7 @@ export function ContextWindowEditor({
   metaClassName,
   onDraftChange,
   onCommit,
+  onCommitAll,
   onReset,
   onResetAll,
 }: Props): React.JSX.Element {
@@ -139,6 +143,10 @@ export function ContextWindowEditor({
     if (blocked || dirtyCount === 0) return
     setSavingAll(true)
     try {
+      if (onCommitAll) {
+        await onCommitAll(dirtyRows.map(row => row.id))
+        return
+      }
       for (const row of dirtyRows) await onCommit(row.id)
     } finally {
       setSavingAll(false)
@@ -150,7 +158,7 @@ export function ContextWindowEditor({
   return <div className="dsha-context-editor">
     <div className="dsha-context-editor-head">
       <h3 className="dsha-context-editor-title">{title}</h3>
-      <DetailHint className="dsha-context-help" label={copy.helpLabel}>{hint}</DetailHint>
+      <DetailHint className="dsha-context-help" label={labels.helpLabel ?? copy.helpLabel}>{hint}</DetailHint>
       {overrideCount > 0 ? <><span className="dsha-context-editor-spacer" /><span className="dsha-context-editor-count">{copy.overrideCount(overrideCount)}</span><button type="button" className="dsha-context-text-action" disabled={blocked} onClick={() => onResetAll()}>{labels.resetAll}</button></> : null}
     </div>
     {rows.length === 0 ? <p className="dsha-context-editor-empty">{labels.empty}</p> : null}
@@ -172,7 +180,7 @@ export function ContextWindowEditor({
               {row.hasOverride && !dirty ? <button type="button" className="dsha-context-text-action dsha-context-reset" aria-label={`${name} ${copy.resetAction}`} disabled={blocked} onClick={() => onReset(row.id)}>{copy.resetAction}</button> : null}
             </span>
             <label className="dsha-context-field">
-              <span className="dsha-context-field-label">{copy.fieldLabel}</span>
+              <span className="dsha-context-field-label">{labels.fieldLabel ?? copy.fieldLabel}</span>
               <span className="dsha-context-input-wrap">
                 <input className="dsha-context-input" type="text" aria-label={inputLabel} value={row.draft} disabled={savingAll || row.saving} onChange={(event) => onDraftChange(row.id, event.currentTarget.value)} onKeyDown={(event) => {
                   if (event.key === 'Enter' && dirty && !blocked && !event.nativeEvent.isComposing) { event.preventDefault(); void onCommit(row.id) }

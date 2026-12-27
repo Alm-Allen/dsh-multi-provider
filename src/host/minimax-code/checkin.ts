@@ -40,6 +40,7 @@ import {
   fetchAccountIdentity,
   fetchSigninPanel,
   MinimaxCodeCheckinHttpError,
+  SIGNIN_CLAIM_FRESH,
   SIGNIN_DAY_CLAIMABLE,
   SIGNIN_DAY_CLAIMED,
   type SigninPanel,
@@ -87,8 +88,6 @@ interface CheckinAccountState {
   inactiveAt?: number
   lastError?: string
   streakDays?: number
-  /** Points a fresh claim granted today; absent when today was already claimed. */
-  claimedPoints?: number
 }
 
 /** Cached identity for one account; survives the per-day entries. */
@@ -155,8 +154,6 @@ function parseStateEntry(value: unknown): CheckinAccountState | null {
   if (typeof value.lastError === 'string') entry.lastError = value.lastError
   const streakDays = asCount(value.streakDays)
   if (streakDays !== undefined) entry.streakDays = streakDays
-  const claimedPoints = asCount(value.claimedPoints)
-  if (claimedPoints !== undefined) entry.claimedPoints = claimedPoints
   return entry
 }
 
@@ -232,6 +229,8 @@ export class MinimaxCodeCheckinService {
   private readonly appVersion: string | undefined
   private state: Record<string, CheckinAccountState> = {}
   private identities: Record<string, CheckinIdentityState> = {}
+  /** Points actually claimed in the most recent admitted pass; never restored from disk. */
+  private claimedPointsThisRun: number | undefined
   private loaded = false
   /** Passes waiting to run, in order; `true` marks a manual pass. */
   private readonly queue: boolean[] = []
@@ -311,6 +310,7 @@ export class MinimaxCodeCheckinService {
     await this.load()
     const nowMs = this.now()
     const today = localDateString(nowMs)
+    this.claimedPointsThisRun = undefined
     let accounts: MinimaxCodeAccountSummaryDto[]
     try {
       accounts = await this.pool.listAccounts()
@@ -318,19 +318,24 @@ export class MinimaxCodeCheckinService {
       this.logger?.warn(`[minimax-code-checkin] account scan failed: ${error instanceof Error ? error.message : String(error)}`)
       return
     }
+    let ranOne = false
     for (const account of accounts) {
       const existing = this.state[account.id]
       const sameDay = existing?.date === today
-      if (sameDay && existing.done) continue
+      // Automatic ticks trust a confirmed day; an explicit manual pass revalidates it.
+      const recheckingDone = sameDay && existing?.done === true
+      if (recheckingDone && !manual) continue
       if (!manual && sameDay && existing.attempts >= CHECKIN_ATTEMPT_CAP) continue
       // An inactive today is re-checked on its own slow cadence rather than
       // every ten minutes, and a manual pass always overrides the throttle.
       if (!manual && sameDay && existing.inactive === true
         && nowMs - (existing.inactiveAt ?? 0) < CHECKIN_INACTIVE_RECHECK_MS) continue
+      if (recheckingDone && existing !== undefined) existing.done = false
       await this.checkinOne(account, today, nowMs)
+      ranOne = true
     }
-    // Recorded on every pass, including the idle ones, so the card can show a
-    // real "last run" instead of resetting to "never" on each restart.
+    if (!ranOne) return
+    // A skipped tick performed no check and must not make the card look freshly verified.
     this.lastRunAt = nowMs
     await this.save()
   }
@@ -484,8 +489,18 @@ export class MinimaxCodeCheckinService {
     const panel = await this.panel(account, credentials, identity, region, pinned)
     if (this.recordPanelOutcome(entry, panel, account.id, nowMs)) return
     const claim = await this.claim(account, credentials, identity, region, pinned)
-    this.markSignedIn(entry, claim.panel)
-    if (claim.claim_result === 1) entry.claimedPoints = claim.points
+    let confirmed = claim.panel
+    if (confirmed.days.find((day) => day.is_today)?.status !== SIGNIN_DAY_CLAIMED) {
+      assertSameAccount(account.id, credentials, pinned)
+      confirmed = await this.panel(account, credentials, identity, region, pinned)
+    }
+    if (confirmed.days.find((day) => day.is_today)?.status !== SIGNIN_DAY_CLAIMED) {
+      throw new Error('sign-in claim was not confirmed as claimed by the server')
+    }
+    this.markSignedIn(entry, confirmed)
+    if (claim.claim_result === SIGNIN_CLAIM_FRESH) {
+      this.claimedPointsThisRun = (this.claimedPointsThisRun ?? 0) + claim.points
+    }
     this.logger?.info(`[minimax-code-checkin] ${account.id} signed in; +${claim.points} credits${claim.claim_result === 2 ? ' (already claimed upstream)' : ''}`)
   }
 
@@ -555,6 +570,8 @@ export class MinimaxCodeCheckinService {
       this.logger?.info(`[minimax-code-checkin] ${accountId} has no claimable day today; will re-check later`)
       return true
     }
+    // A stale local "done" must not survive a server-confirmed claimable day.
+    entry.done = false
     entry.inactive = false
     delete entry.inactiveAt
     return false
@@ -585,7 +602,6 @@ export class MinimaxCodeCheckinService {
     let skippedToday = 0
     let failedToday = 0
     let streakDays: number | undefined
-    let claimedPoints: number | undefined
     for (const account of accounts) {
       const entry = this.state[account.id]
       if (entry?.date !== today) continue
@@ -594,7 +610,6 @@ export class MinimaxCodeCheckinService {
       if (entry.done) {
         doneToday += 1
         if (entry.streakDays !== undefined) streakDays = Math.max(streakDays ?? 0, entry.streakDays)
-        if (entry.claimedPoints !== undefined) claimedPoints = (claimedPoints ?? 0) + entry.claimedPoints
       } else if (entry.inactive === true) {
         skippedToday += 1
       } else if (entry.attempts >= CHECKIN_ATTEMPT_CAP) {
@@ -609,7 +624,7 @@ export class MinimaxCodeCheckinService {
       failedToday,
       lastRunAt: this.lastRunAt,
       ...(streakDays === undefined ? {} : { streakDays }),
-      ...(claimedPoints === undefined ? {} : { claimedPoints }),
+      ...(this.claimedPointsThisRun === undefined ? {} : { claimedPoints: this.claimedPointsThisRun }),
     }
   }
 

@@ -1,3 +1,4 @@
+/.dsh/memory-id
 # Dependencies and build caches
 node_modules/
 coverage/
