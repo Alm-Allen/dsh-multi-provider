@@ -4,6 +4,18 @@ All notable changes to this package are recorded here.
 
 ## Unreleased
 
+## 2.7.0 - 2026-12-27
+
+### 改进
+
+- **DSH 0.4.0-rc.1 宿主适配。** 开发与编译基线升级至 `@deepseek-ai/dsh-*` 0.4.0-rc.1、Cordis 4.3.0、Loader 1.3.0 与 Schemastery 3.21.0；LLM 类型扩展迁移到 `@deepseek-ai/dsh-llm/types`，客户端关联服务键改用 `remote:session`，Claude 与 Claude API 共用可空会话思考记忆。
+- **Qoder 输出上限。** 可以逐模型设置、复原或批量保存输出预算；批量保存先校验全部修改，再统一提交。
+- **模型和额度。** 同步 WorkBuddy、Kimi 和 Hy4.1 Flash 目录及额度展示，签到按服务端状态确认，限制 Composio 请求的序列化字节数。
+
+### 修复
+
+- 修复并行工具调用的流式归并、空增量处理和 RelayOne 的 DeepSeek 推理预算；仅在明确的音频处理错误时采用对应重试。
+
 ## 2.6.3 - 2026-12-25
 
 ### 修复
