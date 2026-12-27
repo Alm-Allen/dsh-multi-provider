@@ -4,6 +4,12 @@ All notable changes to this package are recorded here.
 
 ## Unreleased
 
+## 2.7.1 - 2026-12-27
+
+### 插件图标
+
+- 插件管理器中的第三方代理图标改为蓝色双链，表示不同模型供应线路之间的连接。
+
 ## 2.7.0 - 2026-12-27
 
 ### 改进
