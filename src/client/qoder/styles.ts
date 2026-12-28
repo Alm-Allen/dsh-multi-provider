@@ -31,23 +31,22 @@ export function installQoderStyles(): void {
 .dshq-model-meta{color:var(--dsw-alias-label-tertiary);font-size:11px;margin-left:5px}
 /* 错峰折扣横幅：全局时段，不是单行模型属性；颜色只做提示，不替代倍率本身。 */
 .dshq-promotion{align-items:center;background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 10%,transparent);border:0.5px solid color-mix(in srgb,var(--dsw-alias-state-success-primary) 35%,transparent);border-radius:7px;color:var(--dsw-alias-state-success-primary);display:flex;flex-wrap:wrap;font-size:12px;gap:4px 10px;line-height:1.4;margin:8px 0 2px;padding:6px 9px}
-.dshq-promotion[data-live=true]{background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 16%,transparent)}
-.dshq-promotion-window{color:var(--dsw-alias-label-tertiary);font-size:11px;margin-left:auto;white-space:nowrap}
-/* 额度桶列表：一桶一行，绝对量（剩余 / 总额 + 单位），不是百分比进度条——
-   桶的额度语义是「量」，画成百分比需要先发明一个分母。 */
-.dshq-quota-list{display:flex;flex-direction:column;gap:9px;margin-top:12px}
-.dshq-quota-row{align-items:center;display:flex;flex-wrap:wrap;gap:8px}
-.dshq-quota-name{color:var(--dsw-alias-label-primary);font-size:12px;min-width:104px}
-.dshq-quota-value{color:var(--dsw-alias-label-secondary);font-size:12px}
+/* 账号卡额度：占用读数借 chat-ux 上下文占用的环形样式；只留桶名、占比和绝对量。 */
+.dshq-quota-list{display:grid;gap:6px 24px;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));margin-top:2px}
+.dshq-quota-row{align-items:center;display:flex;flex-wrap:wrap;gap:3px 8px;min-width:0}
+.dshq-quota-meter{align-items:center;color:var(--dsw-alias-state-success-primary);display:inline-flex;flex:none;gap:4px;font-size:12px;font-variant-numeric:tabular-nums;line-height:18px}
+.dshq-quota-ring{flex:none;height:18px;width:18px}
+.dshq-quota-ring-track{fill:none;stroke:color-mix(in srgb,var(--dsw-alias-label-tertiary) 22%,transparent);stroke-width:2.5}
+.dshq-quota-ring-fill{fill:none;stroke:currentColor;stroke-linecap:round;stroke-width:2.5;transition:stroke-dasharray .2s ease}
+.dshq-quota-row[data-level=warning] .dshq-quota-meter{color:var(--dsw-alias-state-warn-primary)}
+.dshq-quota-row[data-level=danger] .dshq-quota-meter{color:var(--dsw-alias-state-error-primary)}
+.dshq-quota-percent{font-weight:600;letter-spacing:-.01em}
+.dshq-quota-name{color:var(--dsw-alias-label-primary);font-size:12px;font-weight:500}
+.dshq-quota-value{color:var(--dsw-alias-label-secondary);font-size:12px;font-variant-numeric:tabular-nums;margin-left:auto}
 .dshq-quota-meta{color:var(--dsw-alias-label-tertiary);font-size:11px}
 /* 额度用尽：账号层面的一条事实（上游明说），与三只桶的数字并排给出。 */
-.dshq-quota-exhausted{align-items:center;display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;margin-top:11px}
+.dshq-quota-exhausted{align-items:center;display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;margin:0 0 6px}
 .dshq-quota-exhausted-title{color:var(--dsw-alias-label-primary);font-size:12px;font-weight:600}
-/* 快照卡里的几行事实：紧凑网格，一格一件事，行高一致。 */
-.dshq-fact-grid{display:grid;gap:9px 20px;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));margin-top:11px}
-.dshq-fact{display:flex;flex-direction:column;gap:3px;min-width:0}
-.dshq-fact>span:first-child{color:var(--dsw-alias-label-tertiary);font-size:11px;line-height:1.4}
-.dshq-fact>span:last-child{color:var(--dsw-alias-label-primary);font-size:12px;line-height:1.4}
 
 
 /* 开关行：沿用 .dsha-pref-row 的标题/说明排版，右侧是开关而不是行首的原生复选框。 */

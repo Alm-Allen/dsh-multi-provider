@@ -200,17 +200,23 @@ describe('WorkBuddy pool quota summary', () => {
     const callsBefore = fetchFn.mock.calls.length as number
     const accounts = await pool.listAccounts()
     expect(fetchFn.mock.calls.length).toBe(callsBefore)
-    expect(accounts.find((account) => account.id === 'cn:u1')?.quota).toMatchObject({
+    const read = accounts.find((account) => account.id === 'cn:u1')
+    expect(read?.quota).toMatchObject({
       fetchedAt: expect.any(Number),
       windows: [
         { label: 'Billing cycle', usedPercent: 40 },
         { label: 'Free Plan', usedPercent: 60 },
       ],
     })
+    // 账号卡要直接显示余额，因此把同一份快照的 remainingCredits 也带给卡片。
+    expect(read?.quotaSnapshot?.remainingCredits).toBe(400)
+    expect(read?.quotaSnapshot?.totalCredits).toBe(1000)
     // Absent means "never read for this account", which is not "nothing used".
     const unread = accounts.find((account) => account.id === 'cn:u2')
     expect(unread?.quota).toBeUndefined()
+    expect(unread?.quotaSnapshot).toBeUndefined()
     expect(unread === undefined ? true : 'quota' in unread).toBe(false)
+    expect(unread === undefined ? true : 'quotaSnapshot' in unread).toBe(false)
   })
 
   it('drops a meter that measured no share instead of drawing 0', () => {

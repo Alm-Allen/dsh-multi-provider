@@ -13,7 +13,7 @@
  *   1. **能力只画契约里的字段**：图片输入、思考档位、上下文窗口、输出预算全部来自
  *      DTO 字段（`supportsImages` / `reasoningEfforts` / `contextWindow` /
  *      `defaultMaxTokens`），客户端不按模型名推断任何一项；同一事实只呈现一次；
- *   2. **额度画绝对量，缓存画 token 维度**：额度是三只桶的总量/已用/剩余（上游自述的
+ *   2. **额度画占用环加绝对量，缓存画 token 维度**：额度是三只桶的总量/已用/剩余（上游自述的
  *      单位），缺桶不画；缓存只有读入/写入/样本，没数据就是占位符；单价未公开，
  *      整页不出现任何金额。
  *
@@ -62,7 +62,24 @@ function tokenText(value: number): string {
   }
 }
 
-/** 一只桶的量文本：「剩余 / 总额 单位」，缺哪格哪格就明说「未报」。 */
+/** 一只桶的已用比例；used 或 total 缺失、total 为 0 时不猜。 */
+function bucketUsedRatio(bucket: QoderQuotaBucketDto): number | null {
+  if (bucket.used === null || bucket.total === null || bucket.total <= 0) return null
+  return Math.max(0, Math.min(1, bucket.used / bucket.total))
+}
+
+/** 环形占用读数的色阶：与上下文占用同形，普通绿、80% 起黄、95% 起红。 */
+function quotaLevel(usedRatio: number | null, quotaExceeded: boolean): 'normal' | 'warning' | 'danger' | undefined {
+  if (quotaExceeded) return 'danger'
+  if (usedRatio === null) return undefined
+  if (usedRatio >= 0.95) return 'danger'
+  if (usedRatio >= 0.8) return 'warning'
+  return 'normal'
+}
+
+const QODER_QUOTA_RING_CIRCUMFERENCE = 2 * Math.PI * 8
+
+/** 一只桶的量文本：「剩余 / 总量 单位」，缺哪格哪格就明说「未报」。 */
 function bucketAmountText(
   bucket: QoderQuotaBucketDto,
   t: Record<QoderLocaleKey, string>,
@@ -70,7 +87,7 @@ function bucketAmountText(
   const unit = bucket.unit !== null && bucket.unit !== '' ? ' ' + bucket.unit : ''
   const remaining = bucket.remaining !== null ? tokenText(bucket.remaining) : '—'
   const total = bucket.total !== null ? tokenText(bucket.total) : '—'
-  return t.quotaRemaining + ' ' + remaining + ' / ' + t.quotaTotal + ' ' + total + unit
+  return t.quotaRemaining + ' ' + remaining + ' / ' + total + unit
 }
 
 function QoderAccountQuota({ snapshot, t }: { snapshot: QoderQuotaSnapshotDto | undefined; t: typeof zh }): React.JSX.Element {
@@ -79,7 +96,6 @@ function QoderAccountQuota({ snapshot, t }: { snapshot: QoderQuotaSnapshotDto | 
   }
   return (
     <div className="dsha-account-quota dshq-account-quota">
-      <div className="dsha-account-quota-head">{t.accountQuota}</div>
       {snapshot.quotaExceeded && (
         <div className="dshq-quota-exhausted">
           <div className="dshq-quota-exhausted-title">{t.quotaExceeded} <DetailHint>{t.quotaExceededHint}</DetailHint></div>
@@ -88,42 +104,48 @@ function QoderAccountQuota({ snapshot, t }: { snapshot: QoderQuotaSnapshotDto | 
           )}
         </div>
       )}
-      <div className="dshq-fact-grid">
-        <div className="dshq-fact">
-          <span>{t.quotaExpiresAt}</span>
-          <span>{snapshot.expiresAt !== null ? formatDate(snapshot.expiresAt) : '—'}</span>
-        </div>
-        <div className="dshq-fact">
-          <span>{t.quotaReadAt}</span>
-          <span>{formatDate(snapshot.fetchedAt)}</span>
-        </div>
-        <div className="dshq-fact">
-          <span>{t.quotaRegion}</span>
-          <span>{regionText(snapshot.region, t)}</span>
-        </div>
-      </div>
       {snapshot.buckets.length === 0 ? (
         <div className="dsha-empty">{t.quotaEmpty}</div>
       ) : (
         <div className="dshq-quota-list">
-          {snapshot.buckets.map((bucket, index) => (
-            <div className="dshq-quota-row" key={bucket.kind + ':' + index}>
-              <span className="dshq-quota-name">{quotaBucketText(bucket.kind, t)}</span>
-              <span className="dshq-quota-value">{bucketAmountText(bucket, t)}</span>
-              {bucket.used !== null && bucket.total !== null && bucket.total > 0 && (
-                <span className="dshq-quota-meta">
-                  {t.quotaUsed} {percentText(bucket.used / bucket.total)}
-                </span>
-              )}
-              {bucket.expiresAt !== undefined && (
-                <span className="dshq-quota-meta">
-                  {bucket.expiresAt !== null
-                    ? t.quotaBucketExpiresAt.replace('{time}', formatDate(bucket.expiresAt))
-                    : t.quotaBucketNoExpiry}
-                </span>
-              )}
-            </div>
-          ))}
+          {snapshot.buckets.map((bucket, index) => {
+            const label = quotaBucketText(bucket.kind, t)
+            const usedRatio = bucketUsedRatio(bucket)
+            return (
+              <div className="dshq-quota-row" data-level={quotaLevel(usedRatio, snapshot.quotaExceeded)} key={bucket.kind + ':' + index}>
+                {usedRatio !== null && (
+                  <span
+                    className="dshq-quota-meter"
+                    role="progressbar"
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={Math.round(usedRatio * 100)}
+                    aria-label={label + ': ' + t.quotaUsed + ' ' + percentText(usedRatio)}
+                  >
+                    <svg className="dshq-quota-ring" viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+                      <circle className="dshq-quota-ring-track" cx="10" cy="10" r="8" />
+                      {usedRatio > 0 && (
+                        <circle
+                          className="dshq-quota-ring-fill"
+                          cx="10" cy="10" r="8"
+                          transform="rotate(-90 10 10)"
+                          strokeDasharray={`${QODER_QUOTA_RING_CIRCUMFERENCE * usedRatio} ${QODER_QUOTA_RING_CIRCUMFERENCE}`}
+                        />
+                      )}
+                    </svg>
+                    <span className="dshq-quota-percent">{percentText(usedRatio)}</span>
+                  </span>
+                )}
+                <span className="dshq-quota-name">{label}</span>
+                <span className="dshq-quota-value">{bucketAmountText(bucket, t)}</span>
+                {bucket.expiresAt !== undefined && bucket.expiresAt !== null && (
+                  <span className="dshq-quota-meta">
+                    {t.quotaBucketExpiresAt.replace('{time}', formatDate(bucket.expiresAt))}
+                  </span>
+                )}
+              </div>
+            )
+          })}
         </div>
       )}
     </div>
@@ -323,12 +345,10 @@ export function QoderSection({ onModelChange }: QoderSectionProps = {}): React.J
             </button>
           </div>
         )}
-        renderDetails={(account) => (
-          <>
-            <span>{t.region}: {regionText(account.region, t)}</span>
-            {account.accountName ? <span>{account.accountName}</span> : null}
-          </>
+        renderIdentity={(account) => (
+          <span className="dsha-badge">{account.region === 'global' ? t.regionBadgeGlobal : t.regionBadgeCn}</span>
         )}
+        omitDetails={['email']}
       >
         {/* 登录流程状态是**临时内容**：idle 时这一段整个不渲染，页面只剩
             「标题行 + 账号列表」。pending / complete / error 才出现一次。 */}

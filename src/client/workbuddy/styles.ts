@@ -25,6 +25,22 @@ export function installWorkBuddyStyles(): void {
 .dsha-page .dsh-wb-account .dsha-setting-hint.dsh-wb-checkin-unavailable{color:var(--dsw-alias-state-warn-primary)}
 .dsh-wb-account .dsha-badge[data-checkin=done]{background:var(--dsw-alias-state-success-tertiary,var(--dsw-alias-bg-module-platform));color:var(--dsw-alias-state-success-label,var(--dsw-alias-state-success-primary))}
 .dsh-wb-account .dsha-badge[data-checkin=failed]{background:var(--dsw-alias-state-error-tertiary,var(--dsw-alias-bg-module-platform));color:var(--dsw-alias-state-error-label,var(--dsw-alias-state-error-primary))}
+.dsha-page .dsh-wb-account{padding:10px 14px}
+/* 账号卡余额：同 Qoder 的上下文占用环形读数，只画余额这一条。 */
+.dsh-wb-account-balance{align-items:center;display:flex;flex-wrap:wrap;gap:3px 6px;font-size:12px;line-height:18px}
+.dsh-wb-account-balance-meter{align-items:center;color:var(--dsw-alias-state-success-primary);display:inline-flex;flex:none;gap:4px;font-variant-numeric:tabular-nums}
+.dsh-wb-account-balance[data-level=warning] .dsh-wb-account-balance-meter{color:var(--dsw-alias-state-warn-primary)}
+.dsh-wb-account-balance[data-level=danger] .dsh-wb-account-balance-meter{color:var(--dsw-alias-state-error-primary)}
+.dsh-wb-account-balance-ring{flex:none;height:18px;width:18px}
+.dsh-wb-account-balance-ring-track{fill:none;stroke:color-mix(in srgb,var(--dsw-alias-label-tertiary) 22%,transparent);stroke-width:2.5}
+.dsh-wb-account-balance-ring-fill{fill:none;stroke:currentColor;stroke-linecap:round;stroke-width:2.5;transition:stroke-dasharray .2s ease}
+.dsh-wb-account-balance-percent{font-weight:600;letter-spacing:-.01em}
+.dsh-wb-account-balance-label{color:var(--dsw-alias-label-secondary)}
+.dsh-wb-account-balance-value{color:var(--dsw-alias-label-primary);font-weight:600;font-variant-numeric:tabular-nums}
+.dsh-wb-account-balance-unit{color:var(--dsw-alias-label-tertiary)}
+.dsh-wb-account-options{margin-left:auto;color:var(--dsw-alias-label-tertiary);font-size:11px}
+.dsh-wb-account-options>summary{cursor:pointer}
+.dsh-wb-account-options .dsha-account-protocol{margin-left:0}
 .dsha-account-add-actions{display:flex;flex-wrap:wrap;gap:8px}
 .dsh-wb-transfer .dsha-badge{white-space:nowrap}
 /* The whole-pool state banner. It renders BEFORE the account list on purpose:

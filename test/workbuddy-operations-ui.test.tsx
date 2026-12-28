@@ -253,7 +253,7 @@ describe('WorkBuddy account operations UI', () => {
     expect(document.querySelector('[role=dialog]')).toBeNull()
   })
 
-  it('leaves credits, usage and expiring batches to the composer instead of the details page', async () => {
+  it('does not bring back the old full quota card or expiring batches in account details', async () => {
     const expiry = { expiresAt: NOW + 60_000, remainingCredits: 5 }
     await render({
       accounts: [{ ...ACCOUNT, quota: { fetchedAt: NOW, windows: [] }, nextCreditExpiry: expiry, creditExpiries: [expiry] }],

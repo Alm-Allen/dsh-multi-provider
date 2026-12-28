@@ -321,6 +321,20 @@ export function registerWorkBuddyRoutes(
             else quotaRefresh.start(refresh)
           }
           const value = await getWorkBuddyWebStatus(store, modelSettings, preferences, options)
+          // 账号卡给每个账号显示余额：当前账号之外，可见账号的缓存也要补齐。
+          const pendingQuotaAccounts = (value.accounts ?? [])
+            .filter((account) => account.hidden !== true && account.id !== quotaAccountId)
+            .map((account) => account.id)
+            .filter((accountId) => {
+              const snapshot = getCachedQuotaFor(accountId)
+              return snapshot === undefined || Date.now() - (snapshot.fetchedAt || 0) > QUOTA_CACHE_TTL_MS
+            })
+          if (pendingQuotaAccounts.length > 0 && !quotaRefresh.refreshing) {
+            quotaRefresh.start(async () => {
+              await Promise.allSettled(pendingQuotaAccounts.map((accountId) =>
+                fetchAccountQuota(store, fetchFn, false, accountId, settings.hiddenAccountIds)))
+            })
+          }
           return sendJson(response, 200, { ok: true, value: { ...value, quotaRefreshing: quotaRefresh.refreshing } })
         }
 

@@ -548,6 +548,7 @@ export class WorkBuddyAccountPool extends AccountPoolCore<
           const quota = workBuddyPoolQuota(snapshot)
           return {
             ...(quota === undefined ? {} : { quota }),
+            quotaSnapshot: snapshot,
             ...(snapshot.nextCreditExpiry == null ? {} : { nextCreditExpiry: snapshot.nextCreditExpiry }),
             ...(snapshot.creditExpiries === undefined ? {} : { creditExpiries: snapshot.creditExpiries }),
           }

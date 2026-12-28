@@ -37,6 +37,8 @@ export const zh = {
   region: '区域',
   regionGlobal: '全球区（qoder.com）',
   regionCn: '中国站（qoder.com.cn）',
+  regionBadgeGlobal: '全球区',
+  regionBadgeCn: '中国站',
   regionHint: '区域由凭据唯一决定，本页只决定「下一次登录」落在哪一区；两区端点互不通用。',
   regionHintExtra: '全球区与中国站都支持浏览器设备流登录与 PAT，无需安装 qodercli：浏览器登录由插件自身完成。粘贴 PAT 时不用纠结区域：一个区拒了，插件会自动改试另一个区，落盘的是真正认这把 PAT 的那一区。',
 
@@ -210,6 +212,8 @@ export const en: Record<QoderLocaleKey, string> = {
   region: 'Region',
   regionGlobal: 'Global (qoder.com)',
   regionCn: 'China (qoder.com.cn)',
+  regionBadgeGlobal: 'Global',
+  regionBadgeCn: 'China',
   regionHint: 'Region is a property of the credential; this picker only decides where the NEXT sign-in lands.',
   regionHintExtra: 'Both the Global and China sites support browser device sign-in and PAT. You do not need to install qodercli: the plugin completes browser sign-in itself. When pasting a PAT you need not get the region right: if one region rejects it, the plugin retries the other and stores whichever region actually accepts it.',
 

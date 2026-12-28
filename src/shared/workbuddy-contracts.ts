@@ -310,6 +310,8 @@ export interface WorkBuddyAccountSummaryDto extends PoolAccountSummaryDto {
   nextCreditExpiry?: WorkBuddyCreditExpiry | null
   /** CN only: every usable credit batch, merged at equal expiry instants and sorted ascending. */
   creditExpiries?: WorkBuddyCreditExpiry[]
+  /** 该账号最近一次读到的完整额度快照（非机密），账号卡据此显示余额；缺省 = 从未读到。 */
+  quotaSnapshot?: WorkBuddyAccountQuota
 }
 
 /** One point-in-time quota snapshot for the signed-in WorkBuddy account. */

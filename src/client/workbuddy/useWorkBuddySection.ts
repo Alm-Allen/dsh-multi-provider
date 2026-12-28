@@ -30,6 +30,7 @@ import { accountPoolZh, type AccountPoolLabels } from '../common/account-pool-la
 import { contextDraftsFor } from '../common/ContextWindowEditor.tsx'
 import { formatCapacity, parsePositiveCapacity } from '../common/format.ts'
 import { createLineApi } from '../common/line-api.ts'
+import { createQuotaFollowUp, type QuotaFollowUp } from '../common/quota-follow-up.ts'
 import { useLineDict } from '../common/line-locale.ts'
 import { notifyWorkBuddyAccountChanged } from './account-change.ts'
 import { NS_WORKBUDDY, zh } from './locales.ts'
@@ -280,6 +281,7 @@ export function useWorkBuddySection({ onModelChange, loadModelDirectory }: WorkB
   const [loginProgress, setLoginProgress] = useState<string | null>(null)
   const loginIntervalRef = useRef<number | null>(null)
   const loginTimeoutRef = useRef<number | null>(null)
+  const quotaFollowUp = useRef<QuotaFollowUp | undefined>(undefined)
   const [contextDrafts, setContextDrafts] = useState<Record<string, string>>({})
   const [savingModel, setSavingModel] = useState<string | null>(null)
   const [taskSnapshot, setTaskSnapshot] = useState<WorkBuddyAutomationTaskSnapshot | null>(null)
@@ -321,6 +323,8 @@ export function useWorkBuddySection({ onModelChange, loadModelDirectory }: WorkB
       setStatus(normalized)
       setStatusFailed(false)
       setContextDrafts(contextDraftsFor(normalized))
+      quotaFollowUp.current ??= createQuotaFollowUp()
+      quotaFollowUp.current.observe(normalized.quotaRefreshing === true, () => { void loadStatus(true) })
     } catch (err) {
       setStatusFailed(true)
       if (!quiet) setError(err instanceof Error ? err.message : String(err))
@@ -346,6 +350,7 @@ export function useWorkBuddySection({ onModelChange, loadModelDirectory }: WorkB
       document.removeEventListener('visibilitychange', refreshWhenVisible)
       if (loginIntervalRef.current !== null) window.clearInterval(loginIntervalRef.current)
       if (loginTimeoutRef.current !== null) window.clearTimeout(loginTimeoutRef.current)
+      quotaFollowUp.current?.cancel()
     }
   }, [loadStatus])
 

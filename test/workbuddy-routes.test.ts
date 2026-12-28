@@ -7,6 +7,7 @@ import {
   clearCachedCatalog,
   clearCachedQuota,
   fetchAccountQuota,
+  getCachedQuotaFor,
   fetchConfigCatalog,
   parseBilling,
   parseConfigModels,
@@ -552,6 +553,40 @@ describe('WorkBuddy billing parsing', () => {
     expect(billingMeters(billing).find(meter => meter.id === 'package')?.used).toBe('165.14')
   })
 describe('WorkBuddy quota fetch', () => {
+  it('fills missing quota snapshots for every visible pool account behind the status answer', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'wb-quota-all-'))
+    temporaryDirs.push(dir)
+    const store = createWorkBuddyStore(dir)
+    const credentials = (n: number): WorkBuddyCredentials => ({
+      accessToken: `at-${n}`, refreshToken: `rt-${n}`, expiresAt: Date.now() + 3_600_000,
+      region: 'cn', domain: 'copilot.tencent.com', backend: 'https://copilot.tencent.com',
+      uid: `u${n}`, sourceFile: '', sourceMtimeMs: 0, source: 'managed',
+    })
+    await store.addManaged(credentials(1))
+    await store.addManaged(credentials(2))
+    const pool = new WorkBuddyAccountPool({ store, backend: makePoolBackend() })
+    await pool.addAccount(credentials(1))
+    await pool.addAccount(credentials(2))
+    let billingCalls = 0
+    const fetchFn = (async (url: any) => {
+      if (String(url).includes('/billing/meter/get-user-resource')) {
+        billingCalls += 1
+        return new Response(JSON.stringify({ code: 0, data: { Response: { Data: { Accounts: [{ PackageName: 'Free', CapacitySize: 1000, CapacityRemain: 400, CycleCapacityUsed: 200, CycleCapacitySize: 500 }] } } } }), { status: 200 })
+      }
+      return new Response(JSON.stringify(CONFIG), { status: 200 })
+    }) as unknown as typeof fetch
+    const handlers: any[] = []
+    registerWorkBuddyRoutes(makeContext(handlers), store, await makeSettings(), undefined, { fetchFn, accountPool: pool })
+    const res = makeResponse()
+    await handlers[0]!.handler(makeRequest('GET', '/workbuddy/api/status'), res)
+    const value = JSON.parse(res.captured.body).value
+    expect(value.quotaRefreshing).toBe(true)
+    for (let i = 0; i < 100 && getCachedQuotaFor('cn:u2') === undefined; i += 1) await new Promise((resolve) => setTimeout(resolve, 5))
+    expect(getCachedQuotaFor('cn:u1')?.remainingCredits).toBe(400)
+    expect(getCachedQuotaFor('cn:u2')?.remainingCredits).toBe(400)
+    expect(billingCalls).toBe(2)
+  })
+
   it('reads the allowance through the credential store', async () => {
     const dir = await makeAuthDir()
     const store = createWorkBuddyStore(dir)

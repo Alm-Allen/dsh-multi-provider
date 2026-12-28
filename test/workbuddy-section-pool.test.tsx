@@ -145,6 +145,16 @@ describe('WorkBuddy settings card', () => {
     expect(first.textContent).not.toContain(zh.accountType)
   })
 
+  it('keeps the default account row quiet: no last-used line, protocol only in a closed disclosure', async () => {
+    await render()
+    const first = container.querySelector<HTMLElement>('.dsha-account-card')!
+    expect(first.textContent).not.toContain(poolZh.lastUsed)
+    const options = first.querySelector<HTMLDetailsElement>('details.dsh-wb-account-options')!
+    expect(options).not.toBeNull()
+    expect(options.open).toBe(false)
+    expect(options.querySelector('select')?.getAttribute('aria-label')).toContain(zh.accountProtocol)
+  })
+
   it('uses the sibling group order and drops the account heading and strategy picker', async () => {
     await render()
 

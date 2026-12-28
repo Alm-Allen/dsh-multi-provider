@@ -22,6 +22,7 @@ import { WorkBuddyDialog } from './WorkBuddyDialog.tsx'
 import { formatModelDisplayName } from '../../shared/model-display-name.ts'
 import { formatEffortName } from '../../shared/effort-display-name.ts'
 import type {
+  WorkBuddyAccountQuota,
   WorkBuddyAccountRestrictionDto,
   WorkBuddyAccountSummaryDto,
   WorkBuddyCheckinState,
@@ -42,6 +43,8 @@ import { formatPoolLabel } from '../common/account-pool-labels.ts'
 import { ContextWindowEditor } from '../common/ContextWindowEditor.tsx'
 import { ModelChecklist } from '../common/ModelChecklist.tsx'
 import { formatCapacity, formatReset } from '../common/format.ts'
+import { formatQuotaPercent } from '../common/account-quota.tsx'
+import { formatWorkBuddyCreditBalance } from './credit-format.ts'
 import { useLineDict } from '../common/line-locale.ts'
 import { LineProxySection } from '../common/LineProxySection.tsx'
 import { useWorkBuddySection, type WorkBuddySectionProps } from './useWorkBuddySection.ts'
@@ -185,6 +188,59 @@ export function restrictionLines(
     lines.push(formatPoolLabel(t.restrictedAccountMessage, { message: restriction.message }))
   }
   return lines
+}
+
+const WORKBUDDY_BALANCE_RING_CIRCUMFERENCE = 2 * Math.PI * 8
+
+function workBuddyBalanceLevel(usedRatio: number): 'normal' | 'warning' | 'danger' {
+  if (usedRatio >= 0.95) return 'danger'
+  if (usedRatio >= 0.8) return 'warning'
+  return 'normal'
+}
+
+/** 账号卡余额：只显示该账号最近快照的 remainingCredits，有总额时配一枚 chat-ux 同形占用环。 */
+function WorkBuddyAccountBalance({ snapshot, t }: { snapshot: WorkBuddyAccountQuota | undefined; t: typeof zh }): React.JSX.Element | null {
+  if (snapshot === undefined || snapshot.remainingCredits === null) return null
+  const text = formatWorkBuddyCreditBalance(snapshot.remainingCredits)
+  if (text === null) return null
+  let usedRatio: number | null = null
+  if (snapshot.cycleCredits !== null && snapshot.cycleCredits > 0 && snapshot.cycleUsedCredits !== null) {
+    usedRatio = snapshot.cycleUsedCredits / snapshot.cycleCredits
+  } else if (snapshot.totalCredits !== null && snapshot.totalCredits > 0 && snapshot.totalCredits >= snapshot.remainingCredits) {
+    usedRatio = (snapshot.totalCredits - snapshot.remainingCredits) / snapshot.totalCredits
+  }
+  if (usedRatio !== null) usedRatio = Math.max(0, Math.min(1, usedRatio))
+  const level = usedRatio === null ? undefined : workBuddyBalanceLevel(usedRatio)
+  return (
+    <div className="dsh-wb-account-balance" data-level={level}>
+      {usedRatio !== null && (
+        <span
+          className="dsh-wb-account-balance-meter"
+          role="progressbar"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.round(usedRatio * 100)}
+          aria-label={t.accountBalance + ' ' + text + ' ' + t.credits + ' · ' + formatQuotaPercent(usedRatio * 100)}
+        >
+          <svg className="dsh-wb-account-balance-ring" viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+            <circle className="dsh-wb-account-balance-ring-track" cx="10" cy="10" r="8" />
+            {usedRatio > 0 && (
+              <circle
+                className="dsh-wb-account-balance-ring-fill"
+                cx="10" cy="10" r="8"
+                transform="rotate(-90 10 10)"
+                strokeDasharray={`${WORKBUDDY_BALANCE_RING_CIRCUMFERENCE * usedRatio} ${WORKBUDDY_BALANCE_RING_CIRCUMFERENCE}`}
+              />
+            )}
+          </svg>
+          <span className="dsh-wb-account-balance-percent">{formatQuotaPercent(usedRatio * 100)}</span>
+        </span>
+      )}
+      <span className="dsh-wb-account-balance-label">{t.accountBalance}</span>
+      <span className="dsh-wb-account-balance-value">{text}</span>
+      <span className="dsh-wb-account-balance-unit">{t.credits}</span>
+    </div>
+  )
 }
 
 export function WorkBuddySection({ onModelChange, loadModelDirectory }: WorkBuddySectionProps): React.ReactElement {
@@ -412,7 +468,7 @@ export function WorkBuddySection({ onModelChange, loadModelDirectory }: WorkBudd
           )
         }}
         accountCardClassName="dsh-wb-account"
-        omitDetails={['email']}
+        omitDetails={['email', 'lastUsed']}
         renderDetails={(candidate) => {
           const restricted = restrictedIds.includes(candidate.id) || candidate.restriction !== undefined
           const notRoutable = poolState.paused || restricted || candidate.hidden === true
@@ -425,20 +481,24 @@ export function WorkBuddySection({ onModelChange, loadModelDirectory }: WorkBudd
               {restrictionLines(candidate.restriction, t).map((line) => (
                 <span key={line} className="dsh-wb-flag">{line}</span>
               ))}
-              <AccountProtocolSelect
-                lineLabel={t.accountProtocol}
-                accountLabel={candidate.nickname || candidate.id}
-                inheritLabel={t.accountProtocolInherit}
-                autoLabel={t.protocolAuto}
-                value={status?.accountProtocols?.[candidate.id] ?? 'inherit'}
-                options={protocolOptions}
-                disabled={busy !== null}
-                onChange={(value) => {
-                  if (isAccountProtocolMode(value, WORKBUDDY_PROTOCOLS)) {
-                    void updateAccountProtocol(candidate.id, value)
-                  }
-                }}
-              />
+              <WorkBuddyAccountBalance snapshot={candidate.quotaSnapshot} t={t} />
+              <details className="dsh-wb-account-options">
+                <summary>{t.accountProtocol}</summary>
+                <AccountProtocolSelect
+                  lineLabel={t.accountProtocol}
+                  accountLabel={candidate.nickname || candidate.id}
+                  inheritLabel={t.accountProtocolInherit}
+                  autoLabel={t.protocolAuto}
+                  value={status?.accountProtocols?.[candidate.id] ?? 'inherit'}
+                  options={protocolOptions}
+                  disabled={busy !== null}
+                  onChange={(value) => {
+                    if (isAccountProtocolMode(value, WORKBUDDY_PROTOCOLS)) {
+                      void updateAccountProtocol(candidate.id, value)
+                    }
+                  }}
+                />
+              </details>
             </>
           )
         }}

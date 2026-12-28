@@ -85,6 +85,7 @@ export const dictionary: Record<string, string> = {
   credits: 'credits',
   composerLabel: 'Квота',
   composerBalanceLabel: 'Баланс кредитов выбранного аккаунта',
+  accountBalance: 'Баланс',
   composerBalanceAccount: 'Аккаунт: {account}',
   composerBalanceFetchedAt: 'Прочитано: {time}',
   composerBalanceLoading: 'Чтение баланса кредитов выбранного аккаунта',

@@ -23,6 +23,12 @@ const ACCOUNTS = [
       fetchedAt: NOW,
       windows: [{ label: 'Billing cycle', usedPercent: 40, windowDurationMins: null, resetsAt: null }],
     },
+    quotaSnapshot: {
+      remainingCredits: 400,
+      totalCredits: 1000,
+      cycleUsedCredits: 200,
+      cycleCredits: 500,
+    },
   },
   {
     id: 'cn:u2',
@@ -32,6 +38,12 @@ const ACCOUNTS = [
     source: 'managed',
     removable: true,
     hidden: false,
+    quotaSnapshot: {
+      remainingCredits: 1200,
+      totalCredits: 2000,
+      cycleUsedCredits: 500,
+      cycleCredits: 2000,
+    },
   },
 ]
 
@@ -103,15 +115,45 @@ afterEach(async () => {
 })
 
 describe('WorkBuddy account details', () => {
-  it('leaves quota in the composer even when status includes account and line meters', async () => {
+  it('shows an account’s own credit balance without re-exposing the line quota meters', async () => {
     await render()
-    expect(container.querySelectorAll('.dsha-account-card')).toHaveLength(2)
-    expect(container.querySelector('.dsha-account-quota, .dsha-meter, [role=progressbar]')).toBeNull()
+    const cards = [...container.querySelectorAll<HTMLElement>('.dsha-account-card')]
+    expect(cards).toHaveLength(2)
+    const balance = cards[0]!.querySelector<HTMLElement>('.dsh-wb-account-balance')!
+    expect(balance.textContent).toContain(zh.accountBalance)
+    expect(balance.textContent).toContain('400.00')
+    expect(balance.textContent).toContain(zh.credits)
+    expect(balance.querySelector('.dsh-wb-account-balance-percent')?.textContent).toBe('40%')
+    expect(balance.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('40')
+    // 每个账号都显示自己的余额，不是只有当前使用的那一个。
+    const secondBalance = cards[1]!.querySelector<HTMLElement>('.dsh-wb-account-balance')!
+    expect(secondBalance.textContent).toContain('1200.00')
+    expect(secondBalance.querySelector('.dsh-wb-account-balance-percent')?.textContent).toBe('25%')
+    expect(container.querySelectorAll('.dsh-wb-account-balance')).toHaveLength(2)
+    // 余额和账号协议在同一个 .dsha-account-details 行里。
+    const details = cards[0]!.querySelector<HTMLDetailsElement>('details.dsh-wb-account-options')!
+    expect(balance.parentElement).toBe(details.parentElement)
+    expect(balance.parentElement?.classList.contains('dsha-account-details')).toBe(true)
+    expect(container.querySelector('.dsha-account-quota, .dsha-meter')).toBeNull()
     expect(container.textContent).not.toContain(accountPoolZh.quotaNone)
     expect([...container.querySelectorAll('h3')].map(node => node.textContent)).not.toContain(zh.quotaSection)
     expect(container.textContent).not.toContain('Free Plan')
     expect(container.textContent).not.toContain('Billing cycle')
     expect(container.textContent).not.toContain('Add-on balance')
+  })
+
+  it('reloads shortly after a status answer says other account quotas are still refreshing', async () => {
+    vi.useFakeTimers()
+    const urls: string[] = []
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      urls.push(String(input))
+      return Response.json({ ok: true, value: { ...statusPayload(), quotaRefreshing: urls.length === 1 } })
+    }) as typeof fetch
+    await act(async () => root.render(createElement(WorkBuddySection, {})))
+    const statusCalls = () => urls.filter((url) => url.endsWith('/status')).length
+    expect(statusCalls()).toBe(1)
+    await act(async () => { await vi.advanceTimersByTimeAsync(1600) })
+    expect(statusCalls()).toBeGreaterThan(1)
   })
 
   it('re-reads the status every 60 seconds while the tab is visible', async () => {

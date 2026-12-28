@@ -7,7 +7,7 @@
  *   1. 卡片能从自己的 /qoder/api 读口渲染出账号区、额度区与模型清单；
  *   2. 区域选择：全球区与中国站的账号区标题行都有浏览器登录按钮；
  *   3. quota 为 null（没登录 / 没读到）时不崩，且说「还没有读到额度」而不是画 0%；
- *   4. 额度桶画**绝对量**（剩余/总额 + 单位），绝不画成一条「看起来一样」的进度条；
+ *   4. 额度桶画**环形占用读数**（同 chat-ux 上下文占用）加绝对量（剩余/总量 + 单位），缺 used 不编百分比；
  *   5. 缓存区**只有 token 维度**：整页不出现任何金额，没样本就是占位符而不是 0%。
  *
  * 全程 mock fetch，且**只在本线路自己的前缀下应答**：越界的请求直接抛错。
@@ -183,11 +183,11 @@ describe('Qoder 设置卡片', () => {
     const snapshot = quota()
     const { node, calls } = await mountSection(status({ quota: snapshot, accounts: [account({ quotaSnapshot: snapshot })] }))
 
-    // 账号区：共享账号池卡片；账号的区域与显示名画出来了。
+    // 账号区：共享账号池卡片；区域缩成身份行的小徽标，不再重复账号显示名。
     const card = node.querySelector<HTMLElement>('.dsha-account-card')!
     expect(card).not.toBeNull()
-    expect(node.textContent).toContain(zh.regionGlobal)
-    expect(node.textContent).toContain('Qoder User')
+    expect(card.textContent).toContain(zh.regionBadgeGlobal)
+    expect(card.textContent).not.toContain('Qoder User')
 
     // 额度：个人桶与加购桶各一行，绝对量与单位，都在账号卡里面。
     expect(card.textContent).toContain(zh.quotaBucketPersonal)
@@ -202,6 +202,18 @@ describe('Qoder 设置卡片', () => {
     expect(calls.length).toBeGreaterThan(0)
     // Every call is either this line's own route or the shared proxy snapshot.
     expect(calls.every((call) => call.url.startsWith(PREFIX) || call.url === PROXY_ROUTE)).toBe(true)
+  })
+
+  it('账号卡保留简洁额度读数，不再显示周期截止、读取时间和区域三块重复信息', async () => {
+    const snapshot = quota()
+    const { node } = await mountSection(status({ quota: snapshot, accounts: [account({ quotaSnapshot: snapshot })] }))
+    const card = node.querySelector<HTMLElement>('.dsha-account-card')!
+    expect(card.querySelector('.dshq-fact-grid')).toBeNull()
+    expect(card.textContent).not.toContain(zh.quotaExpiresAt)
+    expect(card.textContent).not.toContain(zh.quotaReadAt)
+    expect(card.textContent).not.toContain(zh.quotaRegion)
+    expect(card.textContent).not.toContain(zh.quotaTotal)
+    expect(card.textContent).not.toContain(zh.quotaUsed)
   })
 
   it('上游说额度已用尽时，账号卡里的额度块先说这件事，并给出上游给的升级页', async () => {
@@ -486,20 +498,25 @@ describe('Qoder 设置卡片', () => {
     expect(quota.querySelector('[role="progressbar"]')).toBeNull()
   })
 
-  it('账号卡里的额度桶画绝对量而不是进度条：剩余/总额 + 单位；used 缺失时不画百分比', async () => {
+  it('账号卡额度用环形占用读数：20% 环加绝对量，used 缺失时不画百分比', async () => {
     const snapshot = quota()
     const { node } = await mountSection(status({ quota: snapshot, accounts: [account({ quotaSnapshot: snapshot })] }))
     const quotaGroup = node.querySelector<HTMLElement>('.dsha-account-quota')!
     // 个人桶：1200 / 1500 Credits，已用 20%。
     expect(quotaGroup.textContent).toContain('1,200')
     expect(quotaGroup.textContent).toContain('1,500')
-    expect(quotaGroup.textContent).toContain('20%')
-    // 加购桶的 used 缺失：那一行没有百分比。
     const rows = [...quotaGroup.querySelectorAll<HTMLElement>('.dshq-quota-row')]
+    const personalRow = rows.find((row) => row.textContent?.includes(zh.quotaBucketPersonal))!
+    expect(personalRow.querySelector('.dshq-quota-percent')?.textContent).toBe('20%')
+    expect(personalRow.querySelector('.dshq-quota-ring')).not.toBeNull()
+    const meter = personalRow.querySelector<HTMLElement>('[role="progressbar"]')!
+    expect(meter.getAttribute('aria-valuenow')).toBe('20')
+    expect(meter.getAttribute('aria-label')).toContain(zh.quotaUsed + ' 20%')
+    // 加购桶的 used 缺失：不猜百分比，也没有占用环。
     const addOnRow = rows.find((row) => row.textContent?.includes(zh.quotaBucketAddOn))!
     expect(addOnRow.textContent).not.toContain('%')
-    // 没有任何 progressbar：桶是绝对量，折成百分比需要发明一个分母。
-    expect(quotaGroup.querySelector('[role="progressbar"]')).toBeNull()
+    expect(addOnRow.querySelector('.dshq-quota-percent')).toBeNull()
+    expect(addOnRow.querySelector('[role="progressbar"]')).toBeNull()
   })
 
   it('两个账号各自显示自己的 quotaSnapshot，不共用同一份', async () => {
