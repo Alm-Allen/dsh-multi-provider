@@ -43,6 +43,7 @@ describe('Qwen plan balance formatting', () => {
     expect(facts.tooltip).toContain('套餐：Essential')
     expect(facts.tooltip).toContain('来源：官方 Qwen 登录')
     expect(facts.tooltip).toContain('点击刷新')
+    expect(facts.tooltip).toContain('剩余 70.83%')
     expect(selectQianwenComposerBalanceFacts({ ...quota, ok: false, source: 'cli', code: 'cli-no-quota' })).toBeNull()
   })
 })

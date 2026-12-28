@@ -82,13 +82,13 @@ describe('AccountQuota', () => {
     const rows = [...container.querySelectorAll('.dsha-account-quota-row')]
     expect(rows).toHaveLength(2)
     expect(rows[0]!.querySelector('.dsha-account-quota-name')?.textContent).toContain('5')
-    expect(rows[0]!.querySelector('.dsha-account-quota-value')?.textContent).toBe('42%')
+    expect(rows[0]!.querySelector('.dsha-account-quota-value')?.textContent).toBe('58%')
     expect(rows[1]!.querySelector('.dsha-account-quota-value')?.textContent).toBe(accountPoolZh.quotaExhausted)
     // The bar carries its own reading for a screen reader.
     const bar = rows[0]!.querySelector('[role="progressbar"]')!
-    expect(bar.getAttribute('aria-valuenow')).toBe('42')
+    expect(bar.getAttribute('aria-valuenow')).toBe('58')
     expect(bar.getAttribute('aria-label')).toContain(accountPoolZh.quotaUsed)
-    expect((bar.querySelector('.dsha-account-quota-fill') as HTMLElement).style.width).toBe('42%')
+    expect((bar.querySelector('.dsha-account-quota-fill') as HTMLElement).style.width).toBe('58%')
     // The warning thresholds match the page-level bars: 100% is the danger level.
     expect(rows[1]!.getAttribute('data-level')).toBe('danger')
     expect(rows[0]!.getAttribute('data-level')).toBe('normal')

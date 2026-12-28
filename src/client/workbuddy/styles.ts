@@ -26,7 +26,7 @@ export function installWorkBuddyStyles(): void {
 .dsh-wb-account .dsha-badge[data-checkin=done]{background:var(--dsw-alias-state-success-tertiary,var(--dsw-alias-bg-module-platform));color:var(--dsw-alias-state-success-label,var(--dsw-alias-state-success-primary))}
 .dsh-wb-account .dsha-badge[data-checkin=failed]{background:var(--dsw-alias-state-error-tertiary,var(--dsw-alias-bg-module-platform));color:var(--dsw-alias-state-error-label,var(--dsw-alias-state-error-primary))}
 .dsha-page .dsh-wb-account{padding:10px 14px}
-/* 账号卡余额：同 Qoder 的上下文占用环形读数，只画余额这一条。 */
+/* 账号卡余额：按剩余比例画环形读数，只画余额这一条。 */
 .dsh-wb-account-balance{align-items:center;display:flex;flex-wrap:wrap;gap:3px 6px;font-size:12px;line-height:18px}
 .dsh-wb-account-balance-meter{align-items:center;color:var(--dsw-alias-state-success-primary);display:inline-flex;flex:none;gap:4px;font-variant-numeric:tabular-nums}
 .dsh-wb-account-balance[data-level=warning] .dsh-wb-account-balance-meter{color:var(--dsw-alias-state-warn-primary)}

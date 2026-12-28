@@ -4,7 +4,7 @@ import { GROK_REASONING_EFFORTS, isGrokReasoningEffort, type GrokReasoningEffort
 import { AccountPoolSection } from '../common/AccountPoolSection.tsx'
 import { ModelChecklist } from '../common/ModelChecklist.tsx'
 import { ContextWindowEditor } from '../common/ContextWindowEditor.tsx'
-import { formatCapacity } from '../common/format.ts'
+import { formatCapacity, remainingPercentFromUsed } from '../common/format.ts'
 import { LineProxySection } from '../common/LineProxySection.tsx'
 import { useLineDict } from '../common/line-locale.ts'
 import { NS_GROK, zh, type GrokLocaleKey } from './locales.ts'
@@ -37,7 +37,7 @@ export function GrokSection(props: GrokSectionProps = {}): React.JSX.Element {
       onClearCooldown={id => void view.accountAction('clear-cooldown', id)}
       onSetStrategy={strategy => void view.accountAction('strategy', undefined, strategy)}
       showQuota={false}
-      renderLoginActions={() => <div className="dsha-actions">
+      renderLoginActions={() => <div className="dsha-account-add-actions">
         <button className="dsha-btn dsha-btn-primary" disabled={busy !== null} onClick={() => void view.startLogin()}>{busy === 'login' ? t.loginStarting : t.loginStart}</button>
         <button className="dsha-btn" disabled={busy !== null} onClick={() => setKeyOpen(value => !value)}>{t.apiKeySection}</button>
       </div>}
@@ -107,7 +107,7 @@ export function GrokSection(props: GrokSectionProps = {}): React.JSX.Element {
     <section className="dsha-group dshg-quota" data-hub-detail-category="accounts">
       <div className="dsha-grouphead"><h3>{t.quotaSection}</h3><DetailHint>{t.quotaUnavailableHint}</DetailHint>{status?.authMode === 'subscription' && <div className="dsha-actions"><button className="dsha-btn" disabled={busy !== null} onClick={() => void view.refreshQuota()}>{busy === 'quota' ? t.quotaRefreshing : t.quotaRefresh}</button></div>}</div>
       {status?.quota !== undefined ? <React.Fragment>
-        <div className="dsha-row"><span className="dsha-label">{t.quotaUsed}</span><span className="dsha-value">{status.quota.usedPercent}%</span></div>
+        <div className="dsha-row"><span className="dsha-label">{t.quotaUsed}</span><span className="dsha-value">{remainingPercentFromUsed(status.quota.usedPercent)}%</span></div>
         {status.quota.resetsAt !== null && <div className="dsha-row"><span className="dsha-label">{t.quotaResets}</span><span className="dsha-value">{new Date(status.quota.resetsAt).toLocaleString()}</span></div>}
         {status.quota.plan !== null && <div className="dsha-row"><span className="dsha-label">{t.quotaPlan}</span><span className="dsha-value">{status.quota.plan}</span></div>}
       </React.Fragment> : status?.authMode === 'api-key' ? <div className="dsha-empty">{t.quotaApiKey}</div> : <div className="dsha-empty">{activeAccount?.teamName === undefined ? t.quotaUnknown : t.quotaTeamUnavailable}</div>}

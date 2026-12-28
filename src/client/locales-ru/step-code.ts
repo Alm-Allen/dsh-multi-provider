@@ -127,7 +127,7 @@ export const dictionary: Record<StepCodeLocaleKey, string> = {
   quotaRefreshingNote: 'Квота обновляется в фоне; ниже цифры последнего чтения.',
   quotaErrorLabel: 'Не удалось прочитать квоту',
   quotaWindowNames: 'Названия окон локализуются по длине окна (5 часов / 1 неделя / 1 месяц) и здесь не зашиты; прогресс каждого аккаунта рисуется в его карточке.',
-  quotaUsed: 'израсходовано',
+  quotaUsed: 'осталось',
   quotaResets: 'Сброс',
   quotaNoReset: 'апстрим не сообщил время сброса',
   quotaUsedUnknown: 'апстрим не сообщил процент расхода',

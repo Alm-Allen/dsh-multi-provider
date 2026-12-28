@@ -36,7 +36,7 @@ export const dictionary: Record<AtpLocaleKey, string> = {
   quotaSession: '5 часов',
   quotaWeekly: 'Неделя',
   quotaMonthly: 'Месяц',
-  quotaUsedLabel: 'израсходовано {percent}%',
+  quotaUsedLabel: 'осталось {percent}%',
   quotaReset: 'сброс {time}',
   quotaTier: 'Тариф: {tier}',
   quotaError: 'Не удалось прочитать расход: {detail}',

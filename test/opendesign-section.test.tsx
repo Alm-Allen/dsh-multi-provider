@@ -416,9 +416,9 @@ describe('OpenDesignSection design plan windows', () => {
     const tracks = [...node.querySelectorAll<HTMLElement>('.dshod-meter-track')]
     expect(tracks).toHaveLength(2)
     expect(tracks.map((track) => track.getAttribute('role'))).toEqual(['progressbar', 'progressbar'])
-    expect(tracks.map((track) => track.getAttribute('aria-valuenow'))).toEqual(['10', '19'])
+    expect(tracks.map((track) => track.getAttribute('aria-valuenow'))).toEqual(['90', '81'])
     expect([...node.querySelectorAll<HTMLElement>('.dshod-meter-fill')].map((fill) => fill.style.width))
-      .toEqual(['10%', '19%'])
+      .toEqual(['90%', '81%'])
     // The window that states a reset says when; the one that does not stays quiet.
     const resets = [...node.querySelectorAll<HTMLElement>('.dshod-plan-resets')]
     expect(resets).toHaveLength(1)

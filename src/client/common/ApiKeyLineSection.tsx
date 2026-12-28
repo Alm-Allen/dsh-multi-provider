@@ -2,7 +2,7 @@ import { DetailHint, accountHelp, detailText } from './DetailHint.tsx'
 import React from 'react'
 import type { LineProxyProviderId } from '../../shared/contracts.ts'
 import { ContextWindowEditor } from './ContextWindowEditor.tsx'
-import { formatCapacity } from './format.ts'
+import { formatCapacity, remainingPercentFromUsed } from './format.ts'
 import { LineProxySection } from './LineProxySection.tsx'
 import { ModelChecklist } from './ModelChecklist.tsx'
 import type { ApiKeyLineConnectionBase, ApiKeyLineStatusBase } from './useApiKeyLineSection.ts'
@@ -140,17 +140,20 @@ export function ApiKeyQuotaCard(props: {
       {readable && pairConfigured === false && <div className="dsha-empty">{t.quotaMissing}</div>}
       {quota !== null && quota.windows.length > 0 && (
         <div className={`${prefix}-quota`}>
-          {quota.windows.map(window => (
-            <div className={`${prefix}-quota-row`} key={window.level}>
-              <span className="dsha-label">{window.level === 'session' ? t.quotaSession : window.level === 'weekly' ? t.quotaWeekly : t.quotaMonthly}</span>
-              <span className={`${prefix}-quota-bar`}>
-                <span className={`${prefix}-quota-fill`} data-level={quotaBarLevel(window.usedPercent)} style={{ width: Math.min(100, Math.max(0, window.usedPercent)) + '%' }} />
-              </span>
-              <span className={`${prefix}-quota-meta`}>
-                {[t.quotaUsedLabel.replace('{percent}', String(Math.round(window.usedPercent))), window.resetsAt === null ? '' : t.quotaReset.replace('{time}', new Date(window.resetsAt).toLocaleString())].filter(Boolean).join(' · ')}
-              </span>
-            </div>
-          ))}
+          {quota.windows.map(window => {
+            const remainingPercent = remainingPercentFromUsed(window.usedPercent)
+            return (
+              <div className={`${prefix}-quota-row`} key={window.level}>
+                <span className="dsha-label">{window.level === 'session' ? t.quotaSession : window.level === 'weekly' ? t.quotaWeekly : t.quotaMonthly}</span>
+                <span className={`${prefix}-quota-bar`}>
+                  <span className={`${prefix}-quota-fill`} data-level={quotaBarLevel(window.usedPercent)} style={{ width: remainingPercent + '%' }} />
+                </span>
+                <span className={`${prefix}-quota-meta`}>
+                  {[t.quotaUsedLabel.replace('{percent}', String(Math.round(remainingPercent))), window.resetsAt === null ? '' : t.quotaReset.replace('{time}', new Date(window.resetsAt).toLocaleString())].filter(Boolean).join(' · ')}
+                </span>
+              </div>
+            )
+          })}
         </div>
       )}
       {quota !== null && quota.tier !== null && <p className="dsha-muted">{t.quotaTier.replace('{tier}', quota.tier)}</p>}

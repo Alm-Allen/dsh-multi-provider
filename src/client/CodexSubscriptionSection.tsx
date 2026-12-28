@@ -1067,9 +1067,9 @@ export function QuotaBar({ label, window, t }: { label: string; window: QuotaWin
   const level = percent >= 95 ? 'danger' : percent >= 80 ? 'warning' : 'normal'
   const remaining = Math.max(0, 100 - percent)
   return <div className="dsh-codex-meter-wrap">
-    <div className="dsh-codex-meter-label"><span>{label}</span><strong>{formatPercent(percent)}</strong></div>
-    <div className={`dsh-codex-meter dsh-codex-meter-${level}`} role="progressbar" aria-label={`${label}: ${formatPercent(percent)} ${t('used')}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
-      <span style={{ width: `${Math.min(100, Math.max(0, percent))}%` }} />
+    <div className="dsh-codex-meter-label"><span>{label}</span><strong>{formatPercent(remaining)}</strong></div>
+    <div className={`dsh-codex-meter dsh-codex-meter-${level}`} role="progressbar" aria-label={`${label}: ${formatPercent(remaining)} ${t('remaining')}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={remaining}>
+      <span style={{ width: `${remaining}%` }} />
     </div>
     <div className="dsh-codex-meter-meta">
       <span>{percent >= 100 ? `${t('exhausted')} · ${formatPercent(remaining)} ${t('remaining')}` : `${formatPercent(percent)} ${t('used')} · ${formatPercent(remaining)} ${t('remaining')}`}</span>

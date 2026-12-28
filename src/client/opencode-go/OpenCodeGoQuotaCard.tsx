@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import type { PoolAccountQuotaDto, PoolAccountQuotaWindowDto } from '../../shared/account-pool-contracts.ts'
 import { formatAccountDate } from '../common/AccountPoolSection.tsx'
-import { formatPercent } from '../common/format.ts'
+import { formatPercent, remainingPercentFromUsed } from '../common/format.ts'
 import type { OpenCodeGoDict } from './locales.ts'
 
 interface Props {
@@ -43,6 +43,7 @@ export function OpenCodeGoQuotaCard({ quota, planName, lastUsedAt, labels: t }: 
   const rolling = windows.find(isRolling)
   const weekly = windows.find(isWeekly)
   const used = Math.max(0, Math.min(100, monthly.usedPercent))
+  const remaining = remainingPercentFromUsed(monthly.usedPercent)
   const resetAt = monthly.resetsAt
   return <div className="dsha-kq dshoc-quota">
     <div className="dsha-kq-head">
@@ -63,17 +64,17 @@ export function OpenCodeGoQuotaCard({ quota, planName, lastUsedAt, labels: t }: 
       </span>
     </div>
     <div className="dsha-kq-total">
-      <div className="dsha-kq-row"><span className="dsha-kq-label">{t.kqTotal}</span><span className="dsha-kq-value">{percent(used)} {t.kqUsedSuffix}</span></div>
-      <div className="dsha-kq-barwrap" tabIndex={0} aria-label={t.kqTotal + ' ' + percent(used)}>
-        <div className="dsha-kq-meter dsha-kq-meter--total"><span className="dsha-kq-seg dsha-kq-seg--recent" style={{ width: grown ? `${used}%` : '0%' }} /></div>
-        <span className="dsha-kq-tip" role="tooltip">{t.kqTip.replace('{pct}', percent(used))}</span>
+      <div className="dsha-kq-row"><span className="dsha-kq-label">{t.kqTotal}</span><span className="dsha-kq-value">{t.kqRest.replace('{pct}', percent(remaining))}</span></div>
+      <div className="dsha-kq-barwrap" tabIndex={0} aria-label={t.kqTotal + ' ' + percent(remaining)}>
+        <div className="dsha-kq-meter dsha-kq-meter--total"><span className="dsha-kq-seg dsha-kq-seg--recent" style={{ width: grown ? `${remaining}%` : '0%' }} /></div>
+        <span className="dsha-kq-tip" role="tooltip">{t.kqTip.replace('{pct}', percent(remaining))}</span>
       </div>
       <div className="dsha-kq-legend"><span className="dsha-kq-legend-item"><i className="dsha-kq-dot dsha-kq-dot--recent" />{t.kqUsed.replace('{pct}', percent(used))}</span><span className="dsha-kq-legend-item"><i className="dsha-kq-dot dsha-kq-dot--rest" />{t.kqRest.replace('{pct}', percent(100 - used))}</span>{resetAt !== null && resetAt !== undefined && <span className="dsha-kq-reset">{t.kqResetAfter.replace('{time}', formatAccountDate(resetAt))}</span>}</div>
     </div>
     <hr className="dsha-kq-sep" />
     {([rolling, weekly] as const).map((window, index) => window === undefined ? null : <div className="dsha-kq-window" key={index}>
-      <div className="dsha-kq-row"><span className="dsha-kq-window-label">{index === 0 ? t.kqWindow5h : t.kqWindowWeekly}</span><span className="dsha-kq-window-pct">{percent(window.usedPercent)}</span></div>
-      <div className="dsha-kq-meter"><span className={index === 0 ? 'dsha-kq-seg dsha-kq-seg--recent' : 'dsha-kq-seg dsha-kq-seg--cyan'} style={{ width: grown ? `${Math.max(0, Math.min(100, window.usedPercent))}%` : '0%' }} /></div>
+      <div className="dsha-kq-row"><span className="dsha-kq-window-label">{index === 0 ? t.kqWindow5h : t.kqWindowWeekly}</span><span className="dsha-kq-window-pct">{percent(remainingPercentFromUsed(window.usedPercent))}</span></div>
+      <div className="dsha-kq-meter"><span className={index === 0 ? 'dsha-kq-seg dsha-kq-seg--recent' : 'dsha-kq-seg dsha-kq-seg--cyan'} style={{ width: grown ? `${remainingPercentFromUsed(window.usedPercent)}%` : '0%' }} /></div>
       <div className="dsha-kq-window-meta"><span>{index === 0 ? t.kqRollingNote : t.kqWeeklyNote}</span><span>{window.resetsAt === null || window.resetsAt === undefined ? t.kqNoReset : t.kqResetAfter.replace('{time}', formatAccountDate(window.resetsAt))}</span></div>
     </div>)}
     <div className="dsha-kq-foot"><span>{lastUsedAt === undefined ? t.kqNoLastUsed : t.kqLastUsed.replace('{time}', formatAccountDate(lastUsedAt))}</span><span>{t.kqUpdated.replace('{time}', ago(t, quota.fetchedAt, now))}</span></div>

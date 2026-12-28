@@ -13,7 +13,7 @@ import {
 } from '../../shared/qianwen-token-plan-contracts.ts'
 import { ModelChecklist } from '../common/ModelChecklist.tsx'
 import { ContextWindowEditor } from '../common/ContextWindowEditor.tsx'
-import { formatCapacity } from '../common/format.ts'
+import { formatCapacity, remainingPercentFromUsed } from '../common/format.ts'
 import { LineProxySection } from '../common/LineProxySection.tsx'
 import { useLineDict } from '../common/line-locale.ts'
 import { formatQianwenCredit } from './quota-format.ts'
@@ -44,6 +44,9 @@ export function QianwenTokenPlanSection(props: QianwenSectionProps = {}): React.
   const models = status?.models ?? []
   const enabledModels = models.filter(model => model.enabled)
   const quota = view.quota
+  const quotaRemainingPercent = quota?.ok === true && quota.usedPercent !== null
+    ? remainingPercentFromUsed(quota.usedPercent)
+    : null
   const quotaOAuthLoggedIn = status?.quotaOAuthConfigured === true
     || view.loginState?.status === 'already' || view.loginState?.status === 'complete'
   return <div className="dsha-page dshqw-page" data-provider="qianwen-token-plan">
@@ -67,7 +70,7 @@ export function QianwenTokenPlanSection(props: QianwenSectionProps = {}): React.
         <h3>{t.quotaSection}</h3>
         <DetailHint>{[t.quotaDesc, t.quotaCliLoginDesc].join('\n\n')}</DetailHint>
         <div className="dsha-actions dshqw-quota-cli-login">
-          <button className="dsha-btn" disabled={busy !== null || view.loginState?.status === 'pending'} onClick={() => void view.startCliLogin(quotaOAuthLoggedIn)}>
+          <button className="dsha-btn dsha-btn-primary" disabled={busy !== null || view.loginState?.status === 'pending'} onClick={() => void view.startCliLogin(quotaOAuthLoggedIn)}>
             {busy === 'cli-login' ? t.quotaCliLoginStarting : quotaOAuthLoggedIn ? t.quotaCliLoginSwitch : t.quotaCliLogin}
           </button>
           {view.loginState?.status === 'pending' && view.loginState.authUrl !== undefined && <a className="dsha-btn" href={view.loginState.authUrl} target="_blank" rel="noreferrer">{t.quotaCliLoginOpen}</a>}
@@ -83,9 +86,9 @@ export function QianwenTokenPlanSection(props: QianwenSectionProps = {}): React.
           <strong className="dshqw-quota-remaining">{t.quotaRemaining.replace('{credits}', formatQianwenCredit(quota.remainingCredits) ?? '—')}</strong>
           {quota.totalCredits !== null && <span className="dsha-muted">{t.quotaTotal.replace('{credits}', formatQianwenCredit(quota.totalCredits) ?? quota.totalCredits)}</span>}
         </div>
-        {quota.usedPercent !== null && <div className="dshqw-quota-meter">
-          <span className="dshqw-quota-bar"><span className="dshqw-quota-fill" style={{ width: Math.min(100, Math.max(0, quota.usedPercent)) + '%' }} /></span>
-          <span>{t.quotaUsed.replace('{percent}', quotaPercentText(quota.usedPercent))}</span>
+        {quotaRemainingPercent !== null && <div className="dshqw-quota-meter">
+          <span className="dshqw-quota-bar"><span className="dshqw-quota-fill" style={{ width: quotaRemainingPercent + '%' }} /></span>
+          <span>{t.quotaUsed.replace('{percent}', quotaPercentText(quotaRemainingPercent))}</span>
         </div>}
         <div className="dshqw-quota-meta">
           {quota.planName !== null && <span>{t.quotaPlan.replace('{plan}', quota.planName)}</span>}

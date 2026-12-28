@@ -19,9 +19,10 @@ describe('quota UI', () => {
       t={t}
     />)
     expect(html).toContain('role="progressbar"')
-    expect(html).toContain(`aria-valuenow="${usedPercent}"`)
+    expect(html).toContain(`aria-valuenow="${100 - usedPercent}"`)
     expect(html).toContain(`dsh-codex-meter-${level}`)
     expect(html).toContain(`${100 - usedPercent}% 剩余`)
+    expect(html).toContain(`<strong>${100 - usedPercent}%</strong>`)
     if (usedPercent === 100) expect(html).toContain('额度已用尽')
   })
 

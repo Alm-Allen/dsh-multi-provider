@@ -272,16 +272,16 @@ function UsageCard(props: { entry: OpenDesignUsageAccountDto; labels: typeof zh 
                       </span>
                     )}
                   </div>
-                  {window.used !== null && (
+                  {window.remaining !== null && (
                     <span
                       className="dshod-meter-track"
                       role="progressbar"
-                      aria-label={`${window.name} · ${labels.usageWindowUsed.replace('{used}', formatDecimal(window.used))}`}
+                      aria-label={`${window.name} · ${labels.usageWindowRemaining.replace('{remaining}', formatDecimal(window.remaining))}`}
                       aria-valuemin={0}
                       aria-valuemax={100}
-                      aria-valuenow={window.used}
+                      aria-valuenow={window.remaining}
                     >
-                      <i className="dshod-meter-fill" style={{ width: `${clampPercent(window.used)}%` }} />
+                      <i className="dshod-meter-fill" style={{ width: `${clampPercent(window.remaining)}%` }} />
                     </span>
                   )}
                   {window.resetsAt !== null && (
@@ -703,7 +703,7 @@ const refreshUsage = useCallback(() => {
             )
           }}
           renderLoginActions={() => (
-            <div className="dsha-account-add-actions" style={{ display: 'flex', gap: 8 }}>
+            <div className="dsha-account-add-actions">
               <button
                 className="dsha-btn dsha-btn-primary"
                 disabled={busyAny || loginFlow?.status === 'pending'}

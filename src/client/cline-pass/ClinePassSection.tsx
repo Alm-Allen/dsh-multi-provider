@@ -475,7 +475,7 @@ export function ClinePassSection(props: Props): React.ReactElement {
             <span>{account.authKind === 'oauth' ? t.oauthAccount : t.apiKeyAccount}</span>
           )}
           renderLoginActions={() => (
-            <div className="dsha-account-add-actions" style={{ display: 'flex', gap: 8 }}>
+            <div className="dsha-account-add-actions">
               <button
                 className="dsha-btn dsha-btn-primary"
                 disabled={busyAny || loginFlow?.status === 'pending'}

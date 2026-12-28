@@ -13,7 +13,7 @@
  *   1. **能力只画契约里的字段**：图片输入、思考档位、上下文窗口、输出预算全部来自
  *      DTO 字段（`supportsImages` / `reasoningEfforts` / `contextWindow` /
  *      `defaultMaxTokens`），客户端不按模型名推断任何一项；同一事实只呈现一次；
- *   2. **额度画占用环加绝对量，缓存画 token 维度**：额度是三只桶的总量/已用/剩余（上游自述的
+ *   2. **额度画剩余比例环加绝对量，缓存画 token 维度**：额度是三只桶的总量/已用/剩余（上游自述的
  *      单位），缺桶不画；缓存只有读入/写入/样本，没数据就是占位符；单价未公开，
  *      整页不出现任何金额。
  *
@@ -35,7 +35,7 @@ import { ContextWindowEditor } from '../common/ContextWindowEditor.tsx'
 import { formatModelDisplayName } from '../../shared/model-display-name.ts'
 import { formatEffortName } from '../../shared/effort-display-name.ts'
 import { ModelChecklist } from '../common/ModelChecklist.tsx'
-import { formatCapacity, formatDate, formatTokenCount } from '../common/format.ts'
+import { formatCapacity, formatDate, formatTokenCount, remainingPercentFromUsed } from '../common/format.ts'
 import { adoptReasonText, quotaBucketText, regionText, zh, type QoderLocaleKey, NS_QODER } from './locales.ts'
 import { useQoderSection, type QoderSectionProps } from './useQoderSection.ts'
 import { useLineDict } from '../common/line-locale.ts'
@@ -111,29 +111,30 @@ function QoderAccountQuota({ snapshot, t }: { snapshot: QoderQuotaSnapshotDto | 
           {snapshot.buckets.map((bucket, index) => {
             const label = quotaBucketText(bucket.kind, t)
             const usedRatio = bucketUsedRatio(bucket)
+            const remainingRatio = usedRatio === null ? null : remainingPercentFromUsed(usedRatio * 100) / 100
             return (
               <div className="dshq-quota-row" data-level={quotaLevel(usedRatio, snapshot.quotaExceeded)} key={bucket.kind + ':' + index}>
-                {usedRatio !== null && (
+                {remainingRatio !== null && (
                   <span
                     className="dshq-quota-meter"
                     role="progressbar"
                     aria-valuemin={0}
                     aria-valuemax={100}
-                    aria-valuenow={Math.round(usedRatio * 100)}
-                    aria-label={label + ': ' + t.quotaUsed + ' ' + percentText(usedRatio)}
+                    aria-valuenow={Math.round(remainingRatio * 100)}
+                    aria-label={label + ': ' + t.quotaRemaining + ' ' + percentText(remainingRatio)}
                   >
                     <svg className="dshq-quota-ring" viewBox="0 0 20 20" aria-hidden="true" focusable="false">
                       <circle className="dshq-quota-ring-track" cx="10" cy="10" r="8" />
-                      {usedRatio > 0 && (
+                      {remainingRatio > 0 && (
                         <circle
                           className="dshq-quota-ring-fill"
                           cx="10" cy="10" r="8"
                           transform="rotate(-90 10 10)"
-                          strokeDasharray={`${QODER_QUOTA_RING_CIRCUMFERENCE * usedRatio} ${QODER_QUOTA_RING_CIRCUMFERENCE}`}
+                          strokeDasharray={`${QODER_QUOTA_RING_CIRCUMFERENCE * remainingRatio} ${QODER_QUOTA_RING_CIRCUMFERENCE}`}
                         />
                       )}
                     </svg>
-                    <span className="dshq-quota-percent">{percentText(usedRatio)}</span>
+                    <span className="dshq-quota-percent">{percentText(remainingRatio)}</span>
                   </span>
                 )}
                 <span className="dshq-quota-name">{label}</span>

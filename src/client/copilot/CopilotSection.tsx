@@ -166,9 +166,13 @@ export function CopilotSection(props: CopilotSectionProps = {}): React.JSX.Eleme
       busy={busy}
       labels={t}
       onLogin={() => void startSignIn()}
-      renderLoginActions={() => pending
-        ? <button className="dsha-btn" disabled={busy !== null} onClick={() => void cancelSignIn()}>{t.cancelSignIn}</button>
-        : <button className="dsha-btn dsha-btn-primary" disabled={busy !== null} onClick={() => void startSignIn()}>{busy === 'login' ? t.signInPending : t.signIn}</button>}
+      renderLoginActions={() => (
+        <div className="dsha-account-add-actions">
+          {pending
+            ? <button className="dsha-btn" disabled={busy !== null} onClick={() => void cancelSignIn()}>{t.cancelSignIn}</button>
+            : <button className="dsha-btn dsha-btn-primary" disabled={busy !== null} onClick={() => void startSignIn()}>{busy === 'login' ? t.signInPending : t.signIn}</button>}
+        </div>
+      )}
       renderDetails={() => <span>{t.authMethod}: {t.authMethodOauth}</span>}
       onSetPrimary={(accountId) => void accountAction('set-primary', accountId)}
       onDelete={(accountId) => void accountAction('delete', accountId)}

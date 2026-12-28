@@ -54,7 +54,7 @@ export const BASE_LINE_RU = {
   quotaRefreshing: 'Обновление…',
   quotaSection: 'Расход и квота',
   quotaSession: '5 часов',
-  quotaUsedLabel: 'израсходовано {percent}%',
+  quotaUsedLabel: 'осталось {percent}%',
   quotaWeekly: 'Неделя',
   refreshCatalog: 'Обновить каталог',
   refreshQuota: 'Обновить расход',

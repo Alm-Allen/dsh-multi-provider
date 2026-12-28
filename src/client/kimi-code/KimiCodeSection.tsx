@@ -619,7 +619,7 @@ export function KimiCodeSection({ onModelChange, loadModelDirectory }: Props): R
         // Two ways in, side by side in the heading: the device code (primary)
         // and a membership API key. The key field itself opens below the list.
         renderLoginActions={() => (
-          <div className="dsha-account-add-actions dshkc-login-actions">
+          <div className="dsha-account-add-actions">
             <button className="dsha-btn dsha-btn-primary" disabled={busy !== null} onClick={() => void handleLogin()}>
               {loginPending ? t.waitingAuthorization : busy === 'login' ? t.requestingCode : t.addAccount}
             </button>

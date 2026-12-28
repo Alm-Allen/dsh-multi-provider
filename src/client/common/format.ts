@@ -75,6 +75,12 @@ export function formatPercent(value: number, digits = 2): string {
   return String(Math.round(value * factor) / factor)
 }
 
+/** Turn an upstream 0-100 used share into the 0-100 remaining share a quota bar shows. */
+export function remainingPercentFromUsed(usedPercent: number): number {
+  if (!Number.isFinite(usedPercent)) return 0
+  return 100 - Math.min(100, Math.max(0, usedPercent))
+}
+
 /** A stamp in the reader's own locale, or an em dash when there is none. */
 export function formatDate(ms?: number | null): string {
   if (ms === undefined || ms === null || !Number.isFinite(ms) || ms <= 0) return '—'

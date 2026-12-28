@@ -17,7 +17,7 @@ import { AccountPoolSection } from '../common/AccountPoolSection.tsx'
 import { ContextWindowEditor } from '../common/ContextWindowEditor.tsx'
 import { ModelChecklist } from '../common/ModelChecklist.tsx'
 import { formatEffortName } from '../../shared/effort-display-name.ts'
-import { formatCapacity, formatDate } from '../common/format.ts'
+import { formatCapacity, formatDate, remainingPercentFromUsed } from '../common/format.ts'
 import { LineProxySection } from '../common/LineProxySection.tsx'
 import {
   fallbackTranslate,
@@ -366,7 +366,7 @@ export function MinimaxCodeSection({ onModelChange }: MinimaxCodeSectionProps): 
               <div className="dsha-quota-title">
                 <strong>{quota.label}</strong>
                 {quota.usedPercent !== undefined && (
-                  <span>{t('quotaUsedShare').replace('{percent}', String(Math.round(quota.usedPercent)))}</span>
+                  <span>{t('quotaUsedShare').replace('{percent}', String(Math.round(remainingPercentFromUsed(quota.usedPercent))))}</span>
                 )}
               </div>
               {/* The per-window rows are gone: each window's remaining share, its

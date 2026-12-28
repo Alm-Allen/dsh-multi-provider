@@ -196,9 +196,11 @@ export function AccountPoolSection<TAccount extends PoolAccountSummaryDto = Pool
         )}
         {props.description && <DetailHint>{props.description}</DetailHint>}
         {props.renderLoginActions !== undefined ? props.renderLoginActions() : (
-          <button className="dsha-btn dsha-btn-primary" disabled={props.busy !== null} onClick={props.onLogin}>
-            {props.loginBusyLabel || t.addAccount}
-          </button>
+          <div className="dsha-account-add-actions">
+            <button className="dsha-btn dsha-btn-primary" disabled={props.busy !== null} onClick={props.onLogin}>
+              {props.loginBusyLabel || t.addAccount}
+            </button>
+          </div>
         )}
       </div>
 

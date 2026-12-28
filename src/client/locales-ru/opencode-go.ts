@@ -55,7 +55,7 @@ export const dictionary: OpenCodeGoDict = {
   planUnknown: 'OpenCode Go',
   kqTotal: 'Общая месячная квота',
   kqUsedSuffix: 'использовано',
-  kqTip: 'Израсходовано {pct} месячной квоты',
+  kqTip: 'Осталось {pct} месячной квоты',
   kqUsed: 'Использовано {pct}',
   kqRest: 'Осталось {pct}',
   kqResetAfter: 'Сброс: {time}',

@@ -8,7 +8,7 @@
  * round the result, at most two decimals, no trailing zeros.
  */
 import { describe, expect, it } from 'vitest'
-import { formatPercent } from '../src/client/common/format.ts'
+import { formatPercent, remainingPercentFromUsed } from '../src/client/common/format.ts'
 
 describe('formatPercent', () => {
   it('turns the remainder of a two-decimal share into the number a person reads', () => {
@@ -36,5 +36,19 @@ describe('formatPercent', () => {
   it('reports an unusable number as zero rather than as NaN', () => {
     expect(formatPercent(Number.NaN)).toBe('0')
     expect(formatPercent(Number.POSITIVE_INFINITY)).toBe('0')
+  })
+})
+
+describe('remainingPercentFromUsed', () => {
+  it('shows the unused share for a used percentage and clamps at both ends', () => {
+    expect(remainingPercentFromUsed(16.2)).toBe(83.8)
+    expect(remainingPercentFromUsed(0)).toBe(100)
+    expect(remainingPercentFromUsed(100)).toBe(0)
+    expect(remainingPercentFromUsed(120)).toBe(0)
+    expect(remainingPercentFromUsed(-3)).toBe(100)
+  })
+
+  it('treats a missing number as unused rather than as NaN', () => {
+    expect(remainingPercentFromUsed(Number.NaN)).toBe(0)
   })
 })

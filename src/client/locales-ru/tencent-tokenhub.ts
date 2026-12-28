@@ -38,7 +38,7 @@ export const dictionary: Record<TokenHubLocaleKey, string> = {
   quotaWeekly: 'Неделя',
   quotaMonthly: 'Месяц',
   quotaTier: 'Уровень тарифа: {tier}',
-  quotaUsedLabel: 'израсходовано {percent}%',
+  quotaUsedLabel: 'осталось {percent}%',
   secretKeySection: 'SecretKey аккаунта (необязательно)',
   secretKeyDesc: 'Нужен только для чтения расхода тарифа enterprise и хранится в шифрованном хранилище хоста; запросы вывода несут ключ тарифа выше.',
   secretId: 'SecretKey ID',

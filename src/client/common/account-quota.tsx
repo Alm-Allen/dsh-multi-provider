@@ -15,6 +15,7 @@
  */
 import type { PoolAccountQuotaDto, PoolAccountQuotaWindowDto } from '../../shared/account-pool-contracts.ts'
 import { formatPoolLabel, type AccountPoolLabels } from './account-pool-labels.ts'
+import { remainingPercentFromUsed } from './format.ts'
 
 /** The label keys this block needs, all of them already on every tab's set. */
 export type AccountQuotaLabels = Pick<
@@ -126,23 +127,24 @@ export function AccountQuota(props: {
     {quota.windows.length === 0
       ? <span className="dsha-account-quota-empty">{labels.quotaNone}</span>
       : quota.windows.map((window, index) => {
-        const percent = Number.isFinite(window.usedPercent) ? window.usedPercent : 0
+        const usedPercent = Number.isFinite(window.usedPercent) ? window.usedPercent : 0
+        const remainingPercent = remainingPercentFromUsed(usedPercent)
         const label = quotaWindowLabel(window, labels)
         const reset = formatQuotaReset(window.resetsAt, now)
-        return <div key={`${label}:${index}`} className="dsha-account-quota-row" data-level={levelFor(percent)}>
+        return <div key={`${label}:${index}`} className="dsha-account-quota-row" data-level={levelFor(usedPercent)}>
           <span className="dsha-account-quota-name" title={label}>{label}</span>
           <span
             className="dsha-account-quota-track"
             role="progressbar"
-            aria-label={`${label}: ${formatQuotaPercent(percent)} ${labels.quotaUsed}`}
+            aria-label={`${label}: ${formatQuotaPercent(remainingPercent)} ${labels.quotaUsed}`}
             aria-valuemin={0}
             aria-valuemax={100}
-            aria-valuenow={percent}
+            aria-valuenow={remainingPercent}
           >
-            <i className="dsha-account-quota-fill" style={{ width: `${Math.min(100, Math.max(0, percent))}%` }} />
+            <i className="dsha-account-quota-fill" style={{ width: `${remainingPercent}%` }} />
           </span>
           <span className="dsha-account-quota-value">
-            {percent >= 100 ? labels.quotaExhausted : formatQuotaPercent(percent)}
+            {remainingPercent <= 0 ? labels.quotaExhausted : formatQuotaPercent(remainingPercent)}
           </span>
           <span className="dsha-account-quota-meta">{reset === '—' ? '—' : `${labels.quotaResets} ${reset}`}</span>
         </div>

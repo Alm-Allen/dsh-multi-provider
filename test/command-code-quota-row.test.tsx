@@ -129,7 +129,7 @@ describe('Command Code quota rendering', () => {
     const rows = container.querySelectorAll<HTMLElement>('.dsha-account-quota-row')
     expect(rows).toHaveLength(1)
     const bar = rows[0]!.querySelector<HTMLElement>('[role="progressbar"]')
-    expect(bar?.getAttribute('aria-valuenow')).toBe('40')
+    expect(bar?.getAttribute('aria-valuenow')).toBe('60')
     expect(rows[0]!.textContent).toContain('5 小时')
     // The account that was never read says so, instead of showing 0%.
     expect(container.textContent).toContain(accountPoolZh.quotaNone)

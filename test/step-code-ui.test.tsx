@@ -266,7 +266,7 @@ describe('Step Code 设置卡片', () => {
     const windowedQuotaGroup = groupOf(windowed.node, zh.quotaSection)
     expect(windowedQuotaGroup.textContent).toContain(zh.quotaKindWindowed)
     const windowBar = windowedQuotaGroup.querySelector('[role="progressbar"]')
-    expect(windowBar?.getAttribute('aria-valuenow')).toBe('42')
+    expect(windowBar?.getAttribute('aria-valuenow')).toBe('58')
     // 没给百分比的窗口说「上游没给已用百分比」，不是 0%。
     expect(windowedQuotaGroup.textContent).toContain(zh.quotaUsedUnknown)
     // 老式套餐没有桶，绝不画桶那一套。

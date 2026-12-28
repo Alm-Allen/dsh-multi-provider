@@ -5,11 +5,11 @@
  * 换掉的只是额度那一块：档位名用 Georgia 字标，右侧压一条五线谱，音符按档位换成对应的插图。
  *
  * 只有一条进度条，按 Kimi 自己的额度结构折算：7 天额度是 5 个 5 小时额度，月额度是 25 个，
- * 所以「近 5 小时用掉多少」折进大窗口之后是 `5小时% ÷ 5`（月额度则 ÷ 25）。条子上蓝色那一截
- * 就是这段最近的消耗，深色那一截是除此之外的已用，底槽是剩下的。
+ * 所以「近 5 小时还剩多少」折进大窗口之后是 `5小时剩余% ÷ 5`（月额度则 ÷ 25）。条子上蓝色那一截
+ * 就是这段最近的剩余，深色那一截是除此之外的剩余。
  *
  * 大窗口的取法：有月额度就用月额度，否则用 7 天；只有 5 小时一条线的账号就直接以它为准。
- * 接口给的是「已用比例」，各窗口各自算各自的，不能相加。
+ * 接口给的是「已用比例」，显示时换算成剩余比例；各窗口各自算各自的，不能相加。
  */
 import React, { useEffect, useRef, useState } from 'react'
 import type { PoolAccountQuotaDto, PoolAccountQuotaWindowDto } from '../../shared/account-pool-contracts.ts'
@@ -110,8 +110,8 @@ export function KimiQuotaCard(props: KimiQuotaCardProps): React.ReactElement {
   const planName = (props.planName ?? '').trim()
   const art = STAFF_ART[artKeyFor(planName)]
 
-  const used = (window: PoolAccountQuotaWindowDto | null): number =>
-    window !== null && Number.isFinite(window.usedPercent) ? window.usedPercent : 0
+  const remaining = (window: PoolAccountQuotaWindowDto | null): number =>
+    window !== null && Number.isFinite(window.usedPercent) ? Math.max(0, Math.min(100, 100 - window.usedPercent)) : 0
 
   const shortWindow = windows.find(isShortWindow) ?? null
   const monthlyWindow = windows.find(isMonthlyPool) ?? null
@@ -129,10 +129,10 @@ export function KimiQuotaCard(props: KimiQuotaCardProps): React.ReactElement {
     ? t.kqTotal
     : weekWindow !== null ? t.kqWindow7d : t.kqWindow5h
 
-  const totalPercent = Math.min(100, used(carrier))
-  // 近 5 小时的消耗折进大窗口；它不会超过大窗口已用的部分（5 小时本来就包含在 7 天里）。
+  const totalPercent = Math.min(100, remaining(carrier))
+  // 近 5 小时的剩余折进大窗口；它不会超过大窗口剩余的部分（5 小时本来就包含在 7 天里）。
   // 两截都收到两位小数，否则 18 − 17.8 会以 0.1999999999999993 的形式量进宽度里。
-  const recentPercent = Math.round(Math.min(totalPercent, used(shortWindow) / factor) * 100) / 100
+  const recentPercent = Math.round(Math.min(totalPercent, remaining(shortWindow) / factor) * 100) / 100
   const restPercent = Math.round(Math.max(0, totalPercent - recentPercent) * 100) / 100
 
   const resetAt = carrier !== null && typeof carrier.resetsAt === 'number' && Number.isFinite(carrier.resetsAt)
@@ -166,9 +166,9 @@ export function KimiQuotaCard(props: KimiQuotaCardProps): React.ReactElement {
   }, [shortReset])
 
   // 提示条挂在这条进度条上，而不是挂在卡片边上：它说的是这条条子的数字，
-  // 所以压在「已用」那一段的末端——原先固定右对齐，箭头落在 41% 满的条子的
+  // 所以压在剩余那一段的末端——原先固定右对齐，箭头落在 41% 满的条子的
   // 92% 处，指向哪里都不对。靠近两端时半截气泡会跑出卡片，于是按气泡宽度
-  // 往回收；箭头不跟着回，它单独挪到「已用段末端」在气泡里的位置，所以哪怕
+  // 往回收；箭头不跟着回，它单独挪到「剩余段末端」在气泡里的位置，所以哪怕
   // 气泡被推回来，指的还是那个数字所在的地方。
   const tipPercent = Math.max(0, Math.min(100, totalPercent))
   const barRef = useRef<HTMLDivElement | null>(null)
@@ -267,7 +267,7 @@ export function KimiQuotaCard(props: KimiQuotaCardProps): React.ReactElement {
             {shortWindow !== null && (
               <span className="dsha-kq-legend-item">
                 <i className="dsha-kq-dot dsha-kq-dot--recent" />
-                {t.kqShortWindow.replace('{pct}', percentText(used(shortWindow)))}
+                {t.kqShortWindow.replace('{pct}', percentText(remaining(shortWindow)))}
                 {shortReset !== null && (
                   <span className="dsha-kq-legend-note">
                     {shortReset > clock

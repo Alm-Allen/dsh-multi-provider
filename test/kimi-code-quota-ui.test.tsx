@@ -137,7 +137,7 @@ describe('kimi-code quota, drawn in the account rows', () => {
     // Only a 5-hour window is on the wire, so the headline names that window
     // rather than claiming to be a whole-period total.
     expect(kq.querySelector('.dsha-kq-label')?.textContent).toBe(zh.kqWindow5h)
-    expect(kq.querySelector('.dsha-kq-value')?.textContent).toBe('42%')
+    expect(kq.querySelector('.dsha-kq-value')?.textContent).toBe('58%')
 
     // With only a 5-hour window there is nothing to divide into, so the whole
     // consumed share is the recent one.
@@ -145,7 +145,7 @@ describe('kimi-code quota, drawn in the account rows', () => {
     // carried alongside it, so the transition has somewhere to start.
     const recent = kq.querySelector<HTMLElement>('.dsha-kq-seg--recent')!
     const rest = kq.querySelector<HTMLElement>('.dsha-kq-seg--rest')!
-    expect(recent.dataset.target).toBe('42')
+    expect(recent.dataset.target).toBe('58')
     expect(rest.dataset.target).toBe('0')
     expect(recent.style.width).toBe('0%')
 
@@ -185,12 +185,12 @@ describe('kimi-code quota, drawn in the account rows', () => {
 
     // The bar IS the 7-day window here, so it says so.
     expect(kq.querySelector('.dsha-kq-label')?.textContent).toBe(zh.kqWindow7d)
-    expect(kq.querySelector('.dsha-kq-value')?.textContent).toBe('18%')
-    expect(kq.querySelector<HTMLElement>('.dsha-kq-seg--recent')!.dataset.target).toBe('17.8')
-    expect(kq.querySelector<HTMLElement>('.dsha-kq-seg--rest')!.dataset.target).toBe('0.2')
+    expect(kq.querySelector('.dsha-kq-value')?.textContent).toBe('82%')
+    expect(kq.querySelector<HTMLElement>('.dsha-kq-seg--recent')!.dataset.target).toBe('2.2')
+    expect(kq.querySelector<HTMLElement>('.dsha-kq-seg--rest')!.dataset.target).toBe('79.8')
     // The blue item names the window it stands for, keeps the wire's own
     // percentage, and counts down to that window's own reset.
-    expect(kq.textContent).toContain(zh.kqShortWindow.replace('{pct}', '89%'))
+    expect(kq.textContent).toContain(zh.kqShortWindow.replace('{pct}', '11%'))
     expect(kq.textContent).toContain('后重置')
     expect(kq.textContent).toContain(zh.kqRestUsed)
 
@@ -252,7 +252,7 @@ describe('kimi-code quota tip placement', () => {
     const tip = node.querySelector<HTMLElement>('.dsha-kq-tip')!
 
     // The card reads 42% used, and 42% is what the bubble hangs over.
-    expect(wrap.style.getPropertyValue('--kq-tip-x')).toBe('42%')
+    expect(wrap.style.getPropertyValue('--kq-tip-x')).toBe('58%')
     // jsdom lays nothing out, so the clamp is a no-op rather than a NaN.
     expect(tip.style.getPropertyValue('--kq-tip-shift')).toBe('0px')
   })

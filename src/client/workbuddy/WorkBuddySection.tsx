@@ -198,7 +198,7 @@ function workBuddyBalanceLevel(usedRatio: number): 'normal' | 'warning' | 'dange
   return 'normal'
 }
 
-/** 账号卡余额：只显示该账号最近快照的 remainingCredits，有总额时配一枚 chat-ux 同形占用环。 */
+/** 账号卡余额：只显示该账号最近快照的 remainingCredits，有总额时配一枚 chat-ux 同形的剩余比例环。 */
 function WorkBuddyAccountBalance({ snapshot, t }: { snapshot: WorkBuddyAccountQuota | undefined; t: typeof zh }): React.JSX.Element | null {
   if (snapshot === undefined || snapshot.remainingCredits === null) return null
   const text = formatWorkBuddyCreditBalance(snapshot.remainingCredits)
@@ -210,30 +210,31 @@ function WorkBuddyAccountBalance({ snapshot, t }: { snapshot: WorkBuddyAccountQu
     usedRatio = (snapshot.totalCredits - snapshot.remainingCredits) / snapshot.totalCredits
   }
   if (usedRatio !== null) usedRatio = Math.max(0, Math.min(1, usedRatio))
+  const remainingRatio = usedRatio === null ? null : 1 - usedRatio
   const level = usedRatio === null ? undefined : workBuddyBalanceLevel(usedRatio)
   return (
     <div className="dsh-wb-account-balance" data-level={level}>
-      {usedRatio !== null && (
+      {remainingRatio !== null && (
         <span
           className="dsh-wb-account-balance-meter"
           role="progressbar"
           aria-valuemin={0}
           aria-valuemax={100}
-          aria-valuenow={Math.round(usedRatio * 100)}
-          aria-label={t.accountBalance + ' ' + text + ' ' + t.credits + ' · ' + formatQuotaPercent(usedRatio * 100)}
+          aria-valuenow={Math.round(remainingRatio * 100)}
+          aria-label={t.accountBalance + ' ' + text + ' ' + t.credits + ' · ' + formatQuotaPercent(remainingRatio * 100)}
         >
           <svg className="dsh-wb-account-balance-ring" viewBox="0 0 20 20" aria-hidden="true" focusable="false">
             <circle className="dsh-wb-account-balance-ring-track" cx="10" cy="10" r="8" />
-            {usedRatio > 0 && (
+            {remainingRatio > 0 && (
               <circle
                 className="dsh-wb-account-balance-ring-fill"
                 cx="10" cy="10" r="8"
                 transform="rotate(-90 10 10)"
-                strokeDasharray={`${WORKBUDDY_BALANCE_RING_CIRCUMFERENCE * usedRatio} ${WORKBUDDY_BALANCE_RING_CIRCUMFERENCE}`}
+                strokeDasharray={`${WORKBUDDY_BALANCE_RING_CIRCUMFERENCE * remainingRatio} ${WORKBUDDY_BALANCE_RING_CIRCUMFERENCE}`}
               />
             )}
           </svg>
-          <span className="dsh-wb-account-balance-percent">{formatQuotaPercent(usedRatio * 100)}</span>
+          <span className="dsh-wb-account-balance-percent">{formatQuotaPercent(remainingRatio * 100)}</span>
         </span>
       )}
       <span className="dsh-wb-account-balance-label">{t.accountBalance}</span>

@@ -192,8 +192,8 @@ describe('client registration', () => {
       // The progress bar is drawn inside the account it belongs to…
       const row = container.querySelector('.dsha-account-card .dsha-account-quota-row')
       expect(row).not.toBeNull()
-      expect(row!.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('42')
-      expect(row!.textContent).toContain('42%')
+      expect(row!.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('58')
+      expect(row!.textContent).toContain('58%')
       // …the account nobody has read says exactly that…
       expect(container.textContent).toContain(zh.quotaNone)
       // …and the page-level block keeps the facts and says whose they are.

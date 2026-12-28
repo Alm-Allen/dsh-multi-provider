@@ -42,7 +42,7 @@ export const accountPoolRu: AccountPoolLabels = {
   quotaResets: 'Сброс',
   quotaExhausted: 'Исчерпано',
   quotaWindow: 'Окно лимита',
-  quotaUsed: 'использовано',
+  quotaUsed: 'осталось',
   quotaFactsScope: 'Это данные текущего аккаунта; прогресс каждого аккаунта виден на его карточке выше.',
   composerLabel: 'Квота',
 }

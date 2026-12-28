@@ -84,7 +84,7 @@ export const dictionary: Record<GrokLocaleKey, string> = {
   quotaUnavailable: 'Квота подписки Grok Build читается по возможности через прокси CLI; при недоступности или отсутствии полей значение остаётся неизвестным.',
   quotaRefresh: 'Обновить квоту',
   quotaRefreshing: 'Чтение…',
-  quotaUsed: 'Израсходовано',
+  quotaUsed: 'Осталось',
   quotaResets: 'Сброс квоты',
   quotaPlan: 'Тариф',
   quotaUnknown: 'Квота подписки ещё не прочитана; нажмите «Обновить квоту». Без процента от апстрима 0% не показывается.',

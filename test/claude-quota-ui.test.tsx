@@ -124,7 +124,7 @@ describe('claude quota, drawn in the account rows', () => {
     const without = cards.find((card) => card.querySelector('.dsha-account-title')?.textContent === 'second@example.com')!
 
     const bar = withQuota.querySelector('[role="progressbar"]')!
-    expect(bar.getAttribute('aria-valuenow')).toBe('42')
+    expect(bar.getAttribute('aria-valuenow')).toBe('58')
     expect(bar.getAttribute('aria-label')).toContain(accountPoolZh.quotaUsed)
     expect(withQuota.querySelector('.dsha-account-quota-name')?.textContent).toBe('5-hour')
 

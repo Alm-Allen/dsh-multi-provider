@@ -137,7 +137,9 @@ describe('Qwen Token Plan settings UI', () => {
     expect(card?.getAttribute('data-quota-source')).toBe('cli')
     expect(card?.textContent).toContain('剩余额度 52821.31 Credits')
     expect(card?.textContent).toContain('总额度 63028.85 Credits')
-    expect(card?.textContent).toContain('已用 16.2%')
+    expect(card?.textContent).toContain('剩余 83.8%')
+    expect(card?.textContent).not.toContain('已用 16.2%')
+    expect(card?.querySelector<HTMLElement>('.dshqw-quota-fill')?.style.width).toBe('83.8%')
     expect(card?.textContent).not.toContain('来源：')
   })
   it('shows the official account failure instead of a fake zero balance', async () => {
@@ -153,6 +155,7 @@ describe('Qwen Token Plan settings UI', () => {
     expect(section.querySelector('select, input')).toBeNull()
     expect(section.textContent).not.toMatch(/Cookie|余额查询来源/)
     expect(section.textContent).toContain('切换 Qwen 账号')
+    expect([...section.querySelectorAll<HTMLButtonElement>('button')].find(item => item.textContent === '切换 Qwen 账号')?.classList.contains('dsha-btn-primary')).toBe(true)
     expect(section.textContent).toContain('刷新余额')
   })
   it('starts the built-in official Qwen device login and exposes the verification link', async () => {

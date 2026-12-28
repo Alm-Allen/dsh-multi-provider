@@ -13,7 +13,7 @@ import {
 } from '../../shared/volcengine-ark-contracts.ts'
 import { ModelChecklist } from '../common/ModelChecklist.tsx'
 import { ContextWindowEditor } from '../common/ContextWindowEditor.tsx'
-import { formatCapacity } from '../common/format.ts'
+import { formatCapacity, remainingPercentFromUsed } from '../common/format.ts'
 import { useLineDict } from '../common/line-locale.ts'
 import { LineProxySection } from '../common/LineProxySection.tsx'
 import { NS_ARK, zh, type ArkLocaleKey } from './locales.ts'
@@ -70,11 +70,14 @@ export function VolcengineArkSection(props: ArkSectionProps = {}): React.JSX.Ele
       </div>
       {status?.accessKeyConfigured === false && <div className="dsha-empty">{t.quotaMissing}</div>}
       {quota !== null && quota.windows.length > 0 && <div className="dshark-quota">
-        {quota.windows.map(window => <div className="dshark-quota-row" key={window.level}>
-          <span className="dsha-label">{windowLabel(window, t)}</span>
-          <span className="dshark-quota-bar"><span className="dshark-quota-fill" data-level={quotaLevelOf(window.usedPercent)} style={{ width: Math.min(100, Math.max(0, window.usedPercent)) + '%' }} /></span>
-          <span className="dshark-quota-meta">{[t.quotaUsedLabel.replace('{percent}', String(Math.round(window.usedPercent))), window.resetsAt === null ? '' : t.quotaReset.replace('{time}', new Date(window.resetsAt).toLocaleString())].filter(Boolean).join(' · ')}</span>
-        </div>)}
+        {quota.windows.map(window => {
+          const remainingPercent = remainingPercentFromUsed(window.usedPercent)
+          return <div className="dshark-quota-row" key={window.level}>
+            <span className="dsha-label">{windowLabel(window, t)}</span>
+            <span className="dshark-quota-bar"><span className="dshark-quota-fill" data-level={quotaLevelOf(window.usedPercent)} style={{ width: remainingPercent + '%' }} /></span>
+            <span className="dshark-quota-meta">{[t.quotaUsedLabel.replace('{percent}', String(Math.round(remainingPercent))), window.resetsAt === null ? '' : t.quotaReset.replace('{time}', new Date(window.resetsAt).toLocaleString())].filter(Boolean).join(' · ')}</span>
+          </div>
+        })}
       </div>}
       {quota !== null && quota.tier !== null && <p className="dsha-muted">{t.quotaTier.replace('{tier}', quota.tier)}</p>}
       {quota !== null && quota.error !== undefined && <p className="dsha-notice">{t.quotaError.replace('{detail}', quota.error)}</p>}

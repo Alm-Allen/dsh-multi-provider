@@ -13,7 +13,7 @@ import {
 } from '../../shared/alibaba-token-plan-contracts.ts'
 import { ModelChecklist } from '../common/ModelChecklist.tsx'
 import { ContextWindowEditor } from '../common/ContextWindowEditor.tsx'
-import { formatCapacity } from '../common/format.ts'
+import { formatCapacity, remainingPercentFromUsed } from '../common/format.ts'
 import { useLineDict } from '../common/line-locale.ts'
 import { formatEffortName } from '../../shared/effort-display-name.ts'
 import { LineProxySection } from '../common/LineProxySection.tsx'
@@ -75,11 +75,14 @@ export function AlibabaTokenPlanSection(props: AtpSectionProps = {}): React.JSX.
       {status?.quotaReadable === false && <div className="dsha-empty">{t.quotaUnsupported}</div>}
       {status?.quotaReadable !== false && status?.accessKeyConfigured === false && <div className="dsha-empty">{t.quotaMissing}</div>}
       {quota !== null && quota.windows.length > 0 && <div className="dshatp-quota">
-        {quota.windows.map(window => <div className="dshatp-quota-row" key={window.level}>
-          <span className="dsha-label">{windowLabel(window, t)}</span>
-          <span className="dshatp-quota-bar"><span className="dshatp-quota-fill" data-level={quotaLevelOf(window.usedPercent)} style={{ width: Math.min(100, Math.max(0, window.usedPercent)) + '%' }} /></span>
-          <span className="dshatp-quota-meta">{[t.quotaUsedLabel.replace('{percent}', String(Math.round(window.usedPercent))), window.resetsAt === null ? '' : t.quotaReset.replace('{time}', new Date(window.resetsAt).toLocaleString())].filter(Boolean).join(' · ')}</span>
-        </div>)}
+        {quota.windows.map(window => {
+          const remainingPercent = remainingPercentFromUsed(window.usedPercent)
+          return <div className="dshatp-quota-row" key={window.level}>
+            <span className="dsha-label">{windowLabel(window, t)}</span>
+            <span className="dshatp-quota-bar"><span className="dshatp-quota-fill" data-level={quotaLevelOf(window.usedPercent)} style={{ width: remainingPercent + '%' }} /></span>
+            <span className="dshatp-quota-meta">{[t.quotaUsedLabel.replace('{percent}', String(Math.round(remainingPercent))), window.resetsAt === null ? '' : t.quotaReset.replace('{time}', new Date(window.resetsAt).toLocaleString())].filter(Boolean).join(' · ')}</span>
+          </div>
+        })}
       </div>}
       {quota !== null && quota.tier !== null && <p className="dsha-muted">{t.quotaTier.replace('{tier}', quota.tier)}</p>}
       {quota !== null && quota.error !== undefined && <p className="dsha-notice">{t.quotaError.replace('{detail}', quota.error)}</p>}

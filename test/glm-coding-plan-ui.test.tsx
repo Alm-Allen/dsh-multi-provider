@@ -212,9 +212,9 @@ describe('GLM 设置卡片', () => {
     expect(name).not.toBe('5 小时')
     // 进度条 + 百分比。
     const bar = row.querySelector('[role="progressbar"]')!
-    expect(bar.getAttribute('aria-valuenow')).toBe('42')
+    expect(bar.getAttribute('aria-valuenow')).toBe('58')
     expect(bar.getAttribute('aria-valuemax')).toBe('100')
-    expect(row.textContent).toContain('42%')
+    expect(row.textContent).toContain('58%')
     // 重置时间是一个倒计时，不是一个空横线。
     const reset = row.querySelector('.dsha-account-quota-meta')?.textContent ?? ''
     expect(reset).not.toBe('—')

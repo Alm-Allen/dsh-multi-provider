@@ -185,7 +185,6 @@ const BASE = `
 .dsha-kq-blank{margin:12px 0 0}
 /* Two sign-in entries share the heading row: the device code and the pasted
    membership API key. The key field opens below the list, never in the heading. */
-.dshkc-login-actions{display:flex;flex-wrap:wrap;gap:8px}
 .dshkc-apikey{display:flex;flex-direction:column;gap:8px;margin-top:12px}
 /* The key field spans the card: the shared .dsha-select caps itself at 220px for
    short pickers, which left a key field a third of the row wide. */

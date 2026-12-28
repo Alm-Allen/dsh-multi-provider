@@ -498,20 +498,20 @@ describe('Qoder 设置卡片', () => {
     expect(quota.querySelector('[role="progressbar"]')).toBeNull()
   })
 
-  it('账号卡额度用环形占用读数：20% 环加绝对量，used 缺失时不画百分比', async () => {
+  it('账号卡额度用环形剩余读数：80% 环加绝对量，used 缺失时不画百分比', async () => {
     const snapshot = quota()
     const { node } = await mountSection(status({ quota: snapshot, accounts: [account({ quotaSnapshot: snapshot })] }))
     const quotaGroup = node.querySelector<HTMLElement>('.dsha-account-quota')!
-    // 个人桶：1200 / 1500 Credits，已用 20%。
+    // 个人桶：1200 / 1500 Credits，已用 20%、剩余 80%。
     expect(quotaGroup.textContent).toContain('1,200')
     expect(quotaGroup.textContent).toContain('1,500')
     const rows = [...quotaGroup.querySelectorAll<HTMLElement>('.dshq-quota-row')]
     const personalRow = rows.find((row) => row.textContent?.includes(zh.quotaBucketPersonal))!
-    expect(personalRow.querySelector('.dshq-quota-percent')?.textContent).toBe('20%')
+    expect(personalRow.querySelector('.dshq-quota-percent')?.textContent).toBe('80%')
     expect(personalRow.querySelector('.dshq-quota-ring')).not.toBeNull()
     const meter = personalRow.querySelector<HTMLElement>('[role="progressbar"]')!
-    expect(meter.getAttribute('aria-valuenow')).toBe('20')
-    expect(meter.getAttribute('aria-label')).toContain(zh.quotaUsed + ' 20%')
+    expect(meter.getAttribute('aria-valuenow')).toBe('80')
+    expect(meter.getAttribute('aria-label')).toContain(zh.quotaRemaining + ' 80%')
     // 加购桶的 used 缺失：不猜百分比，也没有占用环。
     const addOnRow = rows.find((row) => row.textContent?.includes(zh.quotaBucketAddOn))!
     expect(addOnRow.textContent).not.toContain('%')

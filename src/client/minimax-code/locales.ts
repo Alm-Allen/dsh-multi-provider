@@ -66,7 +66,7 @@ export const zh = {
   quotaUnreachable: '暂时读不到用量（用量端点未应答），稍后会自动重试。',
   quotaTokenExpired: '读取用量时令牌刚好过期，正在自动续期——账号仍然是登录状态，无需重新登录。',
   quotaStale: '下面是上一次成功读取到的用量（本次刷新未成功），稍后会自动重试。',
-  quotaUsedShare: '已用 {percent}%',
+  quotaUsedShare: '剩余 {percent}%',
   quotaRefresh: '刷新用量',
   quotaRefreshing: '刷新中...',
   // --- 限额重置卡（官方「限额重置」）---
@@ -180,7 +180,7 @@ export const en: Record<keyof typeof zh, string> = {
   quotaUnreachable: 'Usage is temporarily unreadable (the usage endpoint did not answer); this retries on its own.',
   quotaTokenExpired: 'The token expired just as usage was being read, and is being renewed automatically. The account is still signed in; no action needed.',
   quotaStale: 'Below is the last usage read that succeeded (this refresh failed); it retries on its own.',
-  quotaUsedShare: '{percent}% used',
+  quotaUsedShare: '{percent}% remaining',
   quotaRefresh: 'Refresh usage',
   quotaRefreshing: 'Refreshing...',
   resetSection: 'Quota reset',

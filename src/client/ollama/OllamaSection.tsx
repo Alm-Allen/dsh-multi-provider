@@ -207,7 +207,7 @@ export function OllamaSection(props: Props): React.ReactElement {
             </>
           }}
           renderLoginActions={() => (
-            <div style={{ display: 'flex', gap: 8 }}>
+            <div className="dsha-account-add-actions">
               <button
                 className="dsha-btn dsha-btn-primary"
                 disabled={busy !== null}

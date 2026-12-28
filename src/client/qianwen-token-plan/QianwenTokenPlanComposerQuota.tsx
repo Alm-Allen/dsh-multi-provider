@@ -5,6 +5,7 @@ import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots
 import type { QianwenQuotaDto, QianwenQuotaFailureCode } from '../../shared/qianwen-token-plan-contracts.ts'
 import type { SnapshotStore } from '../store.ts'
 import { useStore } from '../common/use-store.ts'
+import { remainingPercentFromUsed } from '../common/format.ts'
 import { get } from './api.ts'
 import { formatQianwenCredit } from './quota-format.ts'
 import { NS_QIANWEN, zh, type QianwenLocaleKey } from './locales.ts'
@@ -35,7 +36,7 @@ export function selectQianwenComposerBalanceFacts(
   if (text === null) return null
   const parts = ['[千问 Token Plan] ' + lookup('composerBalanceLabel') + ' ' + text + ' Credits']
   if (quota.planName !== null) parts.push(lookup('quotaPlan').replace('{plan}', quota.planName))
-  if (quota.usedPercent !== null) parts.push(lookup('quotaUsed').replace('{percent}', String(Number(quota.usedPercent.toFixed(2)))))
+  if (quota.usedPercent !== null) parts.push(lookup('quotaUsed').replace('{percent}', String(Number(remainingPercentFromUsed(quota.usedPercent).toFixed(2)))))
   parts.push(lookup('quotaSourceCli'))
   parts.push(lookup('quotaChecked').replace('{time}', new Date(quota.checkedAt).toLocaleString()))
   parts.push(lookup('composerBalanceRefreshHint'))

@@ -37,7 +37,7 @@ import { AccountPoolSection } from '../common/AccountPoolSection.tsx'
 import { ContextWindowEditor } from '../common/ContextWindowEditor.tsx'
 import { formatModelDisplayName } from '../../shared/model-display-name.ts'
 import { ModelChecklist } from '../common/ModelChecklist.tsx'
-import { formatCapacity, formatDate } from '../common/format.ts'
+import { formatCapacity, formatDate, remainingPercentFromUsed } from '../common/format.ts'
 import { adoptReasonText, campaignStateText, profileText, quotaCredentialSourceText, quotaKindText, quotaWindowKeyText, zh, type StepCodeLocaleKey, NS_STEP_CODE } from './locales.ts'
 import { useLineDict } from '../common/line-locale.ts'
 import { LineProxySection } from '../common/LineProxySection.tsx'
@@ -105,7 +105,7 @@ const EFFORT_LABEL_KEYS: Record<StepCodeReasoningEffort, StepCodeLocaleKey> = {
 }
 
 /**
- * 老式窗口的一行：已用百分比 + 重置时刻。
+ * 老式窗口的一行：剩余百分比 + 重置时刻。
  *
  * `usedPercent` 为 null（上游没给有界额度）时说成「没给百分比」而不是画一条 0% 的条——
  * 「不知道」与「一点没花」在界面上必须长得不一样。
@@ -118,6 +118,7 @@ function quotaWindowRow(
   const name = quotaWindowKeyText(window.key, t)
   const measured = window.usedPercent !== null && Number.isFinite(window.usedPercent)
   const used = measured && window.usedPercent !== null ? Math.max(0, Math.min(100, window.usedPercent)) : 0
+  const remainingPercent = measured && window.usedPercent !== null ? remainingPercentFromUsed(window.usedPercent) : 0
   return (
     <div className="dshsc-quota-row" key={`${window.key}:${index}`} data-level={measured ? levelFor(used) : 'normal'}>
       <span className="dshsc-quota-name" title={window.key}>{name}</span>
@@ -126,17 +127,17 @@ function quotaWindowRow(
           <span
             className="dshsc-quota-track"
             role="progressbar"
-            aria-label={`${name}: ${percentText(used / 100)} ${t.quotaUsed}`}
+            aria-label={`${name}: ${percentText(remainingPercent / 100)} ${t.quotaUsed}`}
             aria-valuemin={0}
             aria-valuemax={100}
-            aria-valuenow={used}
+            aria-valuenow={remainingPercent}
           >
-            <span style={{ width: `${used}%` }} />
+            <span style={{ width: `${remainingPercent}%` }} />
           </span>
         )
         : <span className="dshsc-quota-value">{t.quotaUsedUnknown}</span>}
       <span className="dshsc-quota-value">
-        {measured ? percentText(used / 100) : t.quotaUsedUnknown}
+        {measured ? percentText(remainingPercent / 100) : t.quotaUsedUnknown}
       </span>
       <span className="dshsc-quota-meta">
         {window.resetsAt !== null && window.resetsAt > 0

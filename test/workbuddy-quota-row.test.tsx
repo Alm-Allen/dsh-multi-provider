@@ -91,8 +91,8 @@ let originalActEnvironment: boolean | undefined
 let container: HTMLDivElement
 let root: ReturnType<typeof createRoot>
 
-async function render(): Promise<void> {
-  globalThis.fetch = vi.fn(async () => Response.json({ ok: true, value: statusPayload() })) as typeof fetch
+async function render(payload: Record<string, unknown> = statusPayload()): Promise<void> {
+  globalThis.fetch = vi.fn(async () => Response.json({ ok: true, value: payload })) as typeof fetch
   await act(async () => root.render(createElement(WorkBuddySection, {})))
 }
 
@@ -115,7 +115,7 @@ afterEach(async () => {
 })
 
 describe('WorkBuddy account details', () => {
-  it('shows an account’s own credit balance without re-exposing the line quota meters', async () => {
+  it('shows an account’s own credit balance and remaining percentage without re-exposing the line quota meters', async () => {
     await render()
     const cards = [...container.querySelectorAll<HTMLElement>('.dsha-account-card')]
     expect(cards).toHaveLength(2)
@@ -123,12 +123,14 @@ describe('WorkBuddy account details', () => {
     expect(balance.textContent).toContain(zh.accountBalance)
     expect(balance.textContent).toContain('400.00')
     expect(balance.textContent).toContain(zh.credits)
-    expect(balance.querySelector('.dsh-wb-account-balance-percent')?.textContent).toBe('40%')
-    expect(balance.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('40')
+    expect(balance.querySelector('.dsh-wb-account-balance-percent')?.textContent).toBe('60%')
+    expect(balance.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('60')
+    expect(balance.querySelector<SVGCircleElement>('.dsh-wb-account-balance-ring-fill')?.getAttribute('stroke-dasharray')).toBe(`${2 * Math.PI * 8 * 0.6} ${2 * Math.PI * 8}`)
     // 每个账号都显示自己的余额，不是只有当前使用的那一个。
     const secondBalance = cards[1]!.querySelector<HTMLElement>('.dsh-wb-account-balance')!
     expect(secondBalance.textContent).toContain('1200.00')
-    expect(secondBalance.querySelector('.dsh-wb-account-balance-percent')?.textContent).toBe('25%')
+    expect(secondBalance.querySelector('.dsh-wb-account-balance-percent')?.textContent).toBe('75%')
+    expect(secondBalance.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('75')
     expect(container.querySelectorAll('.dsh-wb-account-balance')).toHaveLength(2)
     // 余额和账号协议在同一个 .dsha-account-details 行里，协议不再折叠。
     const protocol = cards[0]!.querySelector<HTMLElement>('.dsha-account-protocol')!
@@ -141,6 +143,21 @@ describe('WorkBuddy account details', () => {
     expect(container.textContent).not.toContain('Free Plan')
     expect(container.textContent).not.toContain('Billing cycle')
     expect(container.textContent).not.toContain('Add-on balance')
+  })
+
+  it('draws a full ring when unused and an empty ring when used up', async () => {
+    const payload = statusPayload()
+    const accounts = payload.accounts as Array<{ quotaSnapshot: Record<string, number | null> }>
+    accounts[0]!.quotaSnapshot = { remainingCredits: 500, totalCredits: 500, cycleUsedCredits: 0, cycleCredits: 500 }
+    accounts[1]!.quotaSnapshot = { remainingCredits: 0, totalCredits: 500, cycleUsedCredits: 500, cycleCredits: 500 }
+    await render(payload)
+    const cards = [...container.querySelectorAll<HTMLElement>('.dsha-account-card')]
+    expect(cards[0]!.querySelector('.dsh-wb-account-balance-percent')?.textContent).toBe('100%')
+    expect(cards[0]!.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('100')
+    expect(cards[0]!.querySelector<SVGCircleElement>('.dsh-wb-account-balance-ring-fill')?.getAttribute('stroke-dasharray')).toBe(`${2 * Math.PI * 8} ${2 * Math.PI * 8}`)
+    expect(cards[1]!.querySelector('.dsh-wb-account-balance-percent')?.textContent).toBe('0%')
+    expect(cards[1]!.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('0')
+    expect(cards[1]!.querySelector('.dsh-wb-account-balance-ring-fill')).toBeNull()
   })
 
   it('reloads shortly after a status answer says other account quotas are still refreshing', async () => {

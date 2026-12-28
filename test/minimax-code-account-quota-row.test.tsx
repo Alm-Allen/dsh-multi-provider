@@ -97,7 +97,7 @@ describe('MiniMax Code account rows carry the quota bars', () => {
     const readCard = cards[0]!
     const bars = [...readCard.querySelectorAll('[role="progressbar"]')]
     expect(bars).toHaveLength(2)
-    expect(bars.map((bar) => bar.getAttribute('aria-valuenow'))).toEqual(['25', '80'])
+    expect(bars.map((bar) => bar.getAttribute('aria-valuenow'))).toEqual(['75', '20'])
     expect(readCard.textContent).toContain('5 hours')
     expect(readCard.textContent).toContain('Weekly')
     expect(readCard.querySelector('.dsha-account-quota-head')?.textContent).toContain(zh.accountQuota)

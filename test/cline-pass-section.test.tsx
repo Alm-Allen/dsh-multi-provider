@@ -239,9 +239,9 @@ describe('ClinePassSection', () => {
     const el = await render()
     const row = el.querySelector('.dsha-account-quota-row')
     expect(row).not.toBeNull()
-    expect(row?.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('42')
+    expect(row?.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('58')
     expect(el.textContent).toContain('5 小时')
-    expect(el.textContent).toContain('42%')
+    expect(el.textContent).toContain('58%')
   })
 
   it('renders the three-state idle note and keeps login progress inside the account card', async () => {

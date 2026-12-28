@@ -106,7 +106,7 @@ export const accountPoolZh: AccountPoolLabels = {
   quotaResets: '重置',
   quotaExhausted: '已用尽',
   quotaWindow: '额度窗口',
-  quotaUsed: '已用',
+  quotaUsed: '剩余',
   quotaFactsScope: '以下为当前账号的配额事实；每个账号自己的进度显示在它的账号卡片里。',
   composerLabel: '额度',
 }
@@ -146,7 +146,7 @@ export const accountPoolEn: AccountPoolLabels = {
   quotaResets: 'Resets',
   quotaExhausted: 'Exhausted',
   quotaWindow: 'Limit window',
-  quotaUsed: 'used',
+  quotaUsed: 'remaining',
   quotaFactsScope: 'These facts describe the current account; each account\u2019s own progress is shown on its card above.',
   composerLabel: 'Quota',
 }

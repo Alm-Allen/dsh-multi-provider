@@ -208,6 +208,12 @@ describe('AccountPoolSection', () => {
     expect(owned).toContain(accountPoolZh.deleteAccount)
   })
 
+  it('wraps the default login button in the shared login row', () => {
+    const html = render()
+    expect(html).toContain('class="dsha-account-add-actions"')
+    expect(html).toContain(accountPoolZh.addAccount)
+  })
+
   it('renders provider-supplied account actions and login entry points', () => {
     const html = render({
       accounts: [account({ removable: false })],
@@ -258,9 +264,9 @@ describe('AccountPoolSection', () => {
     // Two accounts, two independent readings — not one line-level figure drawn
     // twice.
     expect(html.match(/dsha-account-quota-row/g)).toHaveLength(2)
-    expect(html).toContain('40%')
+    expect(html).toContain('60%')
     expect(html).toContain('Weekly')
-    expect(html).toContain('aria-valuenow="90"')
+    expect(html).toContain('aria-valuenow="10"')
   })
 
   it('says an account has no quota reading yet, but only on a line that reads quota', () => {

@@ -38,7 +38,7 @@ export const dictionary: Record<ArkLocaleKey, string> = {
   quotaWeekly: 'Неделя',
   quotaMonthly: 'Месяц',
   quotaTier: 'Уровень тарифа: {tier}',
-  quotaUsedLabel: 'израсходовано {percent}%',
+  quotaUsedLabel: 'осталось {percent}%',
   accessKeySection: 'AccessKey аккаунта (необязательно)',
   accessKeyDesc: 'Нужен только для чтения расхода тарифа и хранится в шифрованном хранилище хоста; запросы вывода несут ключ тарифа выше.',
   accessKeyId: 'AccessKey ID',

@@ -31,7 +31,7 @@ export function installQoderStyles(): void {
 .dshq-model-meta{color:var(--dsw-alias-label-tertiary);font-size:11px;margin-left:5px}
 /* 错峰折扣横幅：全局时段，不是单行模型属性；颜色只做提示，不替代倍率本身。 */
 .dshq-promotion{align-items:center;background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 10%,transparent);border:0.5px solid color-mix(in srgb,var(--dsw-alias-state-success-primary) 35%,transparent);border-radius:7px;color:var(--dsw-alias-state-success-primary);display:flex;flex-wrap:wrap;font-size:12px;gap:4px 10px;line-height:1.4;margin:8px 0 2px;padding:6px 9px}
-/* 账号卡额度：占用读数借 chat-ux 上下文占用的环形样式；只留桶名、占比和绝对量。 */
+/* 账号卡额度：剩余比例读数借 chat-ux 上下文占用的环形样式；只留桶名、占比和绝对量。 */
 .dshq-quota-list{display:grid;gap:6px 24px;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));margin-top:2px}
 .dshq-quota-row{align-items:center;display:flex;flex-wrap:wrap;gap:3px 8px;min-width:0}
 .dshq-quota-meter{align-items:center;color:var(--dsw-alias-state-success-primary);display:inline-flex;flex:none;gap:4px;font-size:12px;font-variant-numeric:tabular-nums;line-height:18px}

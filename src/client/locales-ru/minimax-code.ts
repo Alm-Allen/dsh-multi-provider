@@ -70,7 +70,7 @@ export const dictionary: Record<MinimaxCodeLocaleKey, string> = {
   quotaUnreachable: 'Расход временно не читается (эндпоинт расхода не ответил); повторим автоматически.',
   quotaTokenExpired: 'Токен истёк как раз во время чтения расхода и уже продлевается автоматически. Аккаунт остаётся в состоянии входа, ничего делать не нужно.',
   quotaStale: 'Ниже последний успешно прочитанный расход (это обновление не удалось); повторим автоматически.',
-  quotaUsedShare: 'израсходовано {percent}%',
+  quotaUsedShare: 'осталось {percent}%',
   quotaRefresh: 'Обновить расход',
   quotaRefreshing: 'Обновление…',
   resetSection: 'Сброс квоты',
