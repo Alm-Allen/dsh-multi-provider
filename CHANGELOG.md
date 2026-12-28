@@ -4,6 +4,8 @@ All notable changes to this package are recorded here.
 
 ## Unreleased
 
+## 2.7.2 - 2026-12-28
+
 ### 新增
 
 - **Qoder 全球区与中国站网页登录与逐账号额度。** 两区都可在设置页用浏览器设备流登录，无需安装 qodercli。账号卡用与 chat-ux 上下文占用同形的环形读数展示各桶已用比例与剩余/总量，并保留超额提示；不再展示周期截止、读取时间、区域等重复事实。对话输入区显示当前账号的剩余额度。
