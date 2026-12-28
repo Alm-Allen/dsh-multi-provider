@@ -845,7 +845,7 @@ export function registerWorkBuddyRoutes(
           if (method !== 'POST') return sendMethodNotAllowed(response)
           if (!isSameOriginMutation(request)) return sendJson(response, 403, { ok: false, error: 'Cross-origin request rejected.' })
           store.invalidate()
-          clearCachedQuota()
+          // 重新扫描只重建账号目录；quota 缓存按 account id 分开保存，清掉会让所有账号卡立刻失去余额。
           clearCachedCatalog()
           const settings = preferences ? preferences.status() : await modelSettings.read()
           await store.read({ force: true, accountId: settings.selectedAccountId, hiddenAccountIds: settings.hiddenAccountIds }).catch(() => null)

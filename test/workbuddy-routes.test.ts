@@ -587,6 +587,38 @@ describe('WorkBuddy quota fetch', () => {
     expect(billingCalls).toBe(2)
   })
 
+  it('keeps every account quota snapshot after a rescan', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'wb-rescan-quota-'))
+    temporaryDirs.push(dir)
+    const store = createWorkBuddyStore(dir)
+    const credentials = (n: number): WorkBuddyCredentials => ({
+      accessToken: `at-${n}`, refreshToken: `rt-${n}`, expiresAt: Date.now() + 3_600_000,
+      region: 'cn', domain: 'copilot.tencent.com', backend: 'https://copilot.tencent.com',
+      uid: `u${n}`, sourceFile: '', sourceMtimeMs: 0, source: 'managed',
+    })
+    await store.addManaged(credentials(1))
+    await store.addManaged(credentials(2))
+    const pool = new WorkBuddyAccountPool({ store, backend: makePoolBackend() })
+    await pool.addAccount(credentials(1))
+    await pool.addAccount(credentials(2))
+    const fetchFn = (async (url: any) => {
+      if (String(url).includes('/billing/meter/get-user-resource')) {
+        return new Response(JSON.stringify({ code: 0, data: { Response: { Data: { Accounts: [{ PackageName: 'Free', CapacitySize: 1000, CapacityRemain: 400, CycleCapacityUsed: 200, CycleCapacitySize: 500 }] } } } }), { status: 200 })
+      }
+      return new Response(JSON.stringify(CONFIG), { status: 200 })
+    }) as unknown as typeof fetch
+    await fetchAccountQuota(store, fetchFn, false, 'cn:u1')
+    await fetchAccountQuota(store, fetchFn, false, 'cn:u2')
+    const handlers: any[] = []
+    registerWorkBuddyRoutes(makeContext(handlers), store, await makeSettings(), undefined, { fetchFn, accountPool: pool })
+    const res = makeResponse()
+    await handlers[0]!.handler(makeRequest('POST', '/workbuddy/api/rescan', {}, 'http://127.0.0.1:43120'), res)
+    expect(res.captured.status).toBe(200)
+    const value = JSON.parse(res.captured.body).value
+    expect(value.accounts.find((account: any) => account.id === 'cn:u1')?.quotaSnapshot?.remainingCredits).toBe(400)
+    expect(value.accounts.find((account: any) => account.id === 'cn:u2')?.quotaSnapshot?.remainingCredits).toBe(400)
+  })
+
   it('reads the allowance through the credential store', async () => {
     const dir = await makeAuthDir()
     const store = createWorkBuddyStore(dir)

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { ModelDirectoryState } from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
-import type { WorkBuddyWebStatus } from '../../shared/workbuddy-contracts.ts'
+import type { WorkBuddyAccountQuota, WorkBuddyWebStatus } from '../../shared/workbuddy-contracts.ts'
 import type { SnapshotStore } from '../store.ts'
 import { useStore } from '../common/use-store.ts'
 import { createLineApi } from '../common/line-api.ts'
@@ -31,8 +31,14 @@ function errorMessage(cause: unknown): string {
 
 /**
  * 把状态接口返回的已选账号快照变成状态栏要显示的事实。
- * 余额取 remainingCredits 并只在显示层四舍五入到两位小数，不经过任何汇率或百分比换算。
+ * 显示当前周期还剩多少可用积分：cycleCredits - cycleUsedCredits，未提供周期字段时不拿 remainingCredits 充数。
  */
+export function workBuddyCycleRemainingCredits(quota: WorkBuddyAccountQuota): number | null {
+  if (quota.cycleCredits === null || quota.cycleUsedCredits === null) return null
+  if (!Number.isFinite(quota.cycleCredits) || !Number.isFinite(quota.cycleUsedCredits) || quota.cycleCredits <= 0) return null
+  return Math.max(0, Math.min(quota.cycleCredits, quota.cycleCredits - quota.cycleUsedCredits))
+}
+
 export function selectWorkBuddyBalanceFacts(
   status: WorkBuddyWebStatus | null,
   lookup: (key: WorkBuddyLocaleKey) => string = key => zh[key],
@@ -40,7 +46,7 @@ export function selectWorkBuddyBalanceFacts(
   if (status === null || !status.authenticated) return null
   const quota = status.quota
   if (quota === null || quota === undefined) return null
-  const text = formatWorkBuddyCreditBalance(quota.remainingCredits)
+  const text = formatWorkBuddyCreditBalance(workBuddyCycleRemainingCredits(quota))
   if (text === null) return null
   const account = quota.account.nickname?.trim() || quota.account.id
   const parts = [
@@ -124,7 +130,7 @@ type Props = PropsRuntime<'conversation.composer.dock'> & PropsLocale<typeof NS_
 }
 
 /**
- * 选中可用的 WorkBuddy 模型时显示状态接口里已选账号的剩余积分。
+ * 选中可用的 WorkBuddy 模型时显示状态接口里已选账号本周期剩余可用积分。
  * 只读 /status 的缓存快照；点击才会用 /quota 强制读一次上游。
  */
 export function WorkBuddyComposerQuota({ directory, loadModelDirectory, t }: Props): React.JSX.Element | null {

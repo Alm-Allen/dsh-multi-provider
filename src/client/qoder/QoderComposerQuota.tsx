@@ -9,6 +9,7 @@ import { createQuotaFollowUp, type QuotaFollowUp } from '../common/quota-follow-
 import { subscribeQoderAccountChanged } from './account-change.ts'
 import { get, post } from './api.ts'
 import { NS_QODER, zh, type QoderLocaleKey } from './locales.ts'
+import QoderQuotaReel from './QoderQuotaReel.tsx'
 
 const QUOTA_POLL_MS = 60_000
 
@@ -22,20 +23,30 @@ export function formatQoderQuotaAmount(value: number | null): string | null {
   return String(Math.round(value * 100) / 100)
 }
 
-/** 把状态页的快照变成状态栏要显示的事实。只用 personal 桶：它是对普通模型可用的主额度。 */
+/**
+ * 把状态页的快照变成状态栏要显示的事实。
+ * 汇总普通可用的桶：personal 的个人额度、add-on 的签到/加购 Credits、org 的组织资源包；SOTA 专属积分不算。
+ */
 export function selectQoderComposerFacts(
   status: QoderStatusDto | null,
   lookup: (key: QoderLocaleKey) => string = (key) => zh[key],
 ): QoderComposerFacts | null {
   if (status === null || !status.authenticated || status.quota === null) return null
-  const bucket = status.quota.buckets.find((item) => item.kind === 'personal' && item.remaining !== null)
-    ?? status.quota.buckets.find((item) => item.remaining !== null)
-  if (bucket === undefined || bucket.remaining === null) return null
-  const text = formatQoderQuotaAmount(bucket.remaining)
+  let remaining = 0
+  let hasRemaining = false
+  let unit = ''
+  for (const bucket of status.quota.buckets) {
+    if (bucket.kind === 'sota' || bucket.remaining === null || !Number.isFinite(bucket.remaining)) continue
+    remaining += bucket.remaining
+    hasRemaining = true
+    if (unit === '' && bucket.unit !== null && bucket.unit !== '') unit = bucket.unit
+  }
+  if (!hasRemaining) return null
+  const text = formatQoderQuotaAmount(remaining)
   if (text === null) return null
-  const unit = bucket.unit === null || bucket.unit === '' ? '' : ' ' + bucket.unit
+  const unitSuffix = unit === '' ? '' : ' ' + unit
   const account = status.account?.accountName?.trim() || status.account?.email?.trim() || status.account?.id || null
-  const parts = ['[Qoder] ' + lookup('composerBalanceLabel') + ' ' + text + unit]
+  const parts = ['[Qoder] ' + lookup('composerBalanceLabel') + ' ' + text + unitSuffix]
   if (account !== null) parts.push(lookup('composerBalanceAccount').replace('{account}', account))
   if (status.quota.fetchedAt > 0) parts.push(lookup('composerBalanceFetchedAt').replace('{time}', new Date(status.quota.fetchedAt).toLocaleString()))
   if (status.quota.quotaExceeded) parts.push(lookup('quotaExceeded'))
@@ -88,11 +99,11 @@ function QuotaCapsule({ label, text, tooltip, loading, alert = false, onRefresh 
         onClick={onRefresh}
       >
         <QoderCoinsIcon />
-        <span className="dshq-composer-quota-value" aria-hidden="true">{text}</span>
+        <span className="dshq-composer-quota-value" aria-hidden="true"><QoderQuotaReel text={text} /></span>
       </button>
     </Tooltip>
     <span id={descriptionId} className="dshq-composer-quota-sr" aria-live="polite">{tooltip}</span>
-    <span className="dshq-composer-quota-spacer" aria-hidden="true"><QoderCoinsIcon /><span className="dshq-composer-quota-value">{text}</span></span>
+    <span className="dshq-composer-quota-spacer" aria-hidden="true"><QoderCoinsIcon /><span className="dshq-composer-quota-value"><QoderQuotaReel text={text} /></span></span>
   </>
 }
 

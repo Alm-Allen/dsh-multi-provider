@@ -130,9 +130,10 @@ describe('WorkBuddy account details', () => {
     expect(secondBalance.textContent).toContain('1200.00')
     expect(secondBalance.querySelector('.dsh-wb-account-balance-percent')?.textContent).toBe('25%')
     expect(container.querySelectorAll('.dsh-wb-account-balance')).toHaveLength(2)
-    // 余额和账号协议在同一个 .dsha-account-details 行里。
-    const details = cards[0]!.querySelector<HTMLDetailsElement>('details.dsh-wb-account-options')!
-    expect(balance.parentElement).toBe(details.parentElement)
+    // 余额和账号协议在同一个 .dsha-account-details 行里，协议不再折叠。
+    const protocol = cards[0]!.querySelector<HTMLElement>('.dsha-account-protocol')!
+    expect(protocol.parentElement).toBe(balance.parentElement)
+    expect(protocol.closest('details')).toBeNull()
     expect(balance.parentElement?.classList.contains('dsha-account-details')).toBe(true)
     expect(container.querySelector('.dsha-account-quota, .dsha-meter')).toBeNull()
     expect(container.textContent).not.toContain(accountPoolZh.quotaNone)

@@ -12,11 +12,15 @@ All notable changes to this package are recorded here.
 ### 修复
 
 - **模型选择勾选。** 修复 Qoder 在随包兜底目录阶段取消单项后被立即还原为全选的问题，并修复 Claude API、ChatGPT API、Copilot、CodeArts、Grok、LongCat 六条线路的同型问题。
+- **WorkBuddy 重新扫描后余额消失。** 重新扫描只更新账号目录，不再清空按账号保存的额度快照。
 
 ### 改进
 
 - **Qoder 设置页精简。** 删除本机 qodercli 登录态导入、手动粘贴 PAT、登录成功提示与完成时间以及独立额度区；登录等待状态只显示“正在登录...”。
-- **WorkBuddy 账号卡精简。** 隐藏「上次调用」行，把账号协议收进折叠区并与余额同行；所有可见账号都显示 `remainingCredits` 的两位小数余额与占用环，宿主在后台补齐各账号快照。
+- **WorkBuddy 账号卡精简。** 隐藏「上次调用」行，账号协议选择器与余额同行直接显示；所有可见账号都显示 `remainingCredits` 的两位小数余额与占用环，宿主在后台补齐各账号快照。
+- **WorkBuddy 输入区积分显示。** 对话输入框下方的积分胶囊改显示当前使用账号本周期剩余可用积分（`cycleCredits - cycleUsedCredits`），不再显示账号的 `remainingCredits` 全部余额。
+- **Qoder 输入区额度。** 对话输入区显示的剩余额度改为汇总当前账号所有普通可用桶（personal、add-on、org），不再只取 personal；签到奖励所在的 add-on Credits 也会计入。
+- **Qoder 输入区数字轮。** 输入框下方的剩余额度数字改用与 WorkBuddy 相同的逐位滚动数字轮：变化的数位滚动并淡出旧数字，未变化数位保持不动。
 
 ## 2.7.1 - 2026-12-27
 

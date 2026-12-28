@@ -39,6 +39,10 @@ function statusOf(quotaValue: WorkBuddyAccountQuota | null | undefined, authenti
   return { authenticated, quota: quotaValue ?? null } as unknown as WorkBuddyWebStatus
 }
 
+function quotaWithCycleRemaining(remainingCredits: number, overrides: Partial<WorkBuddyAccountQuota> = {}): WorkBuddyAccountQuota {
+  return quota({ cycleCredits: 10000 + remainingCredits, cycleUsedCredits: 10000, ...overrides })
+}
+
 function directoryFor(provider: string | null, routable = true) {
   let state: ModelDirectoryState = {
     current: provider === null ? null : { provider, model: 'workbuddy-model' } as never,
@@ -66,12 +70,12 @@ function descriptionOf(badge: HTMLElement): string {
 const t = ((key: keyof typeof zh) => zh[key]) as never
 
 describe('WorkBuddy composer balance facts', () => {
-  it('shows remainingCredits rounded to two decimals and names the account and read time in the tooltip', () => {
-    const facts = selectWorkBuddyBalanceFacts(statusOf(quota({ remainingCredits: 4321 })))!
+  it('shows the current cycle’s remaining credits rather than the account total, rounded to two decimals and named in the tooltip', () => {
+    const facts = selectWorkBuddyBalanceFacts(statusOf(quotaWithCycleRemaining(4321, { remainingCredits: 9999 })))!
     expect(facts.text).toBe('4321.00')
     expect(facts.account).toBe('小明')
     expect(facts.text).not.toMatch(/[$¥￥€£]/)
-    expect(facts.tooltip).toContain('[WorkBuddy] 已选账号积分余额 4321.00')
+    expect(facts.tooltip).toContain('[WorkBuddy] ' + zh.composerBalanceLabel + ' 4321.00')
     expect(facts.tooltip).toContain('账号：小明')
     expect(facts.tooltip).toContain('读取于 ')
     expect(facts.tooltip).toContain('点击刷新')
@@ -84,7 +88,8 @@ describe('WorkBuddy composer balance facts', () => {
     expect(formatWorkBuddyCreditBalance(1.005)).toBe('1.01')
     expect(formatWorkBuddyCreditBalance(1.999)).toBe('2.00')
     expect(formatWorkBuddyCreditBalance(null)).toBeNull()
-    expect(selectWorkBuddyBalanceFacts(statusOf(quota({ remainingCredits: 0 })))?.text).toBe('0.00')
+    expect(selectWorkBuddyBalanceFacts(statusOf(quotaWithCycleRemaining(0)))?.text).toBe('0.00')
+    expect(selectWorkBuddyBalanceFacts(statusOf(quota({ cycleCredits: 500, cycleUsedCredits: 600 })))?.text).toBe('0.00')
   })
 
   it('uses the account id when the snapshot has no nickname', () => {
@@ -92,8 +97,10 @@ describe('WorkBuddy composer balance facts', () => {
     expect(selectWorkBuddyBalanceFacts(statusOf(noNickname))?.tooltip).toContain('账号：cn:u2')
   })
 
-  it('does not invent a balance from a percentage or an empty snapshot', () => {
-    expect(selectWorkBuddyBalanceFacts(statusOf(quota({ remainingCredits: null, meters: [{ id: 'cycle', label: 'Billing cycle', usedFraction: 0.4, remainingFraction: 0.6, used: null, limit: null, resetsAt: null, description: null }] })))).toBeNull()
+  it('does not fall back to the account total or invent a balance from a percentage or an empty snapshot', () => {
+    expect(selectWorkBuddyBalanceFacts(statusOf(quota({ cycleCredits: null, cycleUsedCredits: null, remainingCredits: 999 })))).toBeNull()
+    expect(selectWorkBuddyBalanceFacts(statusOf(quota({ cycleCredits: null, cycleUsedCredits: null, meters: [{ id: 'cycle', label: 'Billing cycle', usedFraction: 0.4, remainingFraction: 0.6, used: null, limit: null, resetsAt: null, description: null }] })))).toBeNull()
+    expect(selectWorkBuddyBalanceFacts(statusOf(quota({ cycleCredits: 0, cycleUsedCredits: 0 })))).toBeNull()
     expect(selectWorkBuddyBalanceFacts(statusOf(null))).toBeNull()
     expect(selectWorkBuddyBalanceFacts(statusOf(quota(), false))).toBeNull()
     expect(selectWorkBuddyBalanceFacts(null)).toBeNull()
@@ -151,17 +158,18 @@ describe('WorkBuddyComposerQuota', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it('shows the two-decimal balance with an accessible description and an equal-size spacer', async () => {
-    globalThis.fetch = vi.fn(async () => Response.json({ ok: true, value: statusOf(quota({ remainingCredits: 4321 })) })) as typeof fetch
+  it('shows the two-decimal cycle balance with an accessible description and an equal-size spacer', async () => {
+    globalThis.fetch = vi.fn(async () => Response.json({ ok: true, value: statusOf(quotaWithCycleRemaining(4321)) })) as typeof fetch
     await mount()
     await vi.waitFor(() => expect(container.querySelector('.dsh-wb-quota-value')?.textContent).toBe('4321.00'))
     const badge = container.querySelector<HTMLButtonElement>('.dsh-wb-quota')!
     expect(badge.tagName).toBe('BUTTON')
     expect(badge.type).toBe('button')
-    expect(badge.getAttribute('aria-label')).toBe('已选账号积分余额 4321.00')
+    expect(badge.getAttribute('aria-label')).toBe(zh.composerBalanceLabel + ' 4321.00')
+    expect(badge.querySelector('.dsh-wb-quota-caption')).toBeNull()
     expect(badge.getAttribute('title')).toBeNull()
     expect(tooltipMock.labels.some(label => label.includes('账号：小明'))).toBe(true)
-    expect(tooltipMock.labels.some(label => label.includes('已选账号积分余额 4321.00'))).toBe(true)
+    expect(tooltipMock.labels.some(label => label.includes(zh.composerBalanceLabel + ' 4321.00'))).toBe(true)
     expect(descriptionOf(badge)).toContain('读取于 ')
     expect(badge.textContent).not.toMatch(/[$¥￥€£]/)
     expect(badge.querySelector('svg[data-icon="lucide-coins"]')?.getAttribute('aria-hidden')).toBe('true')
@@ -177,7 +185,7 @@ describe('WorkBuddyComposerQuota', () => {
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       calls.push((init?.method ?? 'GET') + ' ' + String(input))
       if (init?.method === 'POST') remaining = 9876
-      return Response.json({ ok: true, value: statusOf(quota({ remainingCredits: remaining })) })
+      return Response.json({ ok: true, value: statusOf(quotaWithCycleRemaining(remaining)) })
     }) as typeof fetch
     await mount()
     await vi.waitFor(() => expect(container.querySelector('.dsh-wb-quota-value')?.textContent).toBe('4321.00'))
@@ -237,20 +245,20 @@ describe('WorkBuddyComposerQuota', () => {
     let release: ((response: Response) => void) | undefined
     const delayed = new Promise<Response>(resolve => { release = resolve })
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      if (init?.method === 'POST') return Response.json({ ok: true, value: statusOf(quota({ remainingCredits: 777 })) })
+      if (init?.method === 'POST') return Response.json({ ok: true, value: statusOf(quotaWithCycleRemaining(777)) })
       return delayed
     }) as typeof fetch
     await mount()
     const badge = container.querySelector<HTMLButtonElement>('.dsh-wb-quota')!
     await act(async () => { badge.click() })
     await vi.waitFor(() => expect(container.querySelector('.dsh-wb-quota-value')?.textContent).toBe('777.00'))
-    await act(async () => { release?.(Response.json({ ok: true, value: statusOf(quota({ remainingCredits: 111 })) })) })
+    await act(async () => { release?.(Response.json({ ok: true, value: statusOf(quotaWithCycleRemaining(111)) })) })
     expect(container.querySelector('.dsh-wb-quota-value')?.textContent).toBe('777.00')
   })
 
   it('invalidates the old balance and re-reads when the WorkBuddy account switches', async () => {
     let remaining = 4321
-    const fetchMock = vi.fn(async () => Response.json({ ok: true, value: statusOf(quota({ remainingCredits: remaining })) })) as typeof fetch
+    const fetchMock = vi.fn(async () => Response.json({ ok: true, value: statusOf(quotaWithCycleRemaining(remaining)) })) as typeof fetch
     globalThis.fetch = fetchMock
     await mount()
     await vi.waitFor(() => expect(container.querySelector('.dsh-wb-quota-value')?.textContent).toBe('4321.00'))
@@ -265,7 +273,7 @@ describe('WorkBuddyComposerQuota', () => {
     globalThis.fetch = vi.fn(async () => {
       attempts += 1
       if (attempts === 1) throw new Error('network down')
-      return Response.json({ ok: true, value: statusOf(quota({ remainingCredits: 321 })) })
+      return Response.json({ ok: true, value: statusOf(quotaWithCycleRemaining(321)) })
     }) as typeof fetch
     await mount()
     await vi.waitFor(() => expect(container.querySelector('.dsh-wb-quota-value')?.textContent).toBe('—'))

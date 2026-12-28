@@ -65,6 +65,27 @@ export function installQoderStyles(): void {
 [data-composer-dock] .dshq-composer-quota{order:1}
 [data-composer-dock] .dshq-composer-quota-spacer{order:-1}
 .dshq-composer-quota-value{flex:none;letter-spacing:-.01em}
+.dshq-composer-quota-reel{font-variant-numeric:tabular-nums;white-space:nowrap}
+.dshq-composer-quota-digit{display:inline-block;position:relative}
+.dshq-composer-quota-digit>span{display:block;animation:dshq-composer-quota-in 500ms cubic-bezier(.34,1.45,.64,1) backwards;animation-delay:inherit}
+.dshq-composer-quota-digit>[data-previous]{position:absolute;inset:0;animation-name:dshq-composer-quota-out;animation-fill-mode:both}
+/* 旧数字只参与绘制，复制余额时只取当前值 */
+.dshq-composer-quota-digit>[data-previous]::before{content:attr(data-previous)}
+@keyframes dshq-composer-quota-in{from{transform:translateY(6px);opacity:0}to{transform:none;opacity:1}}
+@keyframes dshq-composer-quota-out{from{transform:none;opacity:1}to{transform:translateY(-6px);opacity:0}}
+/* 状态栏数字轮按 ChatUX 的槽位法排：读数、数字槽和静态符号共用同一个行高，不靠垂直对齐属性去凑。 */
+.dshq-composer-quota-value .dshq-composer-quota-reel{--dshq-composer-quota-reel-cell:calc(20px + var(--dsh-content-font-delta-secondary,0px));--dshq-composer-quota-reel-rise:6px;--dshq-composer-quota-reel-turn:500ms;display:inline-flex;align-items:center;height:var(--dshq-composer-quota-reel-cell);font-size:calc(var(--dsh-content-font-size-secondary,13px) - 1px);line-height:var(--dshq-composer-quota-reel-cell);font-variant-numeric:tabular-nums;white-space:nowrap}
+.dshq-composer-quota-value .dshq-composer-quota-digit{display:block;position:relative;flex:none;height:var(--dshq-composer-quota-reel-cell)}
+.dshq-composer-quota-value .dshq-composer-quota-digit-cell{display:block;height:100%;line-height:var(--dshq-composer-quota-reel-cell);text-align:center;will-change:transform,opacity;animation:dshq-composer-quota-in var(--dshq-composer-quota-reel-turn) cubic-bezier(.34,1.45,.64,1) backwards;animation-delay:inherit}
+.dshq-composer-quota-value .dshq-composer-quota-digit-was{display:block;position:absolute;inset:0;line-height:var(--dshq-composer-quota-reel-cell);text-align:center;will-change:transform,opacity;animation:dshq-composer-quota-out var(--dshq-composer-quota-reel-turn) cubic-bezier(.34,1.45,.64,1) both;animation-delay:inherit}
+.dshq-composer-quota-value .dshq-composer-quota-reel-static{display:block;flex:none;height:var(--dshq-composer-quota-reel-cell);line-height:var(--dshq-composer-quota-reel-cell)}
 .dshq-composer-quota-sr{clip:rect(0 0 0 0);clip-path:inset(50%);height:1px;overflow:hidden;position:absolute;white-space:nowrap;width:1px}
+@media(prefers-reduced-motion:reduce){
+.dshq-composer-quota{transition:none}
+.dshq-composer-quota-digit>span{animation:none}
+.dshq-composer-quota-digit>[data-previous]{display:none}
+.dshq-composer-quota-value .dshq-composer-quota-digit-cell{animation:none}
+.dshq-composer-quota-value .dshq-composer-quota-digit-was{display:none}
+}
 `, STYLE_ID)
 }

@@ -38,9 +38,6 @@ export function installWorkBuddyStyles(): void {
 .dsh-wb-account-balance-label{color:var(--dsw-alias-label-secondary)}
 .dsh-wb-account-balance-value{color:var(--dsw-alias-label-primary);font-weight:600;font-variant-numeric:tabular-nums}
 .dsh-wb-account-balance-unit{color:var(--dsw-alias-label-tertiary)}
-.dsh-wb-account-options{margin-left:auto;color:var(--dsw-alias-label-tertiary);font-size:11px}
-.dsh-wb-account-options>summary{cursor:pointer}
-.dsh-wb-account-options .dsha-account-protocol{margin-left:0}
 .dsha-account-add-actions{display:flex;flex-wrap:wrap;gap:8px}
 .dsh-wb-transfer .dsha-badge{white-space:nowrap}
 /* The whole-pool state banner. It renders BEFORE the account list on purpose:

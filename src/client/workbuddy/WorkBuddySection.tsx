@@ -482,23 +482,20 @@ export function WorkBuddySection({ onModelChange, loadModelDirectory }: WorkBudd
                 <span key={line} className="dsh-wb-flag">{line}</span>
               ))}
               <WorkBuddyAccountBalance snapshot={candidate.quotaSnapshot} t={t} />
-              <details className="dsh-wb-account-options">
-                <summary>{t.accountProtocol}</summary>
-                <AccountProtocolSelect
-                  lineLabel={t.accountProtocol}
-                  accountLabel={candidate.nickname || candidate.id}
-                  inheritLabel={t.accountProtocolInherit}
-                  autoLabel={t.protocolAuto}
-                  value={status?.accountProtocols?.[candidate.id] ?? 'inherit'}
-                  options={protocolOptions}
-                  disabled={busy !== null}
-                  onChange={(value) => {
-                    if (isAccountProtocolMode(value, WORKBUDDY_PROTOCOLS)) {
-                      void updateAccountProtocol(candidate.id, value)
-                    }
-                  }}
-                />
-              </details>
+              <AccountProtocolSelect
+                lineLabel={t.accountProtocol}
+                accountLabel={candidate.nickname || candidate.id}
+                inheritLabel={t.accountProtocolInherit}
+                autoLabel={t.protocolAuto}
+                value={status?.accountProtocols?.[candidate.id] ?? 'inherit'}
+                options={protocolOptions}
+                disabled={busy !== null}
+                onChange={(value) => {
+                  if (isAccountProtocolMode(value, WORKBUDDY_PROTOCOLS)) {
+                    void updateAccountProtocol(candidate.id, value)
+                  }
+                }}
+              />
             </>
           )
         }}
