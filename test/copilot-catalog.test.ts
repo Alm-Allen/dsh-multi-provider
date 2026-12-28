@@ -69,12 +69,15 @@ describe('Copilot catalog', () => {
     expect(restored.map(model => model.id)).toEqual(['ok'])
   })
 
-  it('filters only a live catalog, and honours an explicit empty selection everywhere', () => {
+  it('honours a known whitelist in a live or snapshot catalog, and an explicit empty selection everywhere', () => {
     const models = parseCopilotModelsListing(LISTING)
     expect(convergeCopilotSelection(models, null, 'live').map(m => m.id)).toEqual(['gpt-5.6-sol', 'claude-sonnet-5'])
     expect(convergeCopilotSelection(models, ['gpt-5.6-sol'], 'live').map(m => m.id)).toEqual(['gpt-5.6-sol'])
-    // A snapshot speaks an older vocabulary: it is shown unfiltered.
-    expect(convergeCopilotSelection(models, ['gpt-5.6-sol'], 'snapshot').map(m => m.id)).toEqual(['gpt-5.6-sol', 'claude-sonnet-5'])
+    // Snapshot ids come from the same listing vocabulary, so a selection made there stays bounded.
+    expect(convergeCopilotSelection(models, ['gpt-5.6-sol'], 'snapshot').map(m => m.id)).toEqual(['gpt-5.6-sol'])
+    expect(convergeCopilotSelection(models, ['gpt-5.6-sol'], 'fallback').map(m => m.id)).toEqual(['gpt-5.6-sol'])
+    // A stale live-catalog id that matches nothing must not hide the whole list.
+    expect(convergeCopilotSelection(models, ['a-stale-id'], 'snapshot').map(m => m.id)).toEqual(['gpt-5.6-sol', 'claude-sonnet-5'])
     expect(convergeCopilotSelection(models, [], 'live')).toEqual([])
     expect(convergeCopilotSelection(models, [], 'snapshot')).toEqual([])
   })

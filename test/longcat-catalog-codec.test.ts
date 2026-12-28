@@ -50,13 +50,17 @@ describe('LongCat whitelist vocabulary (§5.10)', () => {
     const bundled = longcatModelOptions(LONGCAT_MODEL_CATALOG, settings, 'bundled')
     expect(bundled.every(model => model.enabled)).toBe(true)
   })
+  it('keeps a whitelist that is expressed in the bundled vocabulary', () => {
+    const settings = { ...defaultLongcatSettings(), enabledModelIds: ['LongCat-2.5'] }
+    expect(longcatModelOptions(LONGCAT_MODEL_CATALOG, settings, 'bundled').filter(model => model.enabled).map(model => model.id)).toEqual(['LongCat-2.5'])
+  })
   it('filters a live catalog, and an explicit empty selection still means all off', () => {
     const live = { ...defaultLongcatSettings(), enabledModelIds: ['LongCat-2.5'] }
     const options = longcatModelOptions(LONGCAT_MODEL_CATALOG, live, 'live')
     expect(options.filter(model => model.enabled).map(model => model.id)).toEqual(['LongCat-2.5'])
     for (const source of ['live', 'bundled'] as const) {
       const allOff = longcatModelOptions(LONGCAT_MODEL_CATALOG, { ...defaultLongcatSettings(), enabledModelIds: [] }, source)
-      if (source === 'live') expect(allOff.every(model => !model.enabled)).toBe(true)
+      expect(allOff.every(model => !model.enabled)).toBe(true)
     }
   })
 })

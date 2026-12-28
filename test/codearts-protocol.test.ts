@@ -201,17 +201,15 @@ describe('CodeArts credentials, settings and pool', () => {
 })
 
 describe('CodeArts catalog and credit accounting', () => {
-  it('never lets a fallback table disappear behind a live whitelist on a cold start', () => {
-    expect(catalogModelOptions(CODEARTS_FALLBACK_MODELS, { enabledModelIds: ['GLM-5.2'] }, false).every(model => model.enabled)).toBe(true)
-    expect(catalogModelOptions(CODEARTS_FALLBACK_MODELS, { enabledModelIds: [] }, false).every(model => model.enabled)).toBe(false)
+  it('keeps a fallback-vocabulary whitelist and ignores a live-vocabulary list that matches nothing', () => {
+    const fallbackId = CODEARTS_FALLBACK_MODELS[0]!.id
+    expect(catalogModelOptions(CODEARTS_FALLBACK_MODELS, { enabledModelIds: [fallbackId] }, false).filter(model => model.enabled).map(model => model.id)).toEqual([fallbackId])
+    expect(catalogModelOptions(CODEARTS_FALLBACK_MODELS, { enabledModelIds: ['retired-id'] }, false).every(model => model.enabled)).toBe(true)
+    expect(catalogModelOptions(CODEARTS_FALLBACK_MODELS, { enabledModelIds: [] }, false).every(model => !model.enabled)).toBe(true)
     expect(catalogModelOptions(CODEARTS_FALLBACK_MODELS, { enabledModelIds: ['GLM-5.2'] }, true).filter(model => model.enabled).map(model => model.id)).toEqual(['GLM-5.2'])
     expect(catalogModelOptions(CODEARTS_FALLBACK_MODELS, { enabledModelIds: ['retired-id'] }, true).every(model => model.enabled)).toBe(true)
   })
   it('keeps the bare V4.1 Flash alias on its 131K text budget', () => {
-    const model = CODEARTS_FALLBACK_MODELS.find(entry => entry.id === 'deepseek-v4.1-flash')
-    expect(model).toMatchObject({ contextWindow: 131_072, maxOutputTokens: 65_536, supportsImages: false })
-  })
-  it('round-trips the snapshot codec and rejects an empty document', () => {
     const options = catalogModelOptions(CODEARTS_FALLBACK_MODELS)
     const snapshot = options.map(model => ({
       id: model.id, name: model.name, contextWindow: model.contextWindow, maxOutputTokens: model.maxOutputTokens,

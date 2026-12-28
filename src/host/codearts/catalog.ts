@@ -1,4 +1,5 @@
 import { isRecord } from '../common/json-utils.ts'
+import { convergeModelSelection } from '../common/model-selection.ts'
 import type { CodeartsModelOption, CodeartsReasoningEffort } from '../../shared/codearts-contracts.ts'
 import { isCodeartsReasoningEffort } from '../../shared/codearts-contracts.ts'
 import { readCatalogSnapshot, writeCatalogSnapshot } from '../common/catalog-snapshot.ts'
@@ -256,13 +257,14 @@ export function catalogModelOptions(
   live = true,
 ): CodeartsModelOption[] {
   const requested = settings.enabledModelIds ?? null
-  // 用户勾选的是实时目录的词汇。若一个都对不上这里（换了账号、目录改过名），
-  // 就当作未设置处理，否则整条线路会从模型选择器里消失。显式空数组仍表示全关。
-  const selected = requested !== null && requested.length > 0 && !models.some(model => requested.includes(model.id))
-    ? null : requested
+  // 白名单在实时目录或词汇对得上的兜底目录上生效；完全对不上时按未设置处理，
+  // 否则整条线路会从模型选择器里消失。显式空数组仍表示全关。
+  const allUnrecognised = requested !== null && requested.length > 0 && !models.some(model => requested.includes(model.id))
+  const allowed = allUnrecognised ? null : convergeModelSelection(requested, models.map(model => model.id), live)
+  const allowedIdSet = allowed === null ? null : new Set(allowed)
   return models.map(model => ({
     id: model.id, name: model.name, hint: describe(model),
-    enabled: selected === null ? true : selected.length === 0 ? false : !live || selected.includes(model.id),
+    enabled: allowedIdSet === null || allowedIdSet.has(model.id),
     defaultContextWindow: model.contextWindow,
     contextWindow: settings.contextWindowOverrides?.[model.id] ?? model.contextWindow,
     maxOutputTokens: model.maxOutputTokens,

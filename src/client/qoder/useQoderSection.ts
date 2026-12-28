@@ -30,6 +30,7 @@ import { contextDraftsFor } from '../common/ContextWindowEditor.tsx'
 import { formatCapacity, parsePositiveCapacity } from '../common/format.ts'
 import { useLineDict } from '../common/line-locale.ts'
 import { createQuotaFollowUp, type QuotaFollowUp } from '../common/quota-follow-up.ts'
+import { notifyQoderAccountChanged } from './account-change.ts'
 import { get, messageOf, post } from './api.ts'
 import { NS_QODER, zh } from './locales.ts'
 
@@ -349,6 +350,7 @@ export function useQoderSection({ onModelChange }: QoderSectionProps = {}): Qode
           if (poll.status === 'complete') {
             setPasteValue('')
             await loadStatus()
+            notifyQoderAccountChanged()
             onModelChange?.()
           } else if (poll.status === 'error') {
             setError(poll.error ?? t('loginError'))
@@ -422,6 +424,7 @@ export function useQoderSection({ onModelChange }: QoderSectionProps = {}): Qode
       // 这条路由回的是整份 status：兑换成功会写入凭据，账号卡、模型与配额在返回时
       // 就已经过期了。请求体带凭据，刻意不进冻结契约。
       setStatus(await post<QoderStatusDto>('/login/manual', { region, token }))
+      notifyQoderAccountChanged()
       onModelChange?.()
     } catch (cause) {
       setError(messageOf(cause))
@@ -441,7 +444,10 @@ export function useQoderSection({ onModelChange }: QoderSectionProps = {}): Qode
       setAdoptResult(result)
       // adopt 只省一次登录：成功与否都要重新读状态，让账号卡与模型立刻反映真实凭据。
       await loadStatus(true)
-      if (result.adopted) onModelChange?.()
+      if (result.adopted) {
+        notifyQoderAccountChanged()
+        onModelChange?.()
+      }
     } catch (cause) {
       setError(messageOf(cause))
     } finally {
@@ -454,6 +460,7 @@ export function useQoderSection({ onModelChange }: QoderSectionProps = {}): Qode
       setBusy('account:' + action + ':' + accountId)
       setError(null)
       setStatus(await post<QoderStatusDto>('/accounts', { action, accountId }))
+      notifyQoderAccountChanged()
       onModelChange?.()
     } catch (cause) {
       setError(messageOf(cause))
@@ -467,6 +474,7 @@ export function useQoderSection({ onModelChange }: QoderSectionProps = {}): Qode
       setBusy('strategy')
       setError(null)
       setStatus(await post<QoderStatusDto>('/accounts', { action: 'strategy', strategy }))
+      notifyQoderAccountChanged()
     } catch (cause) {
       setError(messageOf(cause))
     } finally {
@@ -626,6 +634,7 @@ export function useQoderSection({ onModelChange }: QoderSectionProps = {}): Qode
       setBusy('quota')
       setError(null)
       setStatus(await post<QoderStatusDto>('/quota', {}))
+      notifyQoderAccountChanged()
     } catch (cause) {
       setError(messageOf(cause))
     } finally {

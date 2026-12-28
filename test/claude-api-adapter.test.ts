@@ -274,12 +274,11 @@ describe('Claude API adapter wire shape', () => {
 })
 
 describe('Claude API adapter model listing', () => {
-  it('gates on enabled and key, honours explicit none, and never filters the fallback table', async () => {
+  it('gates on enabled and key, honours explicit none, and filters a known fallback whitelist', async () => {
     const s = setup()
     await s.settingsStore.update({ enabledModelIds: [MODEL] })
     const fallbackIds = (await s.adapter.listModels()).map(model => model.id)
-    expect(fallbackIds.length).toBeGreaterThan(1)
-    expect(fallbackIds).toContain('claude-opus-5-5')
+    expect(fallbackIds).toEqual([MODEL])
     await s.settingsStore.update({ enabledModelIds: [] })
     expect(await s.adapter.listModels()).toEqual([])
     await s.settingsStore.update({ enabled: false })

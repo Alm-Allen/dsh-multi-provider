@@ -5,7 +5,7 @@
  * 覆盖的是本线路在 UI 上必须成立的五件事，每一件都在别的线路里不成立：
  *
  *   1. 卡片能从自己的 /qoder/api 读口渲染出账号区、额度区与模型清单；
- *   2. 区域选择：全球区的账号区标题行有浏览器登录按钮，中国站**没有**（它没有设备流）；
+ *   2. 区域选择：全球区与中国站的账号区标题行都有浏览器登录按钮；
  *   3. quota 为 null（没登录 / 没读到）时不崩，且说「还没有读到额度」而不是画 0%；
  *   4. 额度桶画**绝对量**（剩余/总额 + 单位），绝不画成一条「看起来一样」的进度条；
  *   5. 缓存区**只有 token 维度**：整页不出现任何金额，没样本就是占位符而不是 0%。
@@ -179,19 +179,21 @@ afterEach(async () => {
 })
 
 describe('Qoder 设置卡片', () => {
-  it('一个 /status 读口渲染出账号区、额度区与模型清单，且只在自己的前缀下说话', async () => {
-    const { node, calls } = await mountSection(status())
+  it('一个 /status 读口渲染出账号区与模型清单，额度已并入账号卡', async () => {
+    const snapshot = quota()
+    const { node, calls } = await mountSection(status({ quota: snapshot, accounts: [account({ quotaSnapshot: snapshot })] }))
 
     // 账号区：共享账号池卡片；账号的区域与显示名画出来了。
-    expect(node.querySelector('.dsha-account-card')).not.toBeNull()
+    const card = node.querySelector<HTMLElement>('.dsha-account-card')!
+    expect(card).not.toBeNull()
     expect(node.textContent).toContain(zh.regionGlobal)
     expect(node.textContent).toContain('Qoder User')
 
-    // 额度区：个人桶与加购桶各一行，绝对量与单位。
-    const quotaGroup = groupOf(node, zh.quotaSection)
-    expect(quotaGroup.textContent).toContain(zh.quotaBucketPersonal)
-    expect(quotaGroup.textContent).toContain(zh.quotaBucketAddOn)
-    expect(quotaGroup.textContent).toContain('Credits')
+    // 额度：个人桶与加购桶各一行，绝对量与单位，都在账号卡里面。
+    expect(card.textContent).toContain(zh.quotaBucketPersonal)
+    expect(card.textContent).toContain(zh.quotaBucketAddOn)
+    expect(card.textContent).toContain('Credits')
+    expect([...node.querySelectorAll('h3')].map((el) => el.textContent)).not.toContain(zh.quotaSection)
 
     // 模型区：目录里的每一行都在。
     expect(node.querySelectorAll('.dsh-mcl-option')).toHaveLength(3)
@@ -202,28 +204,27 @@ describe('Qoder 设置卡片', () => {
     expect(calls.every((call) => call.url.startsWith(PREFIX) || call.url === PROXY_ROUTE)).toBe(true)
   })
 
-  it('上游说额度已用尽时，额度区先说这件事，并给出上游给的升级页', async () => {
-    const payload = status({
-      quota: quota({
-        // 三只桶都是 0：数字上看不出「用尽了」，只有上游明说的那个事实能说清。
-        buckets: [{ kind: 'personal', total: 0, used: 0, remaining: 0, unit: 'Credits' }],
-        quotaExceeded: true,
-        upgradeUrl: 'https://qoder.com/pricing?client=qoder',
-      }),
+  it('上游说额度已用尽时，账号卡里的额度块先说这件事，并给出上游给的升级页', async () => {
+    const snapshot = quota({
+      // 三只桶都是 0：数字上看不出「用尽了」，只有上游明说的那个事实能说清。
+      buckets: [{ kind: 'personal', total: 0, used: 0, remaining: 0, unit: 'Credits' }],
+      quotaExceeded: true,
+      upgradeUrl: 'https://qoder.com/pricing?client=qoder',
     })
-    const { node } = await mountSection(payload)
-    const quotaGroup = groupOf(node, zh.quotaSection)
-    expect(quotaGroup.textContent).toContain(zh.quotaExceeded)
-    const link = quotaGroup.querySelector<HTMLAnchorElement>('a[href="https://qoder.com/pricing?client=qoder"]')
+    const { node } = await mountSection(status({ quota: snapshot, accounts: [account({ quotaSnapshot: snapshot })] }))
+    const card = node.querySelector<HTMLElement>('.dsha-account-card')!
+    expect(card.textContent).toContain(zh.quotaExceeded)
+    const link = card.querySelector<HTMLAnchorElement>('a[href="https://qoder.com/pricing?client=qoder"]')
     expect(link).not.toBeNull()
     expect(link!.textContent).toBe(zh.quotaUpgradeLink)
   })
 
-  it('上游没说额度用尽时，额度区不多这句话', async () => {
-    const { node } = await mountSection(status())
-    const quotaGroup = groupOf(node, zh.quotaSection)
-    expect(quotaGroup.textContent).not.toContain(zh.quotaExceeded)
-    expect(quotaGroup.querySelector('a')).toBeNull()
+  it('上游没说额度用尽时，账号卡里的额度块不多这句话', async () => {
+    const snapshot = quota()
+    const { node } = await mountSection(status({ quota: snapshot, accounts: [account({ quotaSnapshot: snapshot })] }))
+    const card = node.querySelector<HTMLElement>('.dsha-account-card')!
+    expect(card.textContent).not.toContain(zh.quotaExceeded)
+    expect(card.querySelector('a')).toBeNull()
   })
 
   it('每一行模型都带能力摘要：窗口 · 输入模态 · 档位 · 输出预算', async () => {
@@ -250,7 +251,7 @@ describe('Qoder 设置卡片', () => {
     expect(hintOf('DefaultFallback')).toBe('1M · text+image · 档位 Low/High · 默认输出 32k')
   })
 
-  it('单次输出上限分组位于上下文窗口之后、额度之前，支持编辑、校验、单项重置与全部重置', async () => {
+  it('单次输出上限分组位于上下文窗口之后，支持编辑、校验、单项重置与全部重置', async () => {
     let current = status({
       models: [
         model('Kimi-K3.2-Flash', {
@@ -273,7 +274,7 @@ describe('Qoder 设置卡片', () => {
     try {
       const headings = [...node.querySelectorAll<HTMLElement>('h3')].map((el) => el.textContent)
       expect(headings.indexOf(zh.maxTokensSection)).toBeGreaterThan(headings.indexOf(zh.contextWindowSection))
-      expect(headings.indexOf(zh.maxTokensSection)).toBeLessThan(headings.indexOf(zh.quotaSection))
+      expect(headings).not.toContain(zh.quotaSection)
 
       expect(headings.filter(title => title === zh.maxTokensSection)).toHaveLength(1)
       const maxGroup = groupOf(node, zh.maxTokensSection)
@@ -414,23 +415,36 @@ describe('Qoder 设置卡片', () => {
     expect(posts[posts.length - 1]?.body).toEqual({ enabledModelIds: ['Ultimate'] })
   })
 
-  it('账号区标题行最多两个按钮：浏览器登录（仅全球区）+ 导入', async () => {
+  it('账号区标题行只保留浏览器登录按钮，不再有导入本机 CLI 登录态入口', async () => {
     const { node } = await mountSection(status())
     const head = [...node.querySelectorAll<HTMLElement>('.dsha-grouphead')]
       .find((entry) => entry.querySelector('.dsha-account-add-actions'))!
     expect(head).toBeDefined()
     const actions = [...head.querySelectorAll<HTMLButtonElement>('button.dsha-btn')]
-    expect(actions.map((button) => button.textContent)).toEqual([zh.addAccount, zh.adopt])
-    // 护栏：第三个按钮会被挤到下一行，所以 PAT 粘贴留在下面的兜底入口行。
-    expect(actions).toHaveLength(2)
+    expect(actions.map((button) => button.textContent)).toEqual([zh.addAccount])
+    expect(actions).toHaveLength(1)
+    expect(node.textContent).not.toContain(zh.adopt)
     // idle 时不渲染登录流程块（临时内容不占版面）。
     expect(node.querySelector('.dshq-flow')).toBeNull()
-    const paste = node.querySelector<HTMLButtonElement>('.dshq-paste button[aria-expanded]')
-    expect(paste).not.toBeNull()
-    expect(paste!.closest('.dsha-grouphead')).toBeNull()
+    // 手动粘贴 PAT 入口也已删除。
+    expect(node.querySelector('.dshq-paste')).toBeNull()
+    expect(node.textContent).not.toContain(zh.manualPasteSection)
   })
 
-  it('中国站没有浏览器登录按钮（它没有设备流），只剩导入', async () => {
+  it('登录完成提示、完成时间和独立额度区都不再渲染', async () => {
+    const snapshot = quota()
+    const { node } = await mountSection(status({
+      quota: snapshot,
+      accounts: [account({ quotaSnapshot: snapshot })],
+      login: { status: 'complete', region: 'global', uid: 'u-complete', completedAt: Date.now() },
+    }))
+    expect(node.querySelector('.dshq-flow')).toBeNull()
+    expect(node.textContent).not.toContain(zh.loginComplete)
+    expect(node.textContent).not.toContain(zh.loginCompletedAt.split('{')[0])
+    expect([...node.querySelectorAll('h3')].map((el) => el.textContent)).not.toContain(zh.quotaSection)
+  })
+
+  it('中国站也有浏览器登录按钮', async () => {
     // 账号与「下一次登录」都在中国站。
     const { node } = await mountSection(status({
       region: 'cn',
@@ -440,23 +454,42 @@ describe('Qoder 设置卡片', () => {
     const head = [...node.querySelectorAll<HTMLElement>('.dsha-grouphead')]
       .find((entry) => entry.querySelector('.dsha-account-add-actions'))!
     const actions = [...head.querySelectorAll<HTMLButtonElement>('button.dsha-btn')]
-    expect(actions.map((button) => button.textContent)).toEqual([zh.adopt])
+    expect(actions.map((button) => button.textContent)).toEqual([zh.addAccount])
   })
 
-  it('quota 为 null 不崩，且说「还没有读到额度」而不是画 0%', async () => {
+  it('pending 时只显示简短的“正在登录...”提示，不铺陈进度与过期信息', async () => {
+    const { node } = await mountSection(status({
+      login: {
+        status: 'pending',
+        region: 'global',
+        authorizeUrl: 'https://qoder.com/device/selectAccounts?sourceType=CLI',
+        progress: '等待浏览器授权…（每 2 秒查询一次）',
+        pollIntervalSec: 2,
+        expiresAt: Date.now() + 600_000,
+      },
+    }))
+    const flow = node.querySelector('.dshq-flow')!
+    expect(flow.textContent).toBe('正在登录...')
+    expect(flow.textContent).not.toContain('授权页面')
+    expect(flow.textContent).not.toContain('qoder.com/device')
+    expect(flow.querySelector('a, button, code')).toBeNull()
+  })
+
+  it('quota 为 null 时账号卡说「尚无配额数据」而不是画 0%', async () => {
     const { node } = await mountSection(status({ quota: null }))
     expect(node.querySelector('.dsha-page')).not.toBeNull()
     expect(node.querySelectorAll('.dsh-mcl-option')).toHaveLength(3)
-    const quotaGroup = groupOf(node, zh.quotaSection)
-    expect(quotaGroup.textContent).toContain(zh.quotaEmpty)
+    const quota = node.querySelector<HTMLElement>('.dsha-account-quota')!
+    expect(quota.textContent).toContain(zh.quotaNone)
     // 「没数据」不得被渲染成「用完了」。
-    expect(quotaGroup.textContent).not.toContain('0%')
-    expect(quotaGroup.querySelector('[role="progressbar"]')).toBeNull()
+    expect(quota.textContent).not.toContain('0%')
+    expect(quota.querySelector('[role="progressbar"]')).toBeNull()
   })
 
-  it('额度桶画绝对量而不是进度条：剩余/总额 + 单位；used 缺失时不画百分比', async () => {
-    const { node } = await mountSection(status({ quota: quota() }))
-    const quotaGroup = groupOf(node, zh.quotaSection)
+  it('账号卡里的额度桶画绝对量而不是进度条：剩余/总额 + 单位；used 缺失时不画百分比', async () => {
+    const snapshot = quota()
+    const { node } = await mountSection(status({ quota: snapshot, accounts: [account({ quotaSnapshot: snapshot })] }))
+    const quotaGroup = node.querySelector<HTMLElement>('.dsha-account-quota')!
     // 个人桶：1200 / 1500 Credits，已用 20%。
     expect(quotaGroup.textContent).toContain('1,200')
     expect(quotaGroup.textContent).toContain('1,500')
@@ -467,6 +500,20 @@ describe('Qoder 设置卡片', () => {
     expect(addOnRow.textContent).not.toContain('%')
     // 没有任何 progressbar：桶是绝对量，折成百分比需要发明一个分母。
     expect(quotaGroup.querySelector('[role="progressbar"]')).toBeNull()
+  })
+
+  it('两个账号各自显示自己的 quotaSnapshot，不共用同一份', async () => {
+    const g = quota({ buckets: [{ kind: 'personal', total: 1000, used: 250, remaining: 750, unit: 'Credits' }], region: 'global' })
+    const c = quota({ buckets: [{ kind: 'personal', total: 2000, used: 0, remaining: 2000, unit: 'Credits' }], region: 'cn' })
+    const { node } = await mountSection(status({
+      quota: null,
+      accounts: [account({ id: 'g-1', quotaSnapshot: g }), account({ id: 'c-1', region: 'cn', quotaSnapshot: c })],
+    }))
+    const cards = [...node.querySelectorAll<HTMLElement>('.dsha-account-card')]
+    expect(cards).toHaveLength(2)
+    expect(cards[0]!.textContent).toContain('750')
+    expect(cards[0]!.textContent).toContain('1,000')
+    expect(cards[1]!.textContent).toContain('2,000')
   })
 
   /**

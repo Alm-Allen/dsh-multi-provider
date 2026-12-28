@@ -1,4 +1,5 @@
 import { isRecord } from '../common/json-utils.ts'
+import { convergeModelSelection } from '../common/model-selection.ts'
 import type { ClaudeApiModelDto, ClaudeApiReasoningEffort } from '../../shared/claude-api-contracts.ts'
 import type { ClaudeApiSettings } from './token-store.ts'
 
@@ -185,16 +186,12 @@ export function parsePersistedClaudeApiModelEntries(value: unknown): ClaudeApiMo
  * The ids a request may use: THE one selection rule for listModels, the settings card and the hub count.
  *
  * null means every listed model. An explicit [] means none, in both phases. An explicit list is
- * applied only to a LIVE catalog: the shipped fallback table and a user's list are different id
- * vocabularies, so filtering the fallback through the list could hide the whole line on a cold start.
+ * applied to a LIVE catalog; on a non-live catalog it is applied only when every id is known there
+ * (a selection made on that page), so a stale live-catalog list cannot hide the whole line.
  */
 export function convergeClaudeApiSelection(entries: readonly ClaudeApiModelEntry[], settings: Pick<ClaudeApiSettings, 'enabledModelIds'>, live: boolean): Set<string> {
-  const selected = settings.enabledModelIds
-  if (selected === null) return new Set(entries.map(entry => entry.id))
-  if (selected.length === 0) return new Set()
-  if (!live) return new Set(entries.map(entry => entry.id))
-  const allowed = new Set(selected)
-  return new Set(entries.filter(entry => allowed.has(entry.id)).map(entry => entry.id))
+  const allowed = convergeModelSelection(settings.enabledModelIds, entries.map(entry => entry.id), live)
+  return new Set(allowed ?? entries.map(entry => entry.id))
 }
 
 function capacity(tokens: number): string {

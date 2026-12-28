@@ -4,6 +4,19 @@ All notable changes to this package are recorded here.
 
 ## Unreleased
 
+### 新增
+
+- **Qoder 全球区与中国站网页登录与逐账号额度。** 两区都可在设置页用浏览器设备流登录，无需安装 qodercli。账号卡直接显示该账号的周期截止、读取时间、区域、各桶剩余/总额、已用比例与超额提示；对话输入区显示当前账号的剩余额度。
+- **Qoder 自动签到对齐 1.2.6。** 签到与全号池自动领取使用双区签到主机，并按账号区域读取 Qoder / Qoder CN 桌面版的 UMID 缓存。
+
+### 修复
+
+- **模型选择勾选。** 修复 Qoder 在随包兜底目录阶段取消单项后被立即还原为全选的问题，并修复 Claude API、ChatGPT API、Copilot、CodeArts、Grok、LongCat 六条线路的同型问题。
+
+### 改进
+
+- **Qoder 设置页精简。** 删除本机 qodercli 登录态导入、手动粘贴 PAT、登录成功提示与完成时间以及独立额度区；登录等待状态只显示“正在登录...”。
+
 ## 2.7.1 - 2026-12-27
 
 ### 插件图标

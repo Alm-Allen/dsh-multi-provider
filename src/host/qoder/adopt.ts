@@ -55,6 +55,7 @@ import {
 } from '../../shared/qoder-contracts.ts'
 import {
   QODER_AUTH_FILE,
+  QODER_CN_CONFIG_DIR,
   QODER_CONFIG_DIR,
   QODER_MACHINE_ID_FILE,
 } from './types.ts'
@@ -90,6 +91,26 @@ export function qoderCliMachineIdFilePath(env: NodeJS.ProcessEnv = process.env):
   const explicit = (env[QODER_MACHINE_ID_PATH_ENV] ?? '').trim()
   if (explicit !== '') return explicit
   return path.join(qoderCliHomeDir(env), QODER_CONFIG_DIR, '.auth', QODER_MACHINE_ID_FILE)
+}
+
+export interface QoderCliCredentialCandidate {
+  authPath: string
+  machineIdPath: string
+}
+
+/**
+ * 两个官方 CLI 的登录态落点：qodercli 在 `~/.qoder`，qoderclicn 在 `~/.qoder-cn`。
+ * 显式路径环境变量只指一个文件时，不再兜到默认目录。
+ */
+export function qoderCliCredentialCandidates(env: NodeJS.ProcessEnv = process.env): QoderCliCredentialCandidate[] {
+  const primary = { authPath: qoderCliAuthPath(env), machineIdPath: qoderCliMachineIdFilePath(env) }
+  if ((env[QODER_AUTH_PATH_ENV] ?? '').trim() !== '' || (env[QODER_MACHINE_ID_PATH_ENV] ?? '').trim() !== '') return [primary]
+  const home = qoderCliHomeDir(env)
+  const cn = {
+    authPath: path.join(home, QODER_CN_CONFIG_DIR, '.auth', QODER_AUTH_FILE),
+    machineIdPath: path.join(home, QODER_CN_CONFIG_DIR, '.auth', QODER_MACHINE_ID_FILE),
+  }
+  return [primary, cn]
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -212,7 +233,10 @@ async function existsAsFile(candidate: string): Promise<boolean> {
  * 启动路径安全：它**从不**打开候选文件去读（同 step-code adopt 的那条规则）。
  */
 export async function qoderAdoptPresence(env: NodeJS.ProcessEnv = process.env): Promise<boolean> {
-  return await existsAsFile(qoderCliAuthPath(env)) && await existsAsFile(qoderCliMachineIdFilePath(env))
+  for (const candidate of qoderCliCredentialCandidates(env)) {
+    if (await existsAsFile(candidate.authPath) && await existsAsFile(candidate.machineIdPath)) return true
+  }
+  return false
 }
 
 /** 一次 adopt 的结论：给卡片的切片 + （成功时）真正要落盘的凭据。 */
@@ -232,28 +256,15 @@ export interface QoderAdoptOptions {
   fetchFn?: typeof fetch
 }
 
-/**
- * 只读导入本机 qodercli 登录态。
- *
- * **只在用户显式 opt in 之后调用**（见模块头规则 2）。永不抛出、永不拒绝。
- *
- * 区域探测（规则 4）：拿解密后的 token 依次对 global、cn 的 userinfo 发只读 GET，
- * 第一个认账的区域获胜；两区都不认 → \`region-unresolved\`。探测只认「请求成功」，
- * 任何网络/鉴权失败都记为不认账——探测的目的是定位，不是诊断。
- */
-export async function adoptQoderSignIn(
-  options: QoderAdoptOptions = {},
-): Promise<QoderAdoptOutcome> {
-  const env = options.env ?? process.env
-  const authPath = qoderCliAuthPath(env)
-  const machineIdFile = qoderCliMachineIdFilePath(env)
+async function adoptQoderFromCandidate(
+  candidate: QoderCliCredentialCandidate,
+  options: QoderAdoptOptions,
+  env: NodeJS.ProcessEnv,
+): Promise<QoderAdoptOutcome | null> {
+  const authPath = candidate.authPath
+  const machineIdFile = candidate.machineIdPath
 
-  if (!await existsAsFile(authPath) || !await existsAsFile(machineIdFile)) {
-    return {
-      result: { attempted: false, adopted: false, reason: 'no-credentials-file' },
-      sourcePath: authPath,
-    }
-  }
+  if (!await existsAsFile(authPath) || !await existsAsFile(machineIdFile)) return null
 
   let machineId: string
   let content: string
@@ -289,13 +300,13 @@ export async function adoptQoderSignIn(
   let region: QoderRegion | null = null
   let probedName: string | null = null
   let probedEmail: string | null = null
-  for (const candidate of QODER_REGIONS) {
+  for (const regionCandidate of QODER_REGIONS) {
     try {
-      const info = await fetchQoderUserInfo(material.accessToken, candidate, {
+      const info = await fetchQoderUserInfo(material.accessToken, regionCandidate, {
         ...(options.fetchFn === undefined ? {} : { fetchFn: options.fetchFn }),
         env,
       })
-      region = candidate
+      region = regionCandidate
       probedName = info.name === '' ? null : info.name
       probedEmail = info.email === '' ? null : info.email
       break
@@ -329,6 +340,34 @@ export async function adoptQoderSignIn(
     result: { attempted: true, adopted: true, region },
     adopted: { adopted: true, source: QODER_CLI_CREDENTIAL_SOURCE, sourcePath: authPath, credentials },
     sourcePath: authPath,
+  }
+}
+
+/**
+ * 只读导入本机 qodercli / qoderclicn 登录态。
+ *
+ * **只在用户显式 opt in 之后调用**（见模块头规则 2）。永不抛出、永不拒绝。
+ * 依次查看两个官方 CLI 的落点：任一候选能完成解析与区域探测就返回它。
+ *
+ * 区域探测（规则 4）：拿解密后的 token 依次对 global、cn 的 userinfo 发只读 GET，
+ * 第一个认账的区域获胜；两区都不认 → `region-unresolved`。探测只认「请求成功」，
+ * 任何网络/鉴权失败都记为不认账——探测的目的是定位，不是诊断。
+ */
+export async function adoptQoderSignIn(
+  options: QoderAdoptOptions = {},
+): Promise<QoderAdoptOutcome> {
+  const env = options.env ?? process.env
+  const candidates = qoderCliCredentialCandidates(env)
+  let lastOutcome: QoderAdoptOutcome | null = null
+  for (const candidate of candidates) {
+    const outcome = await adoptQoderFromCandidate(candidate, options, env)
+    if (outcome === null) continue
+    if (outcome.adopted !== undefined) return outcome
+    lastOutcome ??= outcome
+  }
+  return lastOutcome ?? {
+    result: { attempted: false, adopted: false, reason: 'no-credentials-file' },
+    sourcePath: candidates[0]?.authPath ?? qoderCliAuthPath(env),
   }
 }
 

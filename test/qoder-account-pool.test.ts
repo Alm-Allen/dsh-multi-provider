@@ -16,6 +16,7 @@ import {
   qoderCredentialsNeedRefresh,
   type QoderCredentials,
 } from '../src/host/qoder/token-store.ts'
+import { clearCachedQoderQuota, loadQoderQuota } from '../src/host/qoder/client.ts'
 import type { QoderQuotaSnapshotDto } from '../src/shared/qoder-contracts.ts'
 
 /** 一份内存后端（生产是 DPAPI / Keychain / Secret Service；测试只要形状）。 */
@@ -130,5 +131,26 @@ describe('qoderPoolQuota（账号卡的进度条只装个人桶）', () => {
     expect(qoderPoolQuota(snapshot([{ kind: 'add-on', total: 100, used: 10, remaining: 90, unit: null }]))).toBeUndefined()
     expect(qoderPoolQuota(snapshot([]))).toBeUndefined()
     expect(qoderPoolQuota(null)).toBeUndefined()
+  })
+
+  it('listAccounts 把每个账号自己的完整 quotaSnapshot 带在账号摘要里', async () => {
+    clearCachedQoderQuota()
+    try {
+      const pool = new QoderAccountPool({ backend: new MemoryBackend() as never })
+      const first = await pool.addAccount(credentials({ uid: 'u-quota-1' }))
+      const second = await pool.addAccount(credentials({ uid: 'u-quota-2', accessToken: 'jt-2' }))
+      const fetchFn = (async () => Response.json({
+        userQuota: { total: 1000, used: 250, remaining: 750, unit: 'Credits' },
+      })) as unknown as typeof fetch
+      const read = await loadQoderQuota(credentials() as never, { fetchFn, cacheKey: first.id })
+      expect(read.ok).toBe(true)
+      const rows = await pool.listAccounts()
+      const row = rows.find((item) => item.id === first.id)!
+      expect(row.quotaSnapshot?.buckets[0]).toMatchObject({ kind: 'personal', total: 1000, used: 250, remaining: 750 })
+      expect(row.quota?.windows[0]?.usedPercent).toBe(25)
+      expect(rows.find((item) => item.id === second.id)?.quotaSnapshot).toBeUndefined()
+    } finally {
+      clearCachedQoderQuota()
+    }
   })
 })

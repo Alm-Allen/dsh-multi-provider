@@ -97,6 +97,12 @@ describe('ChatGPT API contracts and catalog', () => {
     expect(convergeChatGptApiSelection(entries, settings, true)).toEqual(new Set())
     expect(chatGptApiModelOptions(entries, { ...settings, enabledModelIds: [] }, false).every(model => !model.enabled)).toBe(true)
   })
+  it('keeps a whitelist that is expressed in the fallback vocabulary', () => {
+    const entries = chatGptApiFallbackEntries()
+    const fallbackId = entries[0]!.id
+    const settings = { ...defaultChatGptApiSettings(), enabledModelIds: [fallbackId] }
+    expect(convergeChatGptApiSelection(entries, settings, false)).toEqual(new Set([fallbackId]))
+  })
 })
 
 describe('ChatGPT API account pool', () => {

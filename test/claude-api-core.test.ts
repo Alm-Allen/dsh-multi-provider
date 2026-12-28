@@ -132,6 +132,10 @@ describe('convergeClaudeApiSelection', () => {
     expect([...convergeClaudeApiSelection(fallback, settings, true)]).toEqual([])
     expect([...convergeClaudeApiSelection(live, settings, true)]).toEqual(['gateway-only'])
   })
+  it('keeps a whitelist that is expressed in the fallback vocabulary', () => {
+    const fallbackId = fallback[0]!.id
+    expect([...convergeClaudeApiSelection(fallback, { enabledModelIds: [fallbackId] }, false)]).toEqual([fallbackId])
+  })
   it('lets an explicit all-off win in both phases, and unset mean everything', () => {
     for (const isLive of [false, true]) {
       expect(convergeClaudeApiSelection(fallback, { enabledModelIds: [] }, isLive).size).toBe(0)

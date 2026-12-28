@@ -2,8 +2,8 @@
  * Qoder 每日签到（领 Credits）。
  *
  * 上游事实（2026-12 真机应答；2026-09/10 的历史记录仍适用）：
- * - 域名按账号区域走 OpenAPI 主机：全球 `openapi.qoder.sh`、国内 `openapi.qoder.com.cn`；
- *   读取走 {@link openapiBaseForRegion}，所以 `QODER_OPENAPI_BASE_URL` 覆盖与测试注入的 env
+ * - 域名按账号区域走 1.2.6 CLI 的签到主机：全球 `center.qoder.sh`、国内 `gateway.qoder.com.cn`；
+ *   读取走 {@link centerBaseForRegion}，所以 `QODER_OPENAPI_BASE_URL` 覆盖与测试注入的 env
  *   同样生效。
  * - 列表 `GET /sash/api/v1/me/campaigns` → `{ showCampaign, claimable, campaignUrl, campaigns[] }`，
  *   领取 `POST /sash/api/v1/me/campaigns/{id}/claim`。
@@ -23,14 +23,15 @@ import { homedir } from 'node:os'
 import path from 'node:path'
 import {
   DISCOVERY_TIMEOUT_MS,
+  QODER_CN_CONFIG_DIR,
   QODER_CONFIG_DIR,
   QODER_OPENAPI_COSY_VERSION,
   USER_AGENT,
-  openapiBaseForRegion,
+  centerBaseForRegion,
 } from './types.ts'
 import { qoderActiveClientType } from './client-type.ts'
 import { qoderMachineOS, resolveQoderMachineId } from './cosy.ts'
-import type { QoderCheckinCampaignDto } from '../../shared/qoder-contracts.ts'
+import type { QoderCheckinCampaignDto, QoderRegion } from '../../shared/qoder-contracts.ts'
 
 /** 上游一个签到活动（字段按上游口径，缺的不编）。 */
 export interface QoderCampaign {
@@ -63,12 +64,19 @@ export interface QoderUmidIdentity {
   machineType: string
 }
 
-/** 官方桌面包默认缓存位置；环境变量只给测试与自定义安装用。 */
-function qoderUmidCachePath(env: NodeJS.ProcessEnv): string {
+/**
+ * 官方桌面端的 UMID 缓存位置。
+ *
+ * 两区各用各的配置目录：全球区 `~/.qoder`，Qoder CN 桌面版 `~/.qoder-cn`。
+ * CN 桌面版新版本写 `umid-cache-v2.json`，旧版写 `umid-cache.json`，两者字段同形，
+ * 优先读 v2。`QODER_UMID_CACHE_PATH` 只给测试与自定义安装用。
+ */
+export function qoderUmidCachePaths(region: QoderRegion, env: NodeJS.ProcessEnv = process.env): string[] {
   const override = env.QODER_UMID_CACHE_PATH?.trim()
-  return override !== undefined && override !== ''
-    ? override
-    : path.join(homedir(), QODER_CONFIG_DIR, 'umid-cache.json')
+  if (override !== undefined && override !== '') return [override]
+  const home = (env.HOME ?? '').trim() || (env.USERPROFILE ?? '').trim() || homedir()
+  const dir = path.join(home, region === 'cn' ? QODER_CN_CONFIG_DIR : QODER_CONFIG_DIR)
+  return [path.join(dir, 'umid-cache-v2.json'), path.join(dir, 'umid-cache.json')]
 }
 
 /**
@@ -77,19 +85,22 @@ function qoderUmidCachePath(env: NodeJS.ProcessEnv): string {
  * 这是一个只读快照：缺文件、坏 JSON、字段为空都返回 undefined，签到仍可继续；
  * token 不写日志、不进 DTO，也不从 machine id 推导。
  */
-export function readQoderUmidIdentity(env: NodeJS.ProcessEnv = process.env): QoderUmidIdentity | undefined {
-  try {
-    const parsed = JSON.parse(readFileSync(qoderUmidCachePath(env), 'utf8')) as unknown
-    if (!isRecord(parsed) || !isRecord(parsed.info)) return undefined
-    const info = parsed.info
-    const machineCode = typeof info.machineCode === 'string' ? info.machineCode.trim() : ''
-    const machineToken = typeof info.machineToken === 'string' ? info.machineToken.trim() : ''
-    const machineType = typeof info.machineType === 'string' ? info.machineType.trim() : ''
-    if (machineCode === '' || machineToken === '' || machineType === '') return undefined
-    return { machineCode, machineToken, machineType }
-  } catch {
-    return undefined
+export function readQoderUmidIdentity(region: QoderRegion = 'global', env: NodeJS.ProcessEnv = process.env): QoderUmidIdentity | undefined {
+  for (const file of qoderUmidCachePaths(region, env)) {
+    try {
+      const parsed = JSON.parse(readFileSync(file, 'utf8')) as unknown
+      if (!isRecord(parsed) || !isRecord(parsed.info)) continue
+      const info = parsed.info
+      const machineCode = typeof info.machineCode === 'string' ? info.machineCode.trim() : ''
+      const machineToken = typeof info.machineToken === 'string' ? info.machineToken.trim() : ''
+      const machineType = typeof info.machineType === 'string' ? info.machineType.trim() : ''
+      if (machineCode === '' || machineToken === '' || machineType === '') continue
+      return { machineCode, machineToken, machineType }
+    } catch {
+      // 读下一个候选；全部没有就是 undefined。
+    }
   }
+  return undefined
 }
 
 /**
@@ -99,10 +110,10 @@ export function readQoderUmidIdentity(env: NodeJS.ProcessEnv = process.env): Qod
  * 两者不混用：machine token 是上游签发的凭据，machine id 只是本机标识。
  */
 export function qoderCheckinHeaders(
-  credentials: { accessToken: string },
+  credentials: { accessToken: string; region?: QoderRegion },
   env: NodeJS.ProcessEnv = process.env,
 ): Record<string, string> {
-  const umid = readQoderUmidIdentity(env)
+  const umid = readQoderUmidIdentity(credentials.region ?? 'global', env)
   return {
     accept: 'application/json',
     authorization: 'Bearer ' + credentials.accessToken,
@@ -126,7 +137,7 @@ export function qoderCheckinUrl(
   path: 'campaigns' | { claim: string },
   env: NodeJS.ProcessEnv = process.env,
 ): string {
-  const base = openapiBaseForRegion(region, env)
+  const base = centerBaseForRegion(region, env)
   return path === 'campaigns'
     ? base + '/sash/api/v1/me/campaigns'
     : base + '/sash/api/v1/me/campaigns/' + encodeURIComponent(path.claim) + '/claim'

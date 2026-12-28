@@ -27,6 +27,7 @@ import {
   isQoderRegion,
   type QoderModelOption,
   type QoderQuotaBucketDto,
+  type QoderQuotaSnapshotDto,
   type QoderReasoningEffort,
 } from '../../shared/qoder-contracts.ts'
 import { AccountPoolSection } from '../common/AccountPoolSection.tsx'
@@ -70,6 +71,63 @@ function bucketAmountText(
   const remaining = bucket.remaining !== null ? tokenText(bucket.remaining) : '—'
   const total = bucket.total !== null ? tokenText(bucket.total) : '—'
   return t.quotaRemaining + ' ' + remaining + ' / ' + t.quotaTotal + ' ' + total + unit
+}
+
+function QoderAccountQuota({ snapshot, t }: { snapshot: QoderQuotaSnapshotDto | undefined; t: typeof zh }): React.JSX.Element {
+  if (snapshot === undefined) {
+    return <div className="dsha-account-quota"><span className="dsha-account-quota-empty">{t.quotaNone}</span></div>
+  }
+  return (
+    <div className="dsha-account-quota dshq-account-quota">
+      <div className="dsha-account-quota-head">{t.accountQuota}</div>
+      {snapshot.quotaExceeded && (
+        <div className="dshq-quota-exhausted">
+          <div className="dshq-quota-exhausted-title">{t.quotaExceeded} <DetailHint>{t.quotaExceededHint}</DetailHint></div>
+          {snapshot.upgradeUrl !== null && (
+            <a className="dsha-btn" href={snapshot.upgradeUrl} target="_blank" rel="noreferrer noopener">{t.quotaUpgradeLink}</a>
+          )}
+        </div>
+      )}
+      <div className="dshq-fact-grid">
+        <div className="dshq-fact">
+          <span>{t.quotaExpiresAt}</span>
+          <span>{snapshot.expiresAt !== null ? formatDate(snapshot.expiresAt) : '—'}</span>
+        </div>
+        <div className="dshq-fact">
+          <span>{t.quotaReadAt}</span>
+          <span>{formatDate(snapshot.fetchedAt)}</span>
+        </div>
+        <div className="dshq-fact">
+          <span>{t.quotaRegion}</span>
+          <span>{regionText(snapshot.region, t)}</span>
+        </div>
+      </div>
+      {snapshot.buckets.length === 0 ? (
+        <div className="dsha-empty">{t.quotaEmpty}</div>
+      ) : (
+        <div className="dshq-quota-list">
+          {snapshot.buckets.map((bucket, index) => (
+            <div className="dshq-quota-row" key={bucket.kind + ':' + index}>
+              <span className="dshq-quota-name">{quotaBucketText(bucket.kind, t)}</span>
+              <span className="dshq-quota-value">{bucketAmountText(bucket, t)}</span>
+              {bucket.used !== null && bucket.total !== null && bucket.total > 0 && (
+                <span className="dshq-quota-meta">
+                  {t.quotaUsed} {percentText(bucket.used / bucket.total)}
+                </span>
+              )}
+              {bucket.expiresAt !== undefined && (
+                <span className="dshq-quota-meta">
+                  {bucket.expiresAt !== null
+                    ? t.quotaBucketExpiresAt.replace('{time}', formatDate(bucket.expiresAt))
+                    : t.quotaBucketNoExpiry}
+                </span>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
 }
 
 /** 档位 → 字典键。六个取值一一对应，没有兜底串。 */
@@ -174,18 +232,18 @@ export function QoderPromotionBanner({ t, now }: { t: typeof zh; now?: number })
 export function QoderSection({ onModelChange }: QoderSectionProps = {}): React.JSX.Element {
   const { state, derived, actions } = useQoderSection({ onModelChange })
   const {
-    status, loading, busy, error, connection, adoptResult, pasteValue, region, pasteOpen,
+    status, loading, busy, error, connection, adoptResult, region,
     contextDrafts, savingModel, maxTokensDrafts, savingMaxTokens, maxTokensError,
   } = state
   const {
-    accounts, models, contextModels, overrideCount, login, quota, authenticated, poolLabels,
+    accounts, models, contextModels, overrideCount, login, authenticated, poolLabels,
     cache, cacheHitRatio: hitRatio, maxTokensOverrideCount,
   } = derived
   const {
-    setRegion, login: startLogin, cancelLogin, submitPaste, setPasteValue, togglePaste, adopt,
+    setRegion, login: startLogin,
     clearAdoptResult, accountAction, setStrategy, toggleModel, setAllModels, saveContextWindow,
     resetContextWindow, resetAllContextWindows, updateContextDraft, setDefaultReasoningEffort,
-    refreshQuota, refreshCatalog, testConnection, setCheckinEnabled, setCheckinAutoClaim,
+    refreshCatalog, testConnection, setCheckinEnabled, setCheckinAutoClaim,
     setSotaModelsRequireCredits, updateMaxTokensDraft, saveMaxTokens, resetMaxTokens, resetAllMaxTokens,
   } = actions
 
@@ -244,6 +302,7 @@ export function QoderSection({ onModelChange }: QoderSectionProps = {}): React.J
         labels={poolLabels}
         busy={busy}
         showQuota
+        renderQuota={(account) => <QoderAccountQuota snapshot={account.quotaSnapshot} t={t} />}
         onLogin={() => void startLogin(region)}
         onSetPrimary={(accountId) => void accountAction('set-primary', accountId)}
         onDelete={(accountId) => void accountAction('delete', accountId)}
@@ -251,29 +310,16 @@ export function QoderSection({ onModelChange }: QoderSectionProps = {}): React.J
         onRelogin={(accountId) => void accountAction('relogin', accountId)}
         onSetStrategy={(strategy) => void setStrategy(strategy)}
         renderLoginActions={() => (
-          // 标题行最多两个按钮（.dsha-grouphead 是一行 justify-content:space-between，
-          // 第三个会被挤到下一行）。设备流只在支持它的区域出现（CN 没有设备流）；
+          // 标题行只保留「添加账号」这一个按钮：浏览器登录是唯一的登录入口。
           // PAT 粘贴不收进标题行——它是兜底，不是与浏览器登录并列的第二选择。
           <div className="dsha-account-add-actions">
-            {region === 'global' && (
-              <button
-                className="dsha-btn dsha-btn-primary"
-                disabled={busy !== null}
-                aria-label={t.addAccount + '（' + regionText(region, t) + '）'}
-                onClick={() => void startLogin(region)}
-              >
-                {busy === 'login:' + region ? t.authorizing : t.addAccount}
-              </button>
-            )}
-            {/* 第二条登录路径：免去一次浏览器登录的快捷路径。它与主按钮并排在同一行，
-                因为两者是「怎么登录」的两种做法。 */}
             <button
-              className="dsha-btn"
+              className="dsha-btn dsha-btn-primary"
               disabled={busy !== null}
-              aria-label={t.adopt}
-              onClick={() => void adopt()}
+              aria-label={t.addAccount + '（' + regionText(region, t) + '）'}
+              onClick={() => void startLogin(region)}
             >
-              {busy === 'adopt' ? t.adopting : t.adopt}
+              {busy === 'login:' + region ? t.authorizing : t.addAccount}
             </button>
           </div>
         )}
@@ -286,53 +332,10 @@ export function QoderSection({ onModelChange }: QoderSectionProps = {}): React.J
       >
         {/* 登录流程状态是**临时内容**：idle 时这一段整个不渲染，页面只剩
             「标题行 + 账号列表」。pending / complete / error 才出现一次。 */}
-        {login !== null && login.status !== 'idle' && (
+        {login !== null && (login.status === 'pending' || login.status === 'error') && (
           <div className="dshq-flow">
             {login.status === 'pending' && (
-              <>
-                <p className="dsha-muted">{t.loginPending}</p>
-                {/* authorizeUrl 始终下发：即使 host 打开浏览器失败，用户仍能手动打开。 */}
-                {login.authorizeUrl !== undefined && login.authorizeUrl !== '' && (
-                  <>
-                    <span className="dsha-label">{t.authorizeUrl}</span>
-                    <code className="dshq-flow-url">{login.authorizeUrl}</code>
-                  </>
-                )}
-                {login.progress !== undefined && login.progress !== '' && (
-                  <div className="dsha-row">
-                    <span className="dsha-label">{t.progress}</span>
-                    <span className="dsha-value">{login.progress}</span>
-                  </div>
-                )}
-                {login.pollIntervalSec !== undefined && (
-                  <p className="dsha-muted">
-                    {t.pollEvery.replace('{seconds}', String(login.pollIntervalSec))}
-                  </p>
-                )}
-                {login.expiresAt !== undefined && (
-                  <p className="dsha-muted">
-                    {t.loginExpiresAt.replace('{time}', formatDate(login.expiresAt))}
-                  </p>
-                )}
-              </>
-            )}
-
-            {/* 成功是把凭据落进号池的那一刻；账号之后被删掉时另说一句。 */}
-            {login.status === 'complete' && !authenticated && (
-              <p className="dsha-muted">{t.loginCompleteNoAccount}</p>
-            )}
-            {login.status === 'complete' && authenticated && (
-              <>
-                <p className="dsha-notice">
-                  {t.loginComplete}
-                  {login.uid !== undefined && login.uid !== '' ? ' ' + login.uid : ''}
-                </p>
-                {login.completedAt !== undefined && (
-                  <p className="dsha-muted">
-                    {t.loginCompletedAt.replace('{time}', formatDate(login.completedAt))}
-                  </p>
-                )}
-              </>
+              <p className="dsha-muted">{t.loginPending}</p>
             )}
 
             {login.status === 'error' && (
@@ -342,16 +345,6 @@ export function QoderSection({ onModelChange }: QoderSectionProps = {}): React.J
               </div>
             )}
 
-            {login.status === 'pending' && (
-              <div className="dsha-actions">
-                {login.authorizeUrl && (
-                  <a className="dsha-btn" href={login.authorizeUrl} target="_blank" rel="noreferrer noopener">{t.openAuthorizeUrl}</a>
-                )}
-                <button className="dsha-btn" disabled={busy !== null} onClick={() => void cancelLogin()}>
-                  {busy === 'login:cancel' ? t.cancelLoginBusy : t.cancelLogin}
-                </button>
-              </div>
-            )}
           </div>
         )}
 
@@ -369,54 +362,6 @@ export function QoderSection({ onModelChange }: QoderSectionProps = {}): React.J
           </div>
         )}
 
-        {/* 兜底入口行：闲置时它只有**一行**（一句 idle 说明 + PAT 粘贴开关）。
-            idle 说明跟着「本进程还没开过流」走：号池里已经有账号时它说的是另一件事。 */}
-        <div className="dshq-paste">
-          {login !== null && login.status === 'idle' && (
-            <span className="dsha-muted dshq-paste-note">
-              {authenticated
-                ? t.loginHaveAccounts.replace('{count}', String(accounts.length))
-                : t.loginIdle}
-            </span>
-          )}
-          <button
-            type="button"
-            className="dsha-btn"
-            aria-expanded={pasteOpen}
-            aria-controls="dshq-paste-body"
-            onClick={togglePaste}
-          >
-            {t.manualPasteSection}
-          </button>
-          {pasteOpen && (
-            <div className="dshq-paste-body" id="dshq-paste-body">
-              <DetailHint>{t.manualPasteHint}</DetailHint>
-              <div className="dshq-paste-row">
-                <input
-                  type="password"
-                  className="dsha-select"
-                  aria-label={t.manualPasteSection}
-                  placeholder={t.manualPastePlaceholder}
-                  value={pasteValue}
-                  disabled={busy !== null}
-                  // 这串 PAT 只活在这个受控 input 与提交那一行的局部变量里；
-                  // type=password 只是不把它印在屏幕上，不是安全边界。
-                  onChange={(event) => setPasteValue(event.currentTarget.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter') void submitPaste()
-                  }}
-                />
-                <button
-                  className="dsha-btn dsha-btn-primary"
-                  disabled={busy !== null || pasteValue.trim() === ''}
-                  onClick={() => void submitPaste()}
-                >
-                  {busy === 'login-manual' ? t.manualPasteSubmitting : t.manualPasteSubmit}
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
       </AccountPoolSection>
 
       <section className="dsha-group">
@@ -613,79 +558,6 @@ export function QoderSection({ onModelChange }: QoderSectionProps = {}): React.J
           onReset={(id) => void resetMaxTokens(id)}
           onResetAll={() => void resetAllMaxTokens()}
         />
-      </section>
-
-      {/* 额度：三只桶分开渲染，绝不揉成一份「看起来一样」的进度条。 */}
-      <section className="dsha-group" data-hub-detail-category="accounts">
-        <div className="dsha-grouphead">
-          <h3>{t.quotaSection}</h3><DetailHint>{detailText(poolLabels.quotaFactsScope, t.quotaDesc)}</DetailHint>
-          <button className="dsha-btn" disabled={busy !== null || !authenticated} onClick={() => void refreshQuota()}>
-            {busy === 'quota' ? t.quotaRefreshing : t.quotaRefresh}
-          </button>
-        </div>
-        {status?.quotaRefreshing === true && <p className="dsha-notice">{t.quotaRefreshingNote}</p>}
-        {status?.quotaError !== undefined && status.quotaError !== null && status.quotaError !== '' && (
-          <p className="dsha-notice">{t.quotaErrorLabel + ': ' + status.quotaError}</p>
-        )}
-
-        {!authenticated ? (
-          <div className="dsha-empty">{t.quotaSignedOut}</div>
-        ) : quota === null ? (
-          <div className="dsha-empty">{busy === 'quota' ? t.quotaRefreshing : t.quotaEmpty}</div>
-        ) : (
-          <div className="dsha-quota-card">
-            {/* 上游明说额度用尽时先说这件事：三只桶全是 0 时，它是唯一的线索
-                （桶的数字全是 0 时「看起来还有额度」，而请求其实会被拒）。 */}
-            {quota.quotaExceeded && (
-              <div className="dshq-quota-exhausted">
-                <div className="dshq-quota-exhausted-title">{t.quotaExceeded} <DetailHint>{t.quotaExceededHint}</DetailHint></div>
-                {quota.upgradeUrl !== null && (
-                  <a className="dsha-btn" href={quota.upgradeUrl} target="_blank" rel="noreferrer noopener">{t.quotaUpgradeLink}</a>
-                )}
-              </div>
-            )}
-            {/* 事实走紧凑网格：一格一件事、行高一致。 */}
-            <div className="dshq-fact-grid">
-              <div className="dshq-fact">
-                <span>{t.quotaExpiresAt}</span>
-                <span>{quota.expiresAt !== null ? formatDate(quota.expiresAt) : '—'}</span>
-              </div>
-              <div className="dshq-fact">
-                <span>{t.quotaReadAt}</span>
-                <span>{formatDate(quota.fetchedAt)}</span>
-              </div>
-              <div className="dshq-fact">
-                <span>{t.quotaRegion}</span>
-                <span>{regionText(quota.region, t)}</span>
-              </div>
-            </div>
-
-            {quota.buckets.length === 0 ? (
-              <div className="dsha-empty">{t.quotaEmpty}</div>
-            ) : (
-              <div className="dshq-quota-list">
-                {quota.buckets.map((bucket, index) => (
-                  <div className="dshq-quota-row" key={bucket.kind + ':' + index}>
-                    <span className="dshq-quota-name">{quotaBucketText(bucket.kind, t)}</span>
-                    <span className="dshq-quota-value">{bucketAmountText(bucket, t)}</span>
-                    {bucket.used !== null && bucket.total !== null && bucket.total > 0 && (
-                      <span className="dshq-quota-meta">
-                        {t.quotaUsed} {percentText(bucket.used / bucket.total)}
-                      </span>
-                    )}
-                    {bucket.expiresAt !== undefined && (
-                      <span className="dshq-quota-meta">
-                        {bucket.expiresAt !== null
-                          ? t.quotaBucketExpiresAt.replace('{time}', formatDate(bucket.expiresAt))
-                          : t.quotaBucketNoExpiry}
-                      </span>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
       </section>
 
       <QoderCheckin

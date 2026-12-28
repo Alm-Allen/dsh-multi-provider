@@ -19,9 +19,9 @@ import {
 import { decryptQoderAdoptPayload } from '../src/host/qoder/cosy.ts'
 
 /** 造一份 qodercli 形态的夹具目录（.qoder/.auth/{machine_id,user}，user 按官方格式加密）。 */
-function makeCliFixtureFs(userInfo: Record<string, unknown> | string): { env: NodeJS.ProcessEnv } {
+function makeCliFixtureFs(userInfo: Record<string, unknown> | string, configDir = '.qoder'): { env: NodeJS.ProcessEnv } {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'qoder-cli-fixture-'))
-  const authDir = path.join(dir, '.qoder', '.auth')
+  const authDir = path.join(dir, configDir, '.auth')
   mkdirSync(authDir, { recursive: true })
   const machineId = '00000000-1111-4222-8333-444444444444'
   writeFileSync(path.join(authDir, 'machine_id'), machineId + '\n', 'utf8')
@@ -127,6 +127,19 @@ describe('adoptQoderSignIn（区域探测）', () => {
     const outcome = await adoptQoderSignIn({ env, fetchFn })
     expect(outcome.result).toMatchObject({ attempted: true, adopted: false, reason: 'region-unresolved' })
     expect(outcome.adopted).toBeUndefined()
+  })
+
+  it('qoderclicn 的 .qoder-cn 登录态也能被找到并识别为中国站', async () => {
+    const { env } = makeCliFixtureFs({ uid: 'u-cn', access_token: 'tok-cn' }, '.qoder-cn')
+    expect(await qoderAdoptPresence(env)).toBe(true)
+    const fetchFn = (async (url: RequestInfo | URL) => {
+      if (String(url).includes('qoder.com.cn')) return Response.json({ id: 'u-cn', name: 'CN' })
+      return Response.json({ message: 'nope' }, { status: 401 })
+    }) as unknown as typeof fetch
+    const outcome = await adoptQoderSignIn({ env, fetchFn })
+    expect(outcome.result).toMatchObject({ attempted: true, adopted: true, region: 'cn' })
+    expect(outcome.adopted?.credentials).toMatchObject({ accessToken: 'tok-cn', region: 'cn' })
+    expect(outcome.sourcePath).toContain('.qoder-cn')
   })
 
   it('没有文件 → attempted:false, no-credentials-file；读坏了 → invalid-credentials', async () => {

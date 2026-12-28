@@ -13,6 +13,10 @@ describe('Grok catalog', () => {
     expect(grokModelOptions(GROK_MODEL_CATALOG, settings, 'bundled').every(model => model.enabled)).toBe(true)
     expect(grokModelOptions(GROK_MODEL_CATALOG, settings, 'live').some(model => model.enabled)).toBe(false)
   })
+  it('keeps a whitelist that is expressed in the bundled vocabulary', () => {
+    const settings = { enabledModelIds: ['grok-4.7'], contextWindowOverrides: {} }
+    expect(grokModelOptions(GROK_MODEL_CATALOG, settings, 'bundled').filter(model => model.enabled).map(model => model.id)).toEqual(['grok-4.7'])
+  })
   it('merges a live listing with bundled capabilities and drops duplicates', () => {
     const entries = parseGrokModelList({ data: [{ id: 'grok-4.6' }, { id: 'grok-4.6' }, { id: 'grok-preview', context_window: 200_000 }] })
     expect(entries).toHaveLength(2)

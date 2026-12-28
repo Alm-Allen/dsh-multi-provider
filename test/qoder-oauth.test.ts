@@ -49,10 +49,18 @@ describe('设备流参数与授权页', () => {
   it('授权页 URL 的参数表逐字（含官方 CLI 的固定 client_id）', () => {
     const url = new URL(qoderDeviceAuthorizeUrl({ challenge: 'c', nonce: 'n', machineId: 'm' }))
     expect(url.origin + url.pathname).toBe('https://qoder.com/device/selectAccounts')
+    expect(url.searchParams.get('sourceType')).toBe('CLI')
     expect(url.searchParams.get('challenge')).toBe('c')
     expect(url.searchParams.get('challenge_method')).toBe('S256')
     expect(url.searchParams.get('nonce')).toBe('n')
     expect(url.searchParams.get('machine_id')).toBe('m')
+    expect(url.searchParams.get('client_id')).toBe(QODER_DEVICE_CLIENT_ID)
+  })
+
+  it('中国站也使用浏览器设备流，授权页是 qoder.cn', () => {
+    const url = new URL(qoderDeviceAuthorizeUrl({ challenge: 'c', nonce: 'n', machineId: 'm' }, 'cn'))
+    expect(url.origin + url.pathname).toBe('https://qoder.cn/device/selectAccounts')
+    expect(url.searchParams.get('sourceType')).toBe('CLI')
     expect(url.searchParams.get('client_id')).toBe(QODER_DEVICE_CLIENT_ID)
   })
 })
@@ -84,12 +92,26 @@ describe('设备轮询', () => {
 })
 
 describe('beginQoderLogin 状态机', () => {
-  it('CN 没有设备流：直接 error 且不碰网络', async () => {
-    const { fetchFn, calls } = fetchScript([])
-    const flow = await beginQoderLogin('cn', { fetchFn })
-    expect(flow.status).toBe('error')
-    expect(flow.retryable).toBe(false)
-    expect(calls).toHaveLength(0)
+  it('中国站：pending → 轮询 gateway.qoder.com.cn → complete，凭据按 cn 落盘', async () => {
+    const { fetchFn, calls } = fetchScript([
+      { status: 200, body: { token: 'jt-cn', user_id: 'u-cn', refresh_token: 'jrt-cn', expires_in: 86_400_000 } },
+      { status: 200, body: { id: 'u-cn', email: 'cn@qoder.com', name: 'CN' } },
+    ])
+    const saved: QoderCredentials[] = []
+    const flow = await beginQoderLogin('cn', {
+      fetchFn,
+      onSave: async (credential) => { saved.push(credential) },
+    })
+    expect(flow.status).toBe('pending')
+    expect(flow.authorizeUrl).toContain('https://qoder.cn/device/selectAccounts')
+    expect(flow.authorizeUrl).toContain('sourceType=CLI')
+    await vi.waitFor(() => {
+      expect(getQoderLoginStatus().status).toBe('complete')
+    }, { timeout: 10_000, interval: 50 })
+    expect(calls[0]!.url).toContain('https://gateway.qoder.com.cn/api/v1/deviceToken/poll')
+    expect(saved).toHaveLength(1)
+    expect(saved[0]).toMatchObject({ accessToken: 'jt-cn', region: 'cn', origin: 'device', uid: 'u-cn' })
+    resetQoderLogin()
   })
 
   it('全球区：pending → 轮询到 ready → complete，凭据交给 onSave', async () => {

@@ -55,5 +55,17 @@ export function installQoderStyles(): void {
 .dshq-switch-row[data-disabled]{cursor:default}
 
 .dsha-badge.dshq-adopted{background:color-mix(in srgb,var(--dsw-alias-button-info-fill) 16%,var(--dsw-alias-bg-layer-1));border-color:color-mix(in srgb,var(--dsw-alias-button-info-fill) 45%,var(--dsw-alias-border-l2));color:var(--dsw-alias-label-primary)}
+/* 状态栏额度胶囊：与 WorkBuddy 的积分余额同形，只显示所选账号的剩余额度 */
+.dshq-composer-quota{display:inline-flex;align-items:center;flex:none;gap:6px;max-width:100%;box-sizing:border-box;padding:1px 8px;border:none;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-tertiary);font:inherit;font-size:calc(var(--dsh-content-font-size-secondary,13px) - 1px);font-weight:400;font-variant-numeric:tabular-nums;line-height:calc(20px + var(--dsh-content-font-delta-secondary,0px));white-space:nowrap;cursor:pointer}
+.dshq-composer-quota svg{height:14px;width:14px;flex:none}
+.dshq-composer-quota-spacer{display:inline-flex;align-items:center;flex:none;gap:6px;max-width:100%;box-sizing:border-box;padding:1px 8px;border:none;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-tertiary);font:inherit;font-size:calc(var(--dsh-content-font-size-secondary,13px) - 1px);font-weight:400;font-variant-numeric:tabular-nums;line-height:calc(20px + var(--dsh-content-font-delta-secondary,0px));white-space:nowrap;visibility:hidden;pointer-events:none}
+.dshq-composer-quota-spacer svg{height:14px;width:14px;flex:none}
+@media(hover:hover){.dshq-composer-quota:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary)}}
+.dshq-composer-quota:focus-visible{outline:2px solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:2px}
+.dshq-composer-quota[data-loading=true]{cursor:progress}
+[data-composer-dock] .dshq-composer-quota{order:1}
+[data-composer-dock] .dshq-composer-quota-spacer{order:-1}
+.dshq-composer-quota-value{flex:none;letter-spacing:-.01em}
+.dshq-composer-quota-sr{clip:rect(0 0 0 0);clip-path:inset(50%);height:1px;overflow:hidden;position:absolute;white-space:nowrap;width:1px}
 `, STYLE_ID)
 }

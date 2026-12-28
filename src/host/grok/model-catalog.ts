@@ -1,4 +1,5 @@
 /** Grok catalog: official Grok Build defaults plus the live /v1/models listing. */
+import { convergeModelSelection } from '../common/model-selection.ts'
 import { catalogSnapshotName, rehydrateCatalogCache, writeCatalogSnapshot } from '../common/catalog-snapshot.ts'
 import {
   GROK_REASONING_EFFORTS,
@@ -137,12 +138,13 @@ export function grokModelOptions(
   settings: Pick<GrokSettings, 'enabledModelIds' | 'contextWindowOverrides'>,
   source: GrokCatalogSource,
 ): GrokModelOption[] {
-  const selected = settings.enabledModelIds
+  const allowed = convergeModelSelection(settings.enabledModelIds, entries.map(item => item.id), source === 'live')
+  const allowedIdSet = allowed === null ? null : new Set(allowed)
   return entries.map(item => ({
     id: item.id,
     name: item.name,
     hint: describeGrokModel(item),
-    enabled: source === 'bundled' || selected === null || selected.includes(item.id),
+    enabled: allowedIdSet === null || allowedIdSet.has(item.id),
     defaultContextWindow: item.contextWindow,
     contextWindow: settings.contextWindowOverrides[item.id] ?? item.contextWindow,
     defaultMaxTokens: item.maxOutputTokens,

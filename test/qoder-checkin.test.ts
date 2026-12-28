@@ -2,6 +2,9 @@
  * 每日签到（领 Credits）的客户端：URL 按区域、头不带签名、解析宽容但绝不编造成功。
  */
 import { describe, expect, it } from 'vitest'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import {
   claimQoderCampaign,
   listQoderCampaigns,
@@ -9,14 +12,15 @@ import {
   qoderCheckinCampaignDto,
   qoderCheckinHeaders,
   qoderCheckinUrl,
+  readQoderUmidIdentity,
 } from '../src/host/qoder/checkin.ts'
 
 describe('Qoder 签到', () => {
-  it('域名按区域走 OpenAPI 主机，路径与上游记录一致', () => {
-    expect(qoderCheckinUrl('global', 'campaigns')).toBe('https://openapi.qoder.sh/sash/api/v1/me/campaigns')
-    expect(qoderCheckinUrl('cn', 'campaigns')).toBe('https://openapi.qoder.com.cn/sash/api/v1/me/campaigns')
+  it('域名按区域走 1.2.6 的签到主机，路径与上游记录一致', () => {
+    expect(qoderCheckinUrl('global', 'campaigns')).toBe('https://center.qoder.sh/sash/api/v1/me/campaigns')
+    expect(qoderCheckinUrl('cn', 'campaigns')).toBe('https://gateway.qoder.com.cn/sash/api/v1/me/campaigns')
     expect(qoderCheckinUrl('global', { claim: 'c-1' })).toBe(
-      'https://openapi.qoder.sh/sash/api/v1/me/campaigns/c-1/claim',
+      'https://center.qoder.sh/sash/api/v1/me/campaigns/c-1/claim',
     )
   })
 
@@ -25,6 +29,26 @@ describe('Qoder 签到', () => {
     expect(headers.authorization).toBe('Bearer jt-x')
     expect(headers['cosy-clienttype']).toBeTruthy()
     expect(Object.keys(headers).some((name) => name.toLowerCase().includes('sign'))).toBe(false)
+  })
+
+
+  it('UMID 按账号区域读取：CN 读 ~/.qoder-cn/umid-cache-v2.json，全球读 ~/.qoder/umid-cache.json', () => {
+    const home = mkdtempSync(path.join(os.tmpdir(), 'qoder-umid-'))
+    mkdirSync(path.join(home, '.qoder-cn'), { recursive: true })
+    mkdirSync(path.join(home, '.qoder'), { recursive: true })
+    writeFileSync(path.join(home, '.qoder-cn', 'umid-cache-v2.json'), JSON.stringify({
+      info: { machineCode: 'CN-CODE', machineToken: 'CN-TOKEN', machineType: 'CN-TYPE' },
+    }))
+    writeFileSync(path.join(home, '.qoder', 'umid-cache.json'), JSON.stringify({
+      info: { machineCode: 'GLOBAL-CODE', machineToken: 'GLOBAL-TOKEN', machineType: 'GLOBAL-TYPE' },
+    }))
+    const env = { HOME: home, USERPROFILE: '' } as NodeJS.ProcessEnv
+    expect(readQoderUmidIdentity('cn', env)).toEqual({ machineCode: 'CN-CODE', machineToken: 'CN-TOKEN', machineType: 'CN-TYPE' })
+    expect(readQoderUmidIdentity('global', env)).toEqual({ machineCode: 'GLOBAL-CODE', machineToken: 'GLOBAL-TOKEN', machineType: 'GLOBAL-TYPE' })
+    const cnHeaders = qoderCheckinHeaders({ accessToken: 'jt-x', region: 'cn' }, env)
+    expect(cnHeaders['cosy-machinecode']).toBe('CN-CODE')
+    expect(cnHeaders['cosy-machinetoken']).toBe('CN-TOKEN')
+    expect(cnHeaders['cosy-machineid']).toBeUndefined()
   })
 
   it('列表解析：只认 campaigns 这一个键，其余字段缺就不编', () => {
@@ -49,7 +73,7 @@ describe('Qoder 签到', () => {
       return Response.json({ grantId: 'g-9', credits: 100 })
     }) as unknown as typeof fetch
     const result = await claimQoderCampaign({ accessToken: 'jt-x', region: 'cn' }, 'c-1', { fetchFn })
-    expect(seen).toEqual([{ url: 'https://openapi.qoder.com.cn/sash/api/v1/me/campaigns/c-1/claim', method: 'POST' }])
+    expect(seen).toEqual([{ url: 'https://gateway.qoder.com.cn/sash/api/v1/me/campaigns/c-1/claim', method: 'POST' }])
     expect(result).toEqual({ campaignId: 'c-1', grantId: 'g-9', rewardCredits: 100 })
   })
 

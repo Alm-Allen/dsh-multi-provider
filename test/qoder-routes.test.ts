@@ -315,6 +315,20 @@ describe('Qoder 路由', () => {
     dispose()
   })
 
+  it('兜底表上点出的白名单在状态面生效：只勾该模型，不会重新全选', async () => {
+    const { call, dispose } = setup()
+    const keptIds = QODER_MODEL_CATALOG_GLOBAL.slice(1).map((entry) => entry.id)
+    const saved = await call({
+      url: QODER_ROUTE_PREFIX + '/settings',
+      method: 'POST',
+      body: { enabledModelIds: keptIds },
+    })
+    const status = saved.body.value as QoderStatusDto
+    expect(status.enabledModelIds).toEqual(keptIds)
+    expect(status.models.filter((model) => model.enabled).map((model) => model.id)).toEqual(keptIds)
+    dispose()
+  })
+
   /**
    * 这一条钉住的是「进来就自动拿到真实目录」的成本上限。
    *
@@ -364,13 +378,15 @@ describe('Qoder 路由', () => {
   })
 
   it('未知路径 404；方法不对 405；登录流程入口三件套', async () => {
-    const { call, dispose } = setup()
+    const { call, dispose } = setup({ fetchFn: (() => new Promise<Response>(() => {})) as typeof fetch })
     expect((await call({ url: QODER_ROUTE_PREFIX + '/nope' })).status).toBe(404)
     expect((await call({ url: QODER_ROUTE_PREFIX + '/status', method: 'POST', body: {} })).status).toBe(405)
-    // CN 的设备流被 host 拒绝（卡片那边同时把按钮藏起来）。
+    // 1.2.6 起中国站也走浏览器设备流。
     const cn = await call({ url: QODER_ROUTE_PREFIX + '/login/start', method: 'POST', body: { region: 'cn' } })
     expect(cn.status).toBe(200)
-    expect((cn.body.value as { status: string }).status).toBe('error')
+    const cnFlow = cn.body.value as { status: string; authorizeUrl?: string }
+    expect(cnFlow.status).toBe('pending')
+    expect(cnFlow.authorizeUrl).toContain('https://qoder.cn/device/selectAccounts')
     // cancel 回 idle。
     const cancelled = await call({ url: QODER_ROUTE_PREFIX + '/login/cancel', method: 'POST', body: {} })
     expect((cancelled.body.value as { status: string }).status).toBe('idle')

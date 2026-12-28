@@ -56,7 +56,7 @@ export const ru: Record<HostLocaleKey, string> = {
   'qo.patEmpty': 'PAT {provider} пуст.',
   'qo.noRefreshToken': 'В этих учётных данных {provider} нет токена обновления; продлить их можно только повторным входом.',
   'qo.cnNoBrowserLogin': 'Китайский сайт {provider} не поддерживает вход через браузер; используйте PAT ({patPage}) или импортируйте локальный вход qodercli.',
-  'qo.waitingBrowserPoll': 'Ожидаем авторизацию в браузере… (опрос каждые {seconds} с)',
+  'qo.waitingBrowserPoll': 'Выполняется вход...',
   'qo.loginTimeout': '{provider}: время входа истекло — авторизацию в браузере не завершили вовремя.',
   'qo.authorized': 'Авторизация завершена',
   'qo.cancelled': 'Операция отменена',

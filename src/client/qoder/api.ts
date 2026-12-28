@@ -10,7 +10,7 @@ import { createLineApi } from '../common/line-api.ts'
  *   POST /settings               QoderSettingsUpdateDto → QoderStatusDto
  *                                 （总开关、模型勾选、上下文窗口覆盖、默认档位、手选账号）
  *   POST /accounts               { action, accountId } / { action:'strategy', strategy } → QoderStatusDto
- *   POST /login/start            { region } → QoderLoginFlowStatus（浏览器设备流，仅全球区）
+ *   POST /login/start            { region } → QoderLoginFlowStatus（浏览器设备流，两区都支持）
  *   GET  /login/status           → QoderLoginFlowStatus（设备流不开本地回调端口，卡片只跟随 host）
  *   POST /login/cancel           { } → QoderLoginFlowStatus
  *   POST /login/manual           { region, token } → QoderStatusDto（手动粘贴 PAT；

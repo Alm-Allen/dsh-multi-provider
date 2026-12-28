@@ -275,8 +275,10 @@ export class QoderAccountPool extends AccountPoolCore<
           ...(email === null || email === '' ? {} : { email }),
           ...(name === null || name === '' ? {} : { accountName: name }),
           ...(() => {
-            const quota = qoderPoolQuota(getCachedQoderQuotaFor(account.id))
-            return quota === undefined ? {} : { quota }
+            const quotaSnapshot = getCachedQoderQuotaFor(account.id)
+            if (quotaSnapshot === undefined) return {}
+            const quota = qoderPoolQuota(quotaSnapshot)
+            return { ...(quota === undefined ? {} : { quota }), quotaSnapshot }
           })(),
         }
       },

@@ -38,14 +38,14 @@ export const zh = {
   regionGlobal: '全球区（qoder.com）',
   regionCn: '中国站（qoder.com.cn）',
   regionHint: '区域由凭据唯一决定，本页只决定「下一次登录」落在哪一区；两区端点互不通用。',
-  regionHintExtra: '全球区支持浏览器设备流登录与 PAT；中国站没有设备流，只支持 PAT 粘贴或导入本机 qodercli 登录态。粘贴 PAT 时不用纠结区域：一个区拒了，插件会自动改试另一个区，落盘的是真正认这把 PAT 的那一区。',
+  regionHintExtra: '全球区与中国站都支持浏览器设备流登录与 PAT，无需安装 qodercli：浏览器登录由插件自身完成。粘贴 PAT 时不用纠结区域：一个区拒了，插件会自动改试另一个区，落盘的是真正认这把 PAT 的那一区。',
 
-  authorizing: '授权中…',
+  authorizing: '正在登录...',
 
   loginIdle: '尚未开始登录。',
   /** idle 不是「你没登录」：host 的流程状态是进程内变量，重启后回到 idle 而号池里的账号还在。 */
   loginHaveAccounts: '号池里已有 {count} 个账号可用。要再加一个就点上面的「添加账号」。',
-  loginPending: '请在浏览器里人工确认授权，然后本卡片会自动继续。设备流登录不开本地回调端口，流程跑在 host 上。',
+  loginPending: '正在登录...',
   loginComplete: '登录完成，账号已加入号池。',
   loginCompletedAt: '完成时间：{time}',
   loginCompleteNoAccount: '这次登录完成了，但号池里已经没有这个账号（可能已被删除）。',
@@ -64,7 +64,7 @@ export const zh = {
   adopting: '导入中…',
   adoptAdopted: '已导入本机 qodercli 的登录态（区域：{region}）。',
   adoptNoAttempt: '没有执行导入。',
-  adoptFallback: '可以改用浏览器登录（全球区）或粘贴 PAT。',
+  adoptFallback: '可以改用浏览器登录或粘贴 PAT。',
   adoptNoCredentialsFile: '本机没有找到 qodercli 的登录态文件。',
   adoptInvalidCredentials: 'qodercli 的登录态文件读不出来（空、损坏或解密失败）。',
   adoptUnsupportedShape: '这份登录态的字段组合不认识（上游可能改版）。',
@@ -179,6 +179,13 @@ export const zh = {
   cacheRequests: '样本请求数',
 
   composerLabel: '剩余额度',
+  composerBalanceLabel: '剩余额度',
+  composerBalanceLoading: '正在读取已选账号的额度',
+  composerBalanceUnavailable: '已选账号的额度暂不可用，点击重试',
+  composerBalanceAccount: '账号 {account}',
+  composerBalanceFetchedAt: '读取时间 {time}',
+  composerBalanceRefreshHint: '点击刷新',
+  composerBalanceRefreshFailed: '刷新失败',
   quotaWindow: '额度窗口',
 }
 
@@ -204,13 +211,13 @@ export const en: Record<QoderLocaleKey, string> = {
   regionGlobal: 'Global (qoder.com)',
   regionCn: 'China (qoder.com.cn)',
   regionHint: 'Region is a property of the credential; this picker only decides where the NEXT sign-in lands.',
-  regionHintExtra: 'Global supports browser device sign-in and PAT; the China site has no device flow — paste a PAT or import the local qodercli session. When pasting a PAT you need not get the region right: if one region rejects it, the plugin retries the other and stores whichever region actually accepts it.',
+  regionHintExtra: 'Both the Global and China sites support browser device sign-in and PAT. You do not need to install qodercli: the plugin completes browser sign-in itself. When pasting a PAT you need not get the region right: if one region rejects it, the plugin retries the other and stores whichever region actually accepts it.',
 
-  authorizing: 'Authorizing…',
+  authorizing: 'Signing in...',
 
   loginIdle: 'No sign-in has been started yet.',
   loginHaveAccounts: 'The pool already holds {count} account(s). Add another with the button above.',
-  loginPending: 'Confirm the authorization in your browser; this card continues automatically. The device flow opens no local callback port; the flow runs on the host.',
+  loginPending: 'Signing in...',
   loginComplete: 'Sign-in complete; the account joined the pool.',
   loginCompletedAt: 'Completed at {time}',
   loginCompleteNoAccount: 'The sign-in completed, but the account is no longer in the pool (it may have been deleted).',
@@ -229,7 +236,7 @@ export const en: Record<QoderLocaleKey, string> = {
   adopting: 'Importing…',
   adoptAdopted: 'Imported the local qodercli session (region: {region}).',
   adoptNoAttempt: 'No import was attempted.',
-  adoptFallback: 'You can sign in with the browser (Global) or paste a PAT instead.',
+  adoptFallback: 'You can sign in with the browser or paste a PAT instead.',
   adoptNoCredentialsFile: 'No qodercli credential file found on this machine.',
   adoptInvalidCredentials: 'The qodercli credential file could not be read (empty, corrupted, or decrypt failed).',
   adoptUnsupportedShape: 'The session decrypted but its field set is not recognized (the upstream may have changed).',
@@ -343,6 +350,13 @@ export const en: Record<QoderLocaleKey, string> = {
   cacheRequests: 'Sampled requests',
 
   composerLabel: 'quota left',
+  composerBalanceLabel: 'Remaining quota',
+  composerBalanceLoading: 'Reading the selected account quota',
+  composerBalanceUnavailable: 'Selected account quota is unavailable — click to retry',
+  composerBalanceAccount: 'Account {account}',
+  composerBalanceFetchedAt: 'Read at {time}',
+  composerBalanceRefreshHint: 'Click to refresh',
+  composerBalanceRefreshFailed: 'Refresh failed',
   quotaWindow: 'Limit window',
 }
 

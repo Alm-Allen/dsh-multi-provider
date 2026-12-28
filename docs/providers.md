@@ -58,7 +58,7 @@
 | `glm-coding-plan` | GLM（ZCode 账号） | Anthropic Messages（Coding Plan 端点） | ZCode 浏览器轮询 OAuth / 手工粘贴 / 只读导入 ZCode | 随包目录（转录自官方 `zcode-builtin.json`） | `/glm-coding-plan/api` |
 | `step-code` | Step Code（Step Plan 订阅） | OpenAI Chat Completions | 云端轮询浏览器授权 / Platform API Key / 只读导入 `stepcode` | 纯实时运行时发现 | `/step-code/api` |
 | `cline-pass` | Cline Pass | OpenAI Chat Completions | WorkOS 设备码 OAuth（自动续期）/ API Key 兼容回退 | 随包兜底 + `recommended-models` / models.dev / 网关目录 | `/cline-pass/api` |
-| `qoder` | Qoder（订阅） | Qoder 自有（COSY 签名 + 信封 SSE） | 浏览器设备流（全球区）/ 粘贴 PAT / 只读导入 `qodercli` | 实时 COSY 签名发现 + 随包能力兜底表 | `/qoder/api` |
+| `qoder` | Qoder（订阅） | Qoder 自有（COSY 签名 + 信封 SSE） | 浏览器设备流（全球区 / 中国站） | 实时 COSY 签名发现 + 随包能力兜底表 | `/qoder/api` |
 | `opendesign` | OpenDesign | OpenAI Chat Completions | AMR 浏览器设备授权（签发控制 Key + 运行时 Key）/ 粘贴 API Key | 随包 47 模型表 + AMR 控制面与实时 `/v1/models` | `/opendesign/api` |
 | `workbuddy-subscription` | WorkBuddy（CodeBuddy 订阅） | OpenAI `/v2/chat/completions`；国区 Claude 走 `/v1/messages` | 浏览器轮询授权 / 只读采纳 CodeBuddy 桌面端登录态 | 实时 `/v3/config` + 本地快照与随包兜底 | `/workbuddy/api` |
 | `ollama` | Ollama | Ollama Native `/api/chat` + OpenAI `/v1/chat/completions` | 粘贴 Ollama Cloud API Key | 实时 `/api/tags` + `/api/show` 按模型元数据探测 | `/ollama/api` |
@@ -123,7 +123,6 @@
 | `minimax-code` | `~/.minimax/auth/<buildEnv>/<region>/mcode-public/auth.json` | 有效期内只读复用；临期（5 分钟内）通过临时文件 + `rename` 原子写回，不碰 `auth.lock`，登出绝不删除桌面凭据 |
 | `glm-coding-plan` | `~/.zcode/v2/credentials.json`（`ZCODE_DATA_BASE_DIR` 可覆盖） | **只读导入**并走同一兑换链换取 Coding Plan Key（设置 `ZCODE_CREDENTIAL_SECRET` 时无法推导密钥，回落浏览器登录） |
 | `step-code` | `~/.stepcode/auth.json` | **只读导入**，不修改原文件 |
-| `qoder` | `~/.qoder/.auth/user`（AES-128-CBC 信封） | **只读导入**，自动探测全球区/中国站 userinfo 归属 |
 | `workbuddy-subscription` | CodeBuddy 桌面端认证目录（`CODEBUDDY_AUTH_DIR` / `WORKBUDDY_CONFIG_DIR` 可覆盖） | **只读采纳**，桌面账号只能隐藏、绝不删除 |
 | `grok` | `~/.grok/auth.json`（`GROK_AUTH_PATH` 可覆盖） | **只读导入**：令牌刷新后只写本插件存储，不回写官方文件 |
 
@@ -338,8 +337,7 @@
 
 - **鉴权与双区隔离**：
   - 支持全球区 `qoder.com` 与中国站 `qoder.com.cn`（凭据严格绑定区域）；
-  - 登录入口：① 浏览器设备流（仅全球区支持）；② 粘贴 Personal Access Token（`pt-...`，两区均支持，自动兑换短期 `jt-...` job token 并在到期前 1 小时续期）；③ 只读导入本机 `~/.qoder/.auth/user`（自动双区探测归属）。
-  - 手动粘贴 PAT 时先清理剪贴板带入的不可见格式控制字符、空白与换行、外围引号／反引号／尖括号以及可选的 `Bearer` 前缀，再严格校验 `pt-` 开头；清洗结果用于兑换、保存及后续刷新，其他前缀不会发起兑换请求。
+  - 登录入口：浏览器设备流（全球区与中国站都支持，插件自行完成，无需安装 qodercli）。设置页不再显示本机 qodercli / qoderclicn 登录态导入或手动 PAT 入口，相关兼容路由仍保留。
 - **协议与目录**：
   - 对接 Qoder 自有 `RemoteChatAsk` 信封 + 自定义 body codec + COSY 请求头签名 + 信封 SSE；生成请求纳入共享并发闸门，会话亲和 `session_id` 按账号 `uid + model` 隔离；
   - 模型目录通过 COSY 签名实时发现并结合随包能力兜底表解析 `context_config`、`is_vl`、`thinking_config`；目录下发 `price_factor`，设置卡显示调用倍率、免费标记与错峰窗口（22:00–08:00 UTC+8）；DeepSeek V4.1 Flash 的思考回放共用线路作用域的精确家族识别，实时目录的 `DeepSeek-Flash`、兜底表的 `DeepSeek-V4-Flash`、上行键 `dfmodel` 以及上游直接下发的带日期快照（如 `DeepSeek-V4.1-Flash-1214`）可互通，未知版本与其他模型仍拒绝。
@@ -349,7 +347,8 @@
 - **订阅侧行为**：
   - 账号操作统一走 `POST /accounts`：`set-primary`、`clear-cooldown`、`delete`、`relogin`，以及 `action: 'strategy'` 切换 `sequential` / `round-robin` / `sticky`；
   - 上游排队时不报错也不换号，原地等待并按账号串行；同一会话按 `uid + model` 粘在同一账号上；
-  - 每日签到默认**关闭**：关着时一个上游请求都不发，开启后设置卡才列出可领取的活动；
+  - 额度显示并入账号卡：每张账号卡展示该账号最近一次快照的周期截止、读取时间、区域、各桶剩余/总额/已用与超额提示，不再有独立页面级额度区。选中 Qoder 模型时，对话输入区还会显示当前账号 personal 桶的剩余额度；
+  - 每日签到默认**关闭**：关着时一个上游请求都不发，开启后设置卡才列出可领取的活动；签到请求按账号区域走 1.2.6 的 `center.qoder.sh` / `gateway.qoder.com.cn`，按区读取对应官方客户端 UMID 缓存（全球区 `~/.qoder/umid-cache.json`，Qoder CN `~/.qoder-cn/umid-cache-v2.json`），缺失时退回本线路 machine id；
   - 自动领取另有一个开关，默认**关闭**；签到与自动领取都开启时才运行，只提交上游明确可领、奖励是 Credits 的活动，窗口键优先取上游 `endAt`、否则按 UTC+8 10:00 翻页；提交后结果不明不重发，只有上游结算或进入新窗口才解除；手动与自动共用一条串行队列；
   - **SOTA 专属积分门**（默认关闭）：Sonus / Cantus 只在账号有未过期且余额大于 0 的 SOTA 专属积分时启用；没有合格账号时这两个模型从选择器隐藏、请求以 `QUOTA` 明确失败，绝不改扣普通 Credits；
   - 日额度用尽、上游要求确认付费续用时，按官方客户端的方式为每个账号自动确认一次并重试，确认后仍被拒才按额度耗尽处理（错误码 `146` / `MODEL_PAID_CONFIRM_REQUIRED`）；

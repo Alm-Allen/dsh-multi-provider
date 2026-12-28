@@ -1,4 +1,5 @@
 import { isRecord } from '../common/json-utils.ts'
+import { convergeModelSelection } from '../common/model-selection.ts'
 import { openAiGptContextWindow } from '../common/openai-gpt-defaults.ts'
 import {
   CHATGPT_API_REASONING_EFFORTS,
@@ -157,11 +158,8 @@ export function convergeChatGptApiSelection(
   settings: ChatGptApiSettings,
   live: boolean,
 ): Set<string> {
-  if (settings.enabledModelIds !== null && settings.enabledModelIds.length === 0) return new Set()
-  // A shipped fallback is a placeholder vocabulary, never a whitelist view.
-  if (!live || settings.enabledModelIds === null) return new Set(entries.map(entry => entry.id))
-  const selected = new Set(settings.enabledModelIds)
-  return new Set(entries.filter(entry => selected.has(entry.id)).map(entry => entry.id))
+  const allowed = convergeModelSelection(settings.enabledModelIds, entries.map(entry => entry.id), live)
+  return new Set(allowed ?? entries.map(entry => entry.id))
 }
 
 export function chatGptApiModelOptions(

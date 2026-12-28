@@ -65,9 +65,9 @@ describe('Qoder 自动领取调度', () => {
     await service.runAuto()
 
     expect(calls).toEqual([
-      'GET https://openapi.qoder.sh/sash/api/v1/me/campaigns',
-      'POST https://openapi.qoder.sh/sash/api/v1/me/campaigns/c-1/claim',
-      'POST https://openapi.qoder.sh/sash/api/v1/me/campaigns/c-5/claim',
+      'GET https://center.qoder.sh/sash/api/v1/me/campaigns',
+      'POST https://center.qoder.sh/sash/api/v1/me/campaigns/c-1/claim',
+      'POST https://center.qoder.sh/sash/api/v1/me/campaigns/c-5/claim',
     ])
     service.dispose()
   })
@@ -96,7 +96,7 @@ describe('Qoder 自动领取调度', () => {
 
     await service.runAuto()
 
-    expect(calls).toEqual(['GET https://openapi.qoder.sh/sash/api/v1/me/campaigns'])
+    expect(calls).toEqual(['GET https://center.qoder.sh/sash/api/v1/me/campaigns'])
     service.dispose()
   })
 

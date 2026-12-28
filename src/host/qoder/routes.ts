@@ -7,7 +7,7 @@
  * GET  /status           -> QoderStatusDto（页面的唯一读口）
  * POST /settings         QoderSettingsUpdateDto -> QoderStatusDto
  * POST /accounts         { action, accountId } / { action:'strategy', strategy } -> QoderStatusDto
- * POST /login/start      { region } -> QoderLoginFlowStatus（设备流，仅全球区）
+ * POST /login/start      { region } -> QoderLoginFlowStatus（设备流，两区都支持）
  * GET  /login/status     -> QoderLoginFlowStatus
  * POST /login/cancel     { } -> QoderLoginFlowStatus
  * POST /login/manual     { region, token } -> QoderStatusDto（请求体带 PAT，不在冻结契约里）
@@ -102,7 +102,7 @@ import {
   resolveQoderOutputBudgetDetail,
   type QoderOutputBudget,
 } from './output-budget.ts'
-import { DISCOVERY_TIMEOUT_MS, PROVIDER_NAME, regionSupportsDeviceLogin } from './types.ts'
+import { DISCOVERY_TIMEOUT_MS, PROVIDER_NAME } from './types.ts'
 
 const MAX_BODY_BYTES = 64 * 1024
 
@@ -403,9 +403,9 @@ function patchFromBody(body: Record<string, unknown>): QoderSettingsPatch {
 /**
  * 请求体里的区域。
  *
- * 认不出时回落全球区（它是唯一支持设备流的，且是卡片默认值），但**只对设备流成立**：
- * 设备流本来就只有全球区。PAT 粘贴的兜底不靠这一层——`qoderCredentialsFromPat`
- * 会把「区域猜错」这件事自己修好（见该函数的注释），所以这里不需要猜得更聪明。
+ * 认不出时回落全球区（卡片默认值）。两区都支持设备流，区域只决定授权页与轮询主机。
+ * PAT 粘贴的兜底不靠这一层——`qoderCredentialsFromPat` 会把「区域猜错」这件事
+ * 自己修好（见该函数的注释），所以这里不需要猜得更聪明。
  */
 function regionFromBody(body: Record<string, unknown>): QoderRegion {
   return isQoderRegion(body.region) ? body.region : 'global'

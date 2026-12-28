@@ -39,6 +39,7 @@ import { dictionaries as clinePassDicts, NS_CLINE_PASS, type ClinePassLocaleKey 
 import { installClinePassStyles } from './cline-pass/styles.ts'
 import { dictionaries as qoderDicts, NS_QODER, type QoderLocaleKey } from './qoder/locales.ts'
 import { installQoderStyles } from './qoder/styles.ts'
+import { QoderComposerQuota } from './qoder/QoderComposerQuota.tsx'
 import { dictionaries as openDesignDicts, NS_OPENDESIGN, type OpenDesignLocaleKey } from './opendesign/locales.ts'
 import { installOpenDesignStyles } from './opendesign/styles.ts'
 import { dictionaries as workBuddyDicts, NS_WORKBUDDY, type WorkBuddyLocaleKey } from './workbuddy/locales.ts'
@@ -386,6 +387,20 @@ ctx.effect(() => installHostLocaleMirror(ctx.locale), 'dsh-multi-provider: host 
       }
     },
   }, WorkBuddyComposerQuota))
+  // Qoder 的剩余额度也排在输入框下方同一统计栏，只显示当前所选 Qoder 模型账号的 personal 桶余额
+  ctx.slots.inject('conversation.composer.dock', () => ctx.slots.register({
+    name: 'conversation.composer.dock',
+    id: 'qoder-quota',
+    order: 6,
+    locale: NS_QODER,
+    inject: (sessionId) => {
+      const directory = ctx.modelDirectories.directoryFor(sessionId as SessionId)
+      return {
+        directory: directory.store,
+        loadModelDirectory: () => { void directory.load().catch(() => undefined) },
+      }
+    },
+  }, QoderComposerQuota))
   // 千问套餐积分余额也排在输入框下方同一统计栏，只显示所选 Qwen 模型所属套餐的剩余 Credits
   ctx.slots.inject('conversation.composer.dock', () => ctx.slots.register({
     name: 'conversation.composer.dock',

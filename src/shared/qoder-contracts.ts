@@ -46,7 +46,7 @@ export const QODER_ROUTE_PREFIX = '/qoder/api'
  */
 export type QoderRegion = 'global' | 'cn'
 
-/** 全部区域，声明顺序即设置页的默认顺序（全球区在前：它是唯一支持浏览器设备流的）。 */
+/** 全部区域，声明顺序即设置页的默认顺序（全球区在前）。 */
 export const QODER_REGIONS: readonly QoderRegion[] = ['global', 'cn']
 
 /** 参数是否是本线路认识的区域（供 route 层校验自由输入）。 */
@@ -215,6 +215,8 @@ export interface QoderAccountSummaryDto extends PoolAccountSummaryDto {
   email?: string
   /** 账号显示名（非机密）；没有时缺省。 */
   accountName?: string
+  /** 最近一次读到的完整额度快照，供账号卡内逐账号展示；缺省 = 从未读过。 */
+  quotaSnapshot?: QoderQuotaSnapshotDto
 }
 
 /**
@@ -227,7 +229,7 @@ export interface QoderAccountSummaryDto extends PoolAccountSummaryDto {
  */
 export interface QoderLoginFlowStatus {
   status: 'idle' | 'pending' | 'complete' | 'error'
-  /** 本次流程要登录的区域（设备流只会是 `global`，但如实记录）。 */
+  /** 本次流程要登录的区域（该次 `/login/start` 指定的 `global` 或 `cn`）。 */
   region?: QoderRegion
   /** 浏览器必须打开的授权页（`https://qoder.com/device/selectAccounts?…`，由 host 拼）。 */
   authorizeUrl?: string

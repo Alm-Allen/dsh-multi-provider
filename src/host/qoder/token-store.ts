@@ -64,7 +64,7 @@ export const QODER_PREFERENCES_NAMESPACE = 'dsh-qoder'
 /**
  * 这份凭据是从哪条路来的。
  *
- * - `device`：浏览器设备流（仅全球区）。
+ * - `device`：浏览器设备流（全球区与中国站）。
  * - `pat`：用户手动粘贴的 Personal Access Token 兑换来的 job token。
  * - `adopt`：从本机 qodercli 客户端读来的登录态快照。
  *

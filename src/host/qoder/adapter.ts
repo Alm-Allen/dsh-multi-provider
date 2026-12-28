@@ -40,6 +40,7 @@ import {
 import { localizedProviderName, t } from '../common/i18n/index.ts'
 import { toRegionalModelInfo } from '../common/regional-adapter.ts'
 import { toReasoningEffort } from '../common/reasoning-efforts.ts'
+import { convergeModelSelection } from '../common/model-selection.ts'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import {
   STREAM_IDLE_TIMEOUT_CODE,
@@ -74,7 +75,6 @@ import { isQoderSotaModel, isQoderSotaModelEntry, qoderSotaRemaining } from './s
 import {
   bundledQoderCatalog,
   catalogSize,
-  convergeQoderEnabledModelIds,
   defaultContextWindowFor,
   resolveQoderModel,
   type QoderModelEntry,
@@ -172,8 +172,8 @@ export function cachedQoderModelCatalog(region: QoderRegion): readonly QoderMode
  *
  * - 实时目录：按白名单收敛 + 过滤（上游下线一个模型后，那份残留 id 不该再占名额，
  *   也不该让「已选 N / M」的分子大于目录条目数）；
- * - 兜底表：**不按白名单筛**，全部返回（它是能力占位，且与白名单不是同一套 id
- *   词汇表——见 client.ts 的 qoderCatalogIsLive）；
+ * - 兜底表：整份白名单都能在兜底表里认出时按它过滤（用户刚在兜底表上点出的选择）；
+ *   有对不上的 id 就按不过滤处理，避免拿实时目录的词汇去筛随包表时整条线路消失；
  * - `[]`（用户明确全关）与 `null`（不过滤）在两种阶段下的含义都不变：全关就是全关。
  *
  * @param stored 用户存下来的选择（三态）。
@@ -186,14 +186,7 @@ export function convergeQoderSelection(
   live: boolean,
   catalog: readonly QoderModelEntry[],
 ): string[] | null {
-  if (live) return convergeQoderEnabledModelIds(stored, catalog.map((entry) => entry.id))
-  // 兜底表阶段只有 `[]` 还能表达出确定的意思（全关），其余一律当成「不过滤」：
-  //
-  // - `null`（没挑过）本来就是不过滤，原样返回 null；
-  // - 非空白名单**不能**拿去筛兜底表，也不能原样交回给调用方去筛——两种写法结果一样，
-  //   都是「按一套错词汇过滤」，于是本函数的下游（listModels）返回 0 个模型，
-  //   DSH 把整个 provider 分组过滤掉。所以这里直接返回 null：占位期间全部可用。
-  return stored === null || stored.length > 0 ? null : []
+  return convergeModelSelection(stored, catalog.map((entry) => entry.id), live)
 }
 
 /**
@@ -697,20 +690,9 @@ export class QoderAdapter extends LlmAdapter {
       available = available.filter((model) => !isQoderSotaModelEntry(model))
     }
     // 三态：null / undefined = 不过滤（全选），[] = 用户全关，非空 = 白名单。
-    //
-    // **收敛只在实时目录上做，兜底表不做白名单过滤。** 理由是两套 id 词汇表不是同一套：
-    // 白名单是用户对着**某一版实时目录**勾出来的 id（= 上游 display_name 去空白），而随包
-    // 兜底表照录 pi-provider 的静态表，同一批模型在两边叫法不同（`DeepSeek-Flash` 对
-    // `DeepSeek-V4-Flash`、`Qwen3.8-Flash` 对 `Qwen3.8-Max`/Plus，证据见
-    // client.ts 的 qoderCatalogIsLive）。冷启动时进程里没有实时目录、只有兜底表，拿白名单
-    // 去筛它必然收敛成 `[]`，于是本函数返回 0 个模型——DSH 会把整个 provider 分组过滤掉，
-    // 模型选择器里连 Qoder 都不剩（这就是「重启后 Qoder 整个消失」）。
-    //
-    // 兜底表是**能力占位**，不是这个账号此刻真实可用的集合，用一份只对某一版目录有意义的
-    // 白名单去筛它没有意义：占位期间让全部模型都能被选中是可接受的，实时目录一到就收敛成
-    // 真实集合（那时白名单与目录同源，收敛才有内容）。
-    //
-    // 唯一的例外是 `[]`：全关是**用户明确的意图**，与词汇表无关，兜底阶段同样生效。
+    // 收敛口径统一在 convergeQoderSelection：实时目录直接按白名单过滤；兜底表只在整份
+    // 白名单都能在当前目录认出时才过滤（用户刚在兜底表上点出的选择），有对不上的 id
+    // 就当作不过滤，避免两套 id 词汇表互相对不上时把整个 provider 筛空。
     const selected = convergeQoderSelection(
       settings.enabledModelIds ?? null,
       qoderCatalogIsLive(region),

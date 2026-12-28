@@ -7,7 +7,7 @@
  * 响应侧的信封解析在同一拍里被看见。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { QoderAdapter } from '../src/host/qoder/adapter.ts'
+import { QoderAdapter, convergeQoderSelection } from '../src/host/qoder/adapter.ts'
 import { QoderAccountPool } from '../src/host/qoder/account-pool.ts'
 import {
   clearCachedQoderModelCatalog,
@@ -594,7 +594,7 @@ async function listModelsRig(options: { modelIds?: string[] } = {}) {
   return { adapter, settingsStore, pool, fetchFn, modelIds }
 }
 
-describe('QoderAdapter.listModels：白名单只在实时目录上收敛', () => {
+describe('QoderAdapter.listModels：白名单在实时目录和可识别的兜底目录上收敛', () => {
   // 目录缓存是进程级的：每条用例都必须从「冷启动（只有随包兜底表）」开始，
   // 否则上一条留下的实时目录会让「兜底阶段」根本走不到。
   beforeEach(() => {
@@ -630,6 +630,21 @@ describe('QoderAdapter.listModels：白名单只在实时目录上收敛', () =>
     await settingsStore.updateSettings({ enabledModelIds: [] })
 
     expect(await adapter.listModels('qoder')).toEqual([])
+  })
+
+  it('兜底表上点出的白名单要生效：取消一项后不会回到全选', async () => {
+    const { adapter, settingsStore } = await listModelsRig()
+    const allIds = bundledQoderCatalog('global').map((entry) => entry.id)
+    const keptIds = allIds.slice(1)
+    await settingsStore.updateSettings({ enabledModelIds: keptIds })
+
+    expect((await adapter.listModels('qoder')).map((model) => model.id)).toEqual(keptIds)
+  })
+  it('convergeQoderSelection 保留兜底词汇的白名单，但继续挡住对不上的旧白名单', () => {
+    const catalog = bundledQoderCatalog('global').slice(0, 2)
+    const kept = [catalog[0]!.id]
+    expect(convergeQoderSelection(kept, false, catalog)).toEqual(kept)
+    expect(convergeQoderSelection(['old-live-id'], false, catalog)).toBeNull()
   })
 
   it('实时目录存在时照旧收敛过滤：白名单里目录没有的 id 被丢掉', async () => {

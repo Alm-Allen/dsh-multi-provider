@@ -46,8 +46,10 @@ export interface QoderRegionHosts {
   manage: string
   /** 用户拿 PAT 的页面（只用于卡片上给一个「去这里拿」的链接）。 */
   patPage: string
-  /** 浏览器设备流的授权页；CN 没有（`supportsBrowserLogin: false`）。 */
-  deviceAuthorizePage: string | null
+  /** 浏览器设备流的授权页；1.2.6 起全球区与中国站都有。 */
+  deviceAuthorizePage: string
+  /** 浏览器设备流轮询的 API 基址（1.2.6 的两区默认值）。 */
+  deviceLoginBase: string
   /** 设置卡片上这一行的标题。 */
   title: string
 }
@@ -55,10 +57,9 @@ export interface QoderRegionHosts {
 /**
  * 区域表。
  *
- * 逐字证据：pi-provider-qoder `src/region.ts` 的 `QODER_REGIONS`（Global 全部六个字段、
- * CN 的 baseUrl/openApiUrl/centerUrl/manageUrl；CN 没有 deviceLoginUrl，且
- * `supportsBrowserLogin: false`——官方 CLI 的中国版是另一个二进制 qoderclicn，
- * 它只接受 PAT 与本机登录态）。
+ * 1.2.6 的 qodercli / qoderclicn 两区都支持浏览器设备流：授权页分别为
+ * qoder.com 与 qoder.cn 的 /device/selectAccounts，轮询基址是 api.qoder.sh 与
+ * gateway.qoder.com.cn（从两份 1.2.6 可执行文件的区域表与 login 输出核对）。
  */
 export const REGION_HOSTS: Readonly<Record<QoderRegion, QoderRegionHosts>> = {
   global: {
@@ -68,6 +69,7 @@ export const REGION_HOSTS: Readonly<Record<QoderRegion, QoderRegionHosts>> = {
     manage: 'https://qoder.com',
     patPage: 'https://qoder.com/account/integrations',
     deviceAuthorizePage: 'https://qoder.com/device/selectAccounts',
+    deviceLoginBase: 'https://api.qoder.sh',
     title: 'Qoder 全球区（qoder.com）',
   },
   cn: {
@@ -76,14 +78,10 @@ export const REGION_HOSTS: Readonly<Record<QoderRegion, QoderRegionHosts>> = {
     center: 'https://gateway.qoder.com.cn',
     manage: 'https://qoder.com.cn',
     patPage: 'https://qoder.com.cn/account/integrations',
-    deviceAuthorizePage: null,
+    deviceAuthorizePage: 'https://qoder.cn/device/selectAccounts',
+    deviceLoginBase: 'https://gateway.qoder.com.cn',
     title: 'Qoder 中国站（qoder.com.cn）',
   },
-}
-
-/** 一个区域是否支持浏览器设备流登录（CN 只接受 PAT 与 adopt）。 */
-export function regionSupportsDeviceLogin(region: QoderRegion): boolean {
-  return REGION_HOSTS[region].deviceAuthorizePage !== null
 }
 
 // ---------------------------------------------------------------------------
@@ -203,11 +201,14 @@ export const QODER_BODY_PADDING_CHAR = '$'
 export const COSY_SIGNATURE_SEGMENTS = 5
 
 // ---------------------------------------------------------------------------
-// 设备流登录（仅全球区；逐字 qodercli2api docs/oauth.md §2）
+// 设备流登录（1.2.6 起两区都有；授权页字段来自 qodercli/qoderclicn 1.2.6 的 login 输出）
 // ---------------------------------------------------------------------------
 
 /** 官方 CLI 的固定 client_id（逐字 docs/oauth.md §2.1 的授权页 URL）。 */
 export const QODER_DEVICE_CLIENT_ID = 'e883ade2-e6e3-4d6d-adf7-f92ceff5fdcb'
+
+/** 浏览器授权页的 sourceType（1.2.6 的 qodercli login 打印的 URL 里就是这个值）。 */
+export const QODER_DEVICE_SOURCE_TYPE = 'CLI'
 
 /** 设备轮询路径：`GET {openapi}/api/v1/deviceToken/poll?nonce=…&verifier=…&challenge_method=S256`。 */
 export const DEVICE_TOKEN_POLL_PATH = '/api/v1/deviceToken/poll'
@@ -257,6 +258,9 @@ export const QODER_EXPIRY_SAFETY_MS = 5 * 60 * 1000
 
 /** qodercli 的配置目录名（官方文档 `QODER_CONFIG_DIR` 的默认值 `~/.qoder`）。 */
 export const QODER_CONFIG_DIR = '.qoder'
+
+/** qoderclicn（中国站 CLI）的配置目录；与 qodercli 的 `.qoder` 并列。 */
+export const QODER_CN_CONFIG_DIR = '.qoder-cn'
 
 /** qodercli 凭据文件名（`~/.qoder/.auth/user`；多 profile 是 `user.{name}`，本线路只读 canonical）。 */
 export const QODER_AUTH_FILE = 'user'
@@ -419,6 +423,11 @@ export function inferenceBaseForRegion(region: QoderRegion, env: NodeJS.ProcessE
 /** 一个区域的 OpenAPI 源站（调用时读环境变量）。 */
 export function openapiBaseForRegion(region: QoderRegion, env: NodeJS.ProcessEnv = process.env): string {
   return textOverride(env, ENV_OVERRIDES.openapiBaseUrl[region]) ?? REGION_HOSTS[region].openapi
+}
+
+/** 浏览器设备流轮询的 API 基址；沿用同一区域的 OpenAPI 覆盖，便于本地测试与回滚。 */
+export function deviceLoginBaseForRegion(region: QoderRegion, env: NodeJS.ProcessEnv = process.env): string {
+  return textOverride(env, ENV_OVERRIDES.openapiBaseUrl[region]) ?? REGION_HOSTS[region].deviceLoginBase
 }
 
 /** 一个区域的 center 源站（刷新端点打这里；随 OpenAPI 覆盖走，因为两者同区共生）。 */

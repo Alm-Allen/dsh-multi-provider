@@ -1,5 +1,5 @@
 /**
- * Qoder（订阅）线路的登录：浏览器设备流（仅全球区）+ PAT 兑换 + 令牌刷新。
+ * Qoder（订阅）线路的登录：浏览器设备流（全球区与中国站）+ PAT 兑换 + 令牌刷新。
  *
  * 协议逐字来源：
  *
@@ -28,10 +28,11 @@ import {
   LOGIN_REQUEST_TIMEOUT_MS,
   PROVIDER_NAME,
   QODER_DEVICE_CLIENT_ID,
+  QODER_DEVICE_SOURCE_TYPE,
   REGION_HOSTS,
+  deviceLoginBaseForRegion,
   loginTimeoutMs,
   openapiBaseForRegion,
-  regionSupportsDeviceLogin,
 } from './types.ts'
 import {
   QoderPatExchangeError,
@@ -79,10 +80,9 @@ export function createQoderDeviceParams(env: NodeJS.ProcessEnv = process.env): {
  * 逐字 docs/oauth.md §2.1 的参数表（challenge / challenge_method=S256 / nonce /
  * machine_id / client_id=官方 CLI 的固定值）。没有 scope、redirect URI 或本地回调。
  */
-export function qoderDeviceAuthorizeUrl(params: { challenge: string; nonce: string; machineId: string }): string {
-  const page = REGION_HOSTS.global.deviceAuthorizePage
-  if (page === null) throw new Error(t('qo.noBrowserOutsideGlobal', { provider: PROVIDER_NAME }))
-  const url = new URL(page)
+export function qoderDeviceAuthorizeUrl(params: { challenge: string; nonce: string; machineId: string }, region: QoderRegion = 'global'): string {
+  const url = new URL(REGION_HOSTS[region].deviceAuthorizePage)
+  url.searchParams.set('sourceType', QODER_DEVICE_SOURCE_TYPE)
   url.searchParams.set('challenge', params.challenge)
   url.searchParams.set('challenge_method', 'S256')
   url.searchParams.set('nonce', params.nonce)
@@ -120,18 +120,19 @@ function asText(value: unknown): string | undefined {
  * - transport 错误由外层轮询循环按间隔重试（到截止为止），不在这里判死。
  */
 export async function pollQoderDeviceToken(
-  params: { nonce: string; verifier: string },
+  params: { nonce: string; verifier: string; region?: QoderRegion },
   options: QoderRequestOptions = {},
 ): Promise<QoderDevicePoll> {
   const fetchFn = options.fetchFn ?? fetch
   const env = options.env ?? process.env
-  const url = new URL(openapiBaseForRegion('global', env) + DEVICE_TOKEN_POLL_PATH)
+  const region = params.region ?? 'global'
+  const url = new URL(deviceLoginBaseForRegion(region, env) + DEVICE_TOKEN_POLL_PATH)
   url.searchParams.set('nonce', params.nonce)
   url.searchParams.set('verifier', params.verifier)
   url.searchParams.set('challenge_method', 'S256')
   const response = await fetchFn(url.toString(), {
     method: 'GET',
-    headers: { accept: 'application/json' },
+    headers: { accept: 'application/json', ...(region === 'global' ? { 'X-Qoder-Region': '2' } : {}) },
     signal: options.signal ?? AbortSignal.timeout(LOGIN_REQUEST_TIMEOUT_MS),
   })
   if (response.status === 404 || response.status === 202) return { state: 'pending' }
@@ -169,13 +170,14 @@ export async function pollQoderDeviceToken(
 export async function qoderCredentialsFromDevicePoll(
   ready: { token: string; userId: string | null; refreshToken: string | null; expiresAt: number },
   machineId: string,
-  options: QoderRequestOptions = {},
+  options: QoderRequestOptions & { region?: QoderRegion } = {},
 ): Promise<QoderCredentials> {
+  const region = options.region ?? 'global'
   let email: string | null = null
   let name: string | null = null
   let uid = ready.userId
   try {
-    const info = await fetchQoderUserInfo(ready.token, 'global', options)
+    const info = await fetchQoderUserInfo(ready.token, region, options)
     uid = uid ?? (info.userID === '' ? null : info.userID)
     email = info.email === '' ? null : info.email
     name = info.name === '' ? null : info.name
@@ -186,7 +188,7 @@ export async function qoderCredentialsFromDevicePoll(
     accessToken: ready.token,
     refreshToken: ready.refreshToken,
     expiresAt: ready.expiresAt,
-    region: 'global',
+    region,
     origin: 'device',
     uid,
     email,
@@ -432,7 +434,7 @@ export interface QoderLoginOptions {
 }
 
 /**
- * 开始一次浏览器设备流登录（**仅全球区**；CN 没有设备流，走 PAT 或 adopt）。
+ * 开始一次浏览器设备流登录（1.2.6 起全球区与中国站走同一条流程，只是授权页和基址不同）。
  *
  * 流程跑在 host 上（controller + flow），设置卡片只跟随 getQoderLoginStatus——
  * 与其余各线路的登录面同构。轮询节奏 2 秒一次，总超时取本地总时限
@@ -445,24 +447,11 @@ export async function beginQoderLogin(
   resetQoderLogin()
   pendingCredential = null
   const startedAt = Date.now()
-  // CN 没有设备流（REGION_HOSTS 表逐字如此）：在 host 侧也拒绝，而不是等到
-  // 打开一个不存在的页面才失败。卡片那边同时把按钮藏起来。
-  if (!regionSupportsDeviceLogin(region)) {
-    flow = {
-      status: 'error',
-      region,
-      startedAt,
-      completedAt: Date.now(),
-      error: t('qo.cnNoBrowserLogin', { provider: PROVIDER_NAME, patPage: REGION_HOSTS.cn.patPage }),
-      retryable: false,
-    }
-    return getQoderLoginStatus()
-  }
   const active = new AbortController()
   controller = active
   const env = options.env ?? process.env
   const params = createQoderDeviceParams(env)
-  const authorizeUrl = qoderDeviceAuthorizeUrl(params)
+  const authorizeUrl = qoderDeviceAuthorizeUrl(params, region)
   const deadline = startedAt + (options.timeoutMs ?? loginTimeoutMs(env))
   flow = {
     status: 'pending',
@@ -482,13 +471,14 @@ export async function beginQoderLogin(
           throw new Error(t('qo.loginTimeout', { provider: PROVIDER_NAME }))
         }
         const result = await pollQoderDeviceToken(
-          { nonce: params.nonce, verifier: params.verifier },
+          { nonce: params.nonce, verifier: params.verifier, region },
           { ...(options.fetchFn === undefined ? {} : { fetchFn: options.fetchFn }), signal: active.signal, env },
         )
         if (result.state === 'ready') {
           const credentials = await qoderCredentialsFromDevicePoll(result, params.machineId, {
             ...(options.fetchFn === undefined ? {} : { fetchFn: options.fetchFn }),
             env,
+            region,
           })
           pendingCredential = credentials
           if (options.onSave !== undefined) await options.onSave(credentials)

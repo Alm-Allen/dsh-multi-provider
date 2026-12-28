@@ -325,9 +325,9 @@ describe('client registration', () => {
     expect(localeNamespaces).toContain('dsh-multi-provider-compaction')
     expect(document.getElementById('dsh-claude-api-settings-style')).not.toBeNull()
 
-    // MOSSBRIDGE, WorkBuddy, Qwen and ChatGPT subscription quotas sit in the ambient status-bar dock next
+    // MOSSBRIDGE, WorkBuddy, Qoder, Qwen and ChatGPT subscription quotas sit in the ambient status-bar dock next
     // to activity and usage; the only remaining toolbar contribution is Vercel's quota.
-    expect(injectedSlots).toEqual(['main', 'sidebar.panellist', 'conversation.composer.dock', 'conversation.composer.dock', 'conversation.composer.dock', 'conversation.composer.dock', 'conversation.input.right', 'conversation.chat.node'])
+    expect(injectedSlots).toEqual(['main', 'sidebar.panellist', 'conversation.composer.dock', 'conversation.composer.dock', 'conversation.composer.dock', 'conversation.composer.dock', 'conversation.composer.dock', 'conversation.input.right', 'conversation.chat.node'])
     expect(compactionDefinitions.map(definition => definition.kind)).toEqual(['dsh-multi-provider-compaction'])
     // The hub is a global panel reached from the sidebar: its id is shared by
     // the sidebar entry and the main keyed slot, with Plugins (order 0) before it.
@@ -353,6 +353,10 @@ describe('client registration', () => {
     expect(workbuddyQuota).toEqual(expect.objectContaining({
       name: 'conversation.composer.dock', id: 'workbuddy-quota', order: 3, locale: 'dsh-workbuddy',
     }))
+    const qoderQuota = registrations.find((registration) => registration.name === 'conversation.composer.dock' && registration.id === 'qoder-quota')
+    expect(qoderQuota).toEqual(expect.objectContaining({
+      name: 'conversation.composer.dock', id: 'qoder-quota', order: 6, locale: 'dsh-qoder',
+    }))
     const qianwenQuota = registrations.find((registration) => registration.name === 'conversation.composer.dock' && registration.id === 'qianwen-token-plan-quota')
     expect(qianwenQuota).toEqual(expect.objectContaining({
       name: 'conversation.composer.dock', id: 'qianwen-token-plan-quota', order: 4, locale: 'dsh-qianwen-token-plan',
@@ -361,7 +365,7 @@ describe('client registration', () => {
     expect(codexQuota).toEqual(expect.objectContaining({
       name: 'conversation.composer.dock', id: 'codex-quota', order: 5, locale: 'dsh-multi-provider',
     }))
-    expect(registrations.filter((registration) => registration.name === 'conversation.composer.dock')).toHaveLength(4)
+    expect(registrations.filter((registration) => registration.name === 'conversation.composer.dock')).toHaveLength(5)
     expect(registrations.filter((registration) => registration.name === 'conversation.input.right')).toEqual([
       expect.objectContaining({ name: 'conversation.input.right', id: 'vercel-token-pass-quota', order: 64, locale: 'dsh-vercel-token-pass' }),
     ])

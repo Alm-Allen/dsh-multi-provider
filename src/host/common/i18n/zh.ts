@@ -64,7 +64,7 @@ export const zh = {
   'qo.patEmpty': '{provider} 的 PAT 是空的。',
   'qo.noRefreshToken': '{provider} 的这份凭据没有刷新令牌，只有重新登录才能续期。',
   'qo.cnNoBrowserLogin': '{provider} 中国站不支持浏览器登录，请改用 PAT（{patPage}）或导入本机 qodercli 登录态。',
-  'qo.waitingBrowserPoll': '等待浏览器授权…（每 {seconds} 秒查询一次）',
+  'qo.waitingBrowserPoll': '正在登录...',
   'qo.loginTimeout': '{provider} 登录超时：没有在有效期内完成浏览器授权。',
   'qo.authorized': '授权完成',
   'qo.cancelled': '操作已取消',

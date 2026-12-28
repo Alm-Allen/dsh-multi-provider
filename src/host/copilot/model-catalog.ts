@@ -1,4 +1,5 @@
 import { isRecord } from '../common/json-utils.ts'
+import { convergeModelSelection } from '../common/model-selection.ts'
 import { isCopilotReasoningEffort, type CopilotReasoningEffort } from '../../shared/copilot-contracts.ts'
 
 /** One model's capabilities, as the host resolved them for the picker and the adapter. */
@@ -177,11 +178,10 @@ export function convergeCopilotSelection(
   enabledModelIds: readonly string[] | null,
   source: CopilotCatalogSource,
 ): CopilotModelRecord[] {
-  if (enabledModelIds === null) return [...models]
-  if (enabledModelIds.length === 0) return []
-  if (source !== 'live') return [...models]
-  const allowed = new Set(enabledModelIds)
-  return models.filter(model => allowed.has(model.id))
+  const allowed = convergeModelSelection(enabledModelIds, models.map(model => model.id), source === 'live')
+  if (allowed === null) return [...models]
+  const allowedIdSet = new Set(allowed)
+  return models.filter(model => allowedIdSet.has(model.id))
 }
 
 /** Resolve one id to its capabilities; unknown ids get the conservative shape. */

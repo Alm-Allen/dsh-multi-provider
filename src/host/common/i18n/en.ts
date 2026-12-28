@@ -55,7 +55,7 @@ export const en: Record<HostLocaleKey, string> = {
   'qo.patEmpty': 'The {provider} PAT is empty.',
   'qo.noRefreshToken': 'This {provider} credential carries no refresh token; only signing in again renews it.',
   'qo.cnNoBrowserLogin': 'The {provider} China site does not support browser sign-in; use a PAT ({patPage}) or import the local qodercli sign-in.',
-  'qo.waitingBrowserPoll': 'Waiting for the browser authorization… (polled every {seconds}s)',
+  'qo.waitingBrowserPoll': 'Signing in...',
   'qo.loginTimeout': '{provider} sign-in timed out: the browser authorization did not complete in time.',
   'qo.authorized': 'Authorization complete',
   'qo.cancelled': 'The operation was cancelled',
