@@ -266,6 +266,23 @@ export function normalizeRotationStrategy(value: unknown): AccountRotationStrate
   return value === 'round-robin' || value === 'sticky' ? value : 'sequential'
 }
 
+/** Selection bookkeeping can move without changing any credential or pool membership. */
+function isBookkeepingOnlyChange<TAccount extends PoolAccountShape<unknown>>(
+  before: PoolData<TAccount>, after: PoolData<TAccount>,
+): boolean {
+  const withoutSelection = (data: PoolData<TAccount>) => {
+    const { activeAccountId: _activeAccountId, ...pool } = data
+    return {
+      ...pool,
+      accounts: data.accounts.map((account) => {
+        const { lastUsedAt: _lastUsedAt, ...rest } = account
+        return rest
+      }),
+    }
+  }
+  return isDeepStrictEqual(withoutSelection(before), withoutSelection(after))
+}
+
 /**
  * Stable keychain account name for one pool file, isolated per `DSH_HOME`.
  *
@@ -476,17 +493,23 @@ export class AccountPoolCore<
     return result
   }
 
-  private async saveVerified(data: PoolData<TAccount>): Promise<void> {
+  private async saveVerified(data: PoolData<TAccount>, previous?: PoolData<TAccount>): Promise<void> {
     const normalized = this.hooks.parsePoolData(data)
     const { store } = await this.backendStore()
-    // Read BEFORE writing. A store that cannot be read must not be written: the
-    // caller's document came from that failed read, and saving it replaces a live
-    // pool with what the failure produced. A corrupt document is the one case that
-    // may be overwritten — that write is the repair.
-    await store.load().catch((error: unknown) => {
-      if (!isCorruptStoredDocument(error)) throw error
-    })
-    await store.save(normalized)
+    let cheap = false
+    if (previous !== undefined && store.saveBookkeeping !== undefined && isBookkeepingOnlyChange(previous, normalized)) {
+      cheap = await store.saveBookkeeping(normalized, previous)
+    }
+    if (!cheap) {
+      // Read BEFORE writing. A store that cannot be read must not be written: the
+      // caller's document came from that failed read, and saving it replaces a live
+      // pool with what the failure produced. A corrupt document is the one case that
+      // may be overwritten — that write is the repair.
+      await store.load().catch((error: unknown) => {
+        if (!isCorruptStoredDocument(error)) throw error
+      })
+      await store.save(normalized)
+    }
     const restored = await store.load()
     if (!isDeepStrictEqual(restored, normalized)) {
       throw new Error(`${this.hooks.displayName} pool storage verification failed`)
@@ -564,7 +587,7 @@ export class AccountPoolCore<
     }
   }
 
-  private async persistPoolData(data: PoolData<TAccount>): Promise<void> {
+  private async persistPoolData(data: PoolData<TAccount>, previous?: PoolData<TAccount>): Promise<void> {
     // Advance the cheap identity revision rather than in each mutator: every
     // path that can move which account serves a request lands here, and
     // forgetting one would let a per-account cache outlive its account. It is
@@ -572,7 +595,7 @@ export class AccountPoolCore<
     // credential read is cheap, a stale quota card is not. Shared per file, so
     // every instance observes the same serving identity.
     poolIdentityRevisions.set(this.operationKey, this.currentIdentityRevision() + 1)
-    await this.saveVerified(data)
+    await this.saveVerified(data, previous)
   }
 
   /**
@@ -605,7 +628,7 @@ export class AccountPoolCore<
       const before = structuredClone(data)
       const result = await mutate(data)
       if (!isDeepStrictEqual(before, data)) {
-        await this.persistPoolData(data)
+        await this.persistPoolData(data, before)
         // Ordered AFTER the commit and awaited, so a slow older mirror cannot
         // overwrite a newer one. Mirrors stay best-effort: a failure here must
         // not undo a commit that is already on disk.

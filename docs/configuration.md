@@ -97,6 +97,7 @@ promptCacheOverrides:
 
 **设计约束**：
 - **不设 `auto` 自动切换**：避免钥匙环锁定时静默切换到另一处存储，造成用户误以为“已登录账号全部丢失”；
+- **Linux 密钥环的选号记录**：仅更新 `activeAccountId` 与 `lastUsedAt` 时，在已提交的主条目上记录小范围书签并复用不可变凭据分片，不重写或清理分片；凭据刷新、成员或策略变化及不安全变更仍整份保存并回读校验；
 - **不做跨存储自动搬迁**：在主导航「代理」中打开 ChatGPT 卡片的「账号存储位置」并切换后端后，立刻写入 `<dshHome>/storages/dsh-chatgpt-subscription-pool-storage.json` 并即时重解析全部号池，原后端中的账号原封不动保留在原处，切回即可恢复；
 - **单凭据文件清理位置**（若卸载前未点击注销需手工清理）：
   - Windows：`%DSH_HOME%\storages\`（默认 `%USERPROFILE%\.dsh\storages\`）下的 `dsh-chatgpt-subscription\oauth.dpapi` 及各线路 `*.dpapi`；

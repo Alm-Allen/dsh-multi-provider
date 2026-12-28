@@ -342,6 +342,7 @@
   - 对接 Qoder 自有 `RemoteChatAsk` 信封 + 自定义 body codec + COSY 请求头签名 + 信封 SSE；生成请求纳入共享并发闸门，会话亲和 `session_id` 按账号 `uid + model` 隔离；
   - 模型目录通过 COSY 签名实时发现并结合随包能力兜底表解析 `context_config`、`is_vl`、`thinking_config`；目录下发 `price_factor`，设置卡显示调用倍率、免费标记与错峰窗口（22:00–08:00 UTC+8）；DeepSeek V4.1 Flash 的思考回放共用线路作用域的精确家族识别，实时目录的 `DeepSeek-Flash`、兜底表的 `DeepSeek-V4-Flash`、上行键 `dfmodel` 以及上游直接下发的带日期快照（如 `DeepSeek-V4.1-Flash-1214`）可互通，未知版本与其他模型仍拒绝。
   - 默认上下文预算收紧到 500K（只压 1M 档，`DSH_QODER_CONTEXT_WINDOW_CAP` 可放宽）；随包表、目录解析与快照回读三处统一。
+  - 输出预算按账号读取 QCS `model_max_output_tokens`：目录显式声明与随包模型级上限优先于通用 QCS 默认值，QCS 的模型级覆盖优先于随包值，逐模型设置与环境变量再覆盖两者；QCS 不可用时回落模型级上限，只有动态路由与未知模型使用 32,000 兜底。随包表为具体模型声明各自的工作窗口（已应用 500K 上限）与对应输出上限。
   - 请求体在签名之后压成 zstd 信封；小请求、VPC 端点、开关关闭与端点拒绝（按端点冷却 30 分钟）都保持原样发送。
   - 路由档（Auto / Ultimate / Performance / Fast / Efficient）是入口不是模型：随包表不对它们声明思考档位与图片能力，实时目录里的行仍是权威。
 - **订阅侧行为**：

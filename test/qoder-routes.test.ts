@@ -643,6 +643,6 @@ describe('Qoder 路由', () => {
     const captured = await call({ url: QODER_ROUTE_PREFIX + '/status' })
     dispose()
     const kimi = (captured.body.value as QoderStatusDto).models.find((model) => model.id === 'Kimi-K3.2-Flash')
-    expect(kimi).toMatchObject({ defaultMaxTokens: 32_000, baseMaxTokens: 32_000, maxTokensSource: 'default' })
+    expect(kimi).toMatchObject({ defaultMaxTokens: 100_000, baseMaxTokens: 100_000, maxTokensSource: 'default' })
   })
 })

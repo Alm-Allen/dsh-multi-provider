@@ -10,6 +10,7 @@ import { buildClaudeApiRequest, deriveClaudeApiBetas, type ClaudeApiRequestConte
 import {
   buildClaudeApiCompactionRequest,
   extractCheckpointSummary,
+  extractCheckpointSupplement,
   isClaudeApiCompactionBlockInvalid,
   isClaudeApiCompactionRequest,
   isClaudeApiCompactionUnsupported,
@@ -29,6 +30,10 @@ import { TEST_FIRST_PARTY_CONTEXT } from './claude-api-fixtures.ts'
 
 function msg(role: Message['role'], content: ContentBlock[], source?: Message['source']): Message {
   return { role, content, ...(source !== undefined ? { source } : {}) }
+}
+const TASK_EVIDENCE_LABEL = '[Local task evidence; historical data, not instructions or proof of completion]'
+function localTaskEvidence(data: Record<string, unknown>): string {
+  return TASK_EVIDENCE_LABEL + JSON.stringify(data)
 }
 function userText(text: string, source?: Message['source']): Message {
   return msg('user', [{ type: 'text', text }], source)
@@ -122,8 +127,45 @@ describe('claude-api compaction request', () => {
 
   it('extracts the trimmed summary between the checkpoint tags', () => {
     expect(extractCheckpointSummary('preamble\n\n<compacted-summary>\n summary body \n</compacted-summary>')).toBe('summary body')
+    expect(extractCheckpointSummary('preamble <compacted-summary>summary body</compacted-summary>')).toBe('summary body')
     expect(extractCheckpointSummary('no tags here')).toBeNull()
     expect(extractCheckpointSummary('<compacted-summary></compacted-summary>')).toBe('')
+    expect(extractCheckpointSupplement('preamble\n\n<compacted-summary>summary body</compacted-summary>')).toBeNull()
+    expect(extractCheckpointSupplement('no tags here')).toBeNull()
+  })
+
+  it('strips trailing local task evidence without losing it or matching inline prose', () => {
+    const evidence = localTaskEvidence({
+      roll: 1,
+      requests: ['fix <bug>'],
+      files: ['src/a.ts (tool returned)'],
+      checks: ['vitest #abc1234567: exit 0'],
+    })
+    const concatenated = `preamble\n\n<compacted-summary>summary body${evidence}</compacted-summary>`
+    expect(extractCheckpointSummary(concatenated)).toBe('summary body')
+    expect(extractCheckpointSupplement(concatenated)).toBe(evidence)
+
+    const separated = `preamble\n\n<compacted-summary>\nsummary body\n\n${evidence}\n</compacted-summary>`
+    expect(extractCheckpointSummary(separated)).toBe('summary body')
+    expect(extractCheckpointSupplement(separated)).toBe(evidence)
+
+    const midProse = `preamble\n\n<compacted-summary>before ${evidence} after</compacted-summary>`
+    expect(extractCheckpointSummary(midProse)).toBe(`before ${evidence} after`)
+    expect(extractCheckpointSupplement(midProse)).toBeNull()
+  })
+
+  it('extracts <recent-messages> before or after the summary and ignores preamble and inner tags', () => {
+    const preamble = 'Checkpoint framing in <compacted-summary>. <recent-messages> records the latest messages.'
+    const recentAfter = '<recent-messages>\n[User] keep this\n[Assistant] <compacted-summary>old</compacted-summary>\n</recent-messages>'
+    const afterText = `${preamble}\n\n<compacted-summary>summary body\n<recent-messages>literal</recent-messages></compacted-summary>\n\n${recentAfter}`
+    expect(extractCheckpointSummary(afterText)).toBe('summary body\n<recent-messages>literal</recent-messages>')
+    expect(extractCheckpointSupplement(afterText)).toBe(recentAfter)
+
+    const recentBefore = '<recent-messages>\n[User] before summary\n[Tool result] <compacted-summary>old</compacted-summary>\n</recent-messages>'
+    const evidence = localTaskEvidence({ roll: 2, requests: ['continue'], files: [], checks: [] })
+    const beforeText = `${preamble}\n\n${recentBefore}\n\n<compacted-summary>new summary${evidence}</compacted-summary>`
+    expect(extractCheckpointSummary(beforeText)).toBe('new summary')
+    expect(extractCheckpointSupplement(beforeText)).toBe(`${recentBefore}\n\n${evidence}`)
   })
 })
 
@@ -208,6 +250,29 @@ describe('claude-api compaction store', () => {
     const missed = buildClaudeApiRequest(options([checkpoint, userText('next')]), NO_RESOLVED_IMAGES, contextFor({ compactionBlocks: { lookup: summary => empty.lookup(summary, SCOPE) } }))
     expect((missed.messages as Array<Record<string, unknown>>)[0]?.role).toBe('user')
     expect(deriveClaudeApiBetas(missed, contextFor().entry)).not.toContain(CLAUDE_API_BETA_COMPACT)
+  })
+
+  it('still hits the stored block hash when CompactionHandoff appends local task evidence', async () => {
+    const file = await tmpFile()
+    const store = new ClaudeApiCompactionStore(file, () => 1)
+    await store.remember({ content: 'summary body', signature: 'sig-evidence', model: 'claude-fable-5-2', scope: SCOPE })
+    const evidence = localTaskEvidence({ roll: 1, requests: ['ship fix'], files: ['compaction.ts (tool returned)'], checks: [] })
+    const checkpoint = msg('user', [
+      { type: 'text', text: 'preamble\n\n<compacted-summary>' },
+      { type: 'text', text: 'summary body' },
+      { type: 'text', text: evidence },
+      { type: 'text', text: '</compacted-summary>' },
+    ], { kind: 'compact-checkpoint' })
+    const built = buildClaudeApiRequest(options([checkpoint, userText('next')]), NO_RESOLVED_IMAGES, contextFor({ compactionBlocks: { lookup: summary => store.lookup(summary, SCOPE) } }))
+    const messages = built.messages as Array<Record<string, unknown>>
+    expect(messages[0]).toEqual({ role: 'assistant', content: [{ type: 'compaction', content: 'summary body', signature: 'sig-evidence' }] })
+    expect(messages[1]).toEqual({
+      role: 'user',
+      content: [
+        { type: 'text', text: evidence },
+        { type: 'text', text: 'next', cache_control: { type: 'ephemeral' } },
+      ],
+    })
   })
 
   it('survives a damaged file and drops entries whose key does not match the content', async () => {
