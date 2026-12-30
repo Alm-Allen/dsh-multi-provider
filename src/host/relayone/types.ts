@@ -34,6 +34,14 @@ export const RELAYONE_USER_AGENT = 'dsh-multi-provider (+https://github.com/alm-
 export const RELAYONE_CATALOG_TTL_MS = 5 * 60_000
 export const RELAYONE_MAX_REQUEST_IMAGE_BYTES = 32 * 1024 * 1024
 
+// 每个账号使用独立连接池，空闲时间和连接数只用于直连
+export const RELAYONE_FETCH_OPTIONS = {
+  credentialPools: true,
+  keepAliveTimeoutMs: 5 * 60_000,
+  keepAliveMaxTimeoutMs: 10 * 60_000,
+  connections: 16,
+} as const
+
 /** Re-home one of the default-endpoint URLs onto the endpoint the user selected. */
 export function relayOneUrlAt(url: string, endpoint: RelayOneEndpointId = RELAYONE_DEFAULT_ENDPOINT): string {
   return endpointOrigin(endpoint) + url.slice(RELAYONE_ORIGIN.length)

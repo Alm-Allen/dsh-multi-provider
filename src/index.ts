@@ -175,7 +175,11 @@ import { registerRelayOneRoutes, warmRelayOneCatalogOnStartup } from './host/rel
 import { RelayOneCredentialStore, RelayOneSettingsStore } from './host/relayone/token-store.ts'
 import { RelayOneCatalogManager } from './host/relayone/catalog-manager.ts'
 import { relayOneModelOptions } from './host/relayone/model-catalog.ts'
-import { PROVIDER_ID as RELAYONE_PROVIDER_ID, PROVIDER_NAME as RELAYONE_PROVIDER_NAME } from './host/relayone/types.ts'
+import {
+  PROVIDER_ID as RELAYONE_PROVIDER_ID,
+  PROVIDER_NAME as RELAYONE_PROVIDER_NAME,
+  RELAYONE_FETCH_OPTIONS,
+} from './host/relayone/types.ts'
 import { RelayOneQuotaReader } from './host/relayone/quota.ts'
 import { OpenCodeGoAccountPool } from './host/opencode-go/account-pool.ts'
 import { OpenCodeGoAdapter } from './host/opencode-go/adapter.ts'
@@ -660,6 +664,7 @@ export function apply(ctx: Context, pluginConfig: Config = {}): void {
         fetchForLine = proxyManager.createFetch({
           line,
           ...(line === 'kimi-code' ? { headersTimeoutMs: KIMI_CODE_TRANSPORT_HEADERS_TIMEOUT_MS } : {}),
+          ...(line === RELAYONE_PROVIDER_ID ? RELAYONE_FETCH_OPTIONS : {}),
         })
         lineProxyFetches.set(line, fetchForLine)
       }

@@ -60,9 +60,21 @@ function agentCacheKey(proxyUrl: string, allowH2?: boolean, poolKey?: string, he
   return `${line ?? 'shared'}:${poolKey ?? 'shared'}:${allowH2 === false ? 'h1' : 'auto'}:${headersTimeoutMs ?? 'default'}:${proxyUrl}`
 }
 
-/** The key of the dispatcher that serves one credential's unproxied traffic. */
-function directAgentKey(poolKey: string, allowH2?: boolean, omitAlpn?: boolean, headersTimeoutMs?: number): string {
-  return `direct:${poolKey}:${allowH2 === true ? 'auto' : 'h1'}:${omitAlpn === true ? 'noalpn' : 'alpn'}:${headersTimeoutMs ?? 'default'}`
+interface DirectAgentOptions {
+  allowH2?: boolean
+  omitAlpn?: boolean
+  headersTimeoutMs?: number
+  keepAliveTimeoutMs?: number
+  keepAliveMaxTimeoutMs?: number
+  connections?: number
+}
+
+// 同一账号的连接参数不同时不能复用已有直连池
+function directAgentKey(poolKey: string, options: DirectAgentOptions = {}): string {
+  const { allowH2, omitAlpn, headersTimeoutMs, keepAliveTimeoutMs, keepAliveMaxTimeoutMs, connections } = options
+  return ['direct', poolKey, allowH2 === true ? 'auto' : 'h1', omitAlpn === true ? 'noalpn' : 'alpn',
+    headersTimeoutMs ?? 'default', keepAliveTimeoutMs ?? 'default', keepAliveMaxTimeoutMs ?? 'default', connections ?? 'default',
+  ].join(':')
 }
 
 /**
@@ -858,16 +870,16 @@ export class ProxyManager {
    * its own; HTTP/1.1 stays the default, because that is what the global fetch
    * this replaces would have spoken.
    */
-  private getOrCreateDirectAgent(
-    poolKey: string,
-    overrides?: { allowH2?: boolean; omitAlpn?: boolean; headersTimeoutMs?: number },
-  ): Agent {
-    const key = directAgentKey(poolKey, overrides?.allowH2, overrides?.omitAlpn, overrides?.headersTimeoutMs)
+  private getOrCreateDirectAgent(poolKey: string, overrides?: DirectAgentOptions): Agent {
+    const key = directAgentKey(poolKey, overrides)
     const existing = this.agents.get(key)
     if (existing instanceof Agent) return existing
     const agent = new Agent({
       allowH2: overrides?.allowH2 === true,
       ...(overrides?.headersTimeoutMs === undefined ? {} : { headersTimeout: overrides.headersTimeoutMs }),
+      ...(overrides?.keepAliveTimeoutMs === undefined ? {} : { keepAliveTimeout: overrides.keepAliveTimeoutMs }),
+      ...(overrides?.keepAliveMaxTimeoutMs === undefined ? {} : { keepAliveMaxTimeout: overrides.keepAliveMaxTimeoutMs }),
+      ...(overrides?.connections === undefined ? {} : { connections: overrides.connections }),
       ...(overrides?.omitAlpn === true ? { connect: NATIVE_CONNECTOR } : {}),
     })
     this.remember(key, agent)
@@ -923,7 +935,7 @@ export class ProxyManager {
    * pool on both paths, which is what keeps a multi-account rotation from being
    * visible as one connection carrying several identities.
    */
-  createFetch(overrides?: {
+  createFetch(overrides?: DirectAgentOptions & {
     /**
      * The provider line this fetch speaks for.
      *
@@ -932,14 +944,9 @@ export class ProxyManager {
      * or the second line silently borrows the first one's tunnel.
      */
     line?: string
-    allowH2?: boolean
     credentialPools?: boolean
     /** Header names to drop before the request is written; see {@link stripDispatchHeaders}. */
     stripHeaders?: readonly string[]
-    /** Offer no ALPN on unproxied connections. Proxied ones cannot: ProxyAgent owns their connector. */
-    omitAlpn?: boolean
-    /** Response-header deadline for this consumer; other callers keep undici's default. */
-    headersTimeoutMs?: number
   }): FetchLike {
     const shape = <T extends object>(dispatcher: T): T => {
       const headers = overrides?.stripHeaders
@@ -953,9 +960,14 @@ export class ProxyManager {
     return async (input: Parameters<FetchLike>[0], init?: Parameters<FetchLike>[1]): Promise<Response> => {
       const poolKey = overrides?.credentialPools === true ? credentialPoolKey(init) : undefined
       const activeProxy = this.resolveActiveProxyUrl(overrides?.line)
+      const requiresDirectAgent = poolKey !== undefined
+        || overrides?.headersTimeoutMs !== undefined
+        || overrides?.keepAliveTimeoutMs !== undefined
+        || overrides?.keepAliveMaxTimeoutMs !== undefined
+        || overrides?.connections !== undefined
 
       if (!activeProxy) {
-        return poolKey === undefined && overrides?.headersTimeoutMs === undefined
+        return !requiresDirectAgent
           ? this.baseFetch(input, init)
           : this.dispatchWith(input, init, shape(this.getOrCreateDirectAgent(poolKey ?? 'shared', overrides)))
       }
@@ -965,7 +977,7 @@ export class ProxyManager {
       // bare fetch for that reason, and a proxy whose DNS answers with its own
       // fake-ip range (Clash/Mihomo) cannot be used to reach its own host at all.
       if (shouldBypassProxy(requestTarget(input), this.getNoProxyList())) {
-        return poolKey === undefined && overrides?.headersTimeoutMs === undefined
+        return !requiresDirectAgent
           ? this.baseFetch(input, init)
           : this.dispatchWith(input, init, shape(this.getOrCreateDirectAgent(poolKey ?? 'shared', overrides)))
       }

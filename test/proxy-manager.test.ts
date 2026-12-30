@@ -19,6 +19,7 @@ import {
   shouldBypassProxy,
   stripDispatchHeaders,
 } from '../src/host/proxy-manager.ts'
+import { RELAYONE_FETCH_OPTIONS } from '../src/host/relayone/types.ts'
 
 /**
  * 本文件不许真的跑系统探测命令。
@@ -891,6 +892,124 @@ describe('ProxyManager credential pools', () => {
     expect(dispatchers[0]).toBe(dispatchers[1])
     expect(dispatchers[2]).not.toBe(dispatchers[0])
     manager.dispose()
+  })
+
+  it('states long-lived direct options and includes every one in the pool identity', async () => {
+    const dispatchers: unknown[] = []
+    const manager = capturingManager('direct', dispatchers)
+    const fetchWith = manager.createFetch(RELAYONE_FETCH_OPTIONS)
+    const sameAgain = manager.createFetch(RELAYONE_FETCH_OPTIONS)
+    const shorterKeepAlive = manager.createFetch({ ...RELAYONE_FETCH_OPTIONS, keepAliveTimeoutMs: 299_999 })
+    const lowerMax = manager.createFetch({ ...RELAYONE_FETCH_OPTIONS, keepAliveMaxTimeoutMs: 599_999 })
+    const fewerConnections = manager.createFetch({ ...RELAYONE_FETCH_OPTIONS, connections: 8 })
+    const request = { headers: bearer('token-a') }
+    const url = 'https://api.example.com/v1'
+
+    await fetchWith(url, request)
+    await sameAgain(url, request)
+    await shorterKeepAlive(url, request)
+    await lowerMax(url, request)
+    await fewerConnections(url, request)
+
+    expect(dispatchers[0]).toBeInstanceOf(Agent)
+    expect(dispatchers[0]).toBe(dispatchers[1])
+    expect(new Set(dispatchers).size).toBe(4)
+    const optionsSymbol = Object.getOwnPropertySymbols(dispatchers[0]!).find(symbol => symbol.description === 'options')!
+    expect((dispatchers[0] as any)[optionsSymbol]).toMatchObject({
+      keepAliveTimeout: 300_000,
+      keepAliveMaxTimeout: 600_000,
+      connections: 16,
+    })
+    manager.dispose()
+  })
+
+  it('reuses the direct socket across sequential RelayOne requests', async () => {
+    const sockets: net.Socket[] = []
+    const server = http.createServer((_request, response) => { response.end('ok') })
+    server.keepAliveTimeout = 60_000
+    server.on('connection', socket => { sockets.push(socket) })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const port = (server.address() as net.AddressInfo).port
+    const manager = new ProxyManager({
+      getPreferences: () => ({ proxyMode: 'direct', customProxyUrl: '' }),
+      baseFetch: (async () => new Response('shared')) as never,
+      proxyFetchFn: realUndiciFetch as never,
+      noProxyReader: () => '',
+    })
+    try {
+      const fetchWith = manager.createFetch(RELAYONE_FETCH_OPTIONS)
+      const request = { headers: bearer('token-a') }
+      expect(await (await fetchWith(`http://127.0.0.1:${port}/one`, request)).text()).toBe('ok')
+      await new Promise<void>(resolve => setImmediate(resolve))
+      expect(await (await fetchWith(`http://127.0.0.1:${port}/two`, request)).text()).toBe('ok')
+    } finally {
+      manager.dispose()
+      for (const socket of sockets) socket.destroy()
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    }
+
+    expect(sockets).toHaveLength(1)
+  })
+
+  it('keeps proxied traffic on the per-credential ProxyAgent path with long-lived options', async () => {
+    const dispatchers: unknown[] = []
+    const manager = capturingManager('custom', dispatchers)
+    const fetchWith = manager.createFetch(RELAYONE_FETCH_OPTIONS)
+
+    await fetchWith('https://api.example.com/v1', { headers: bearer('token-a') })
+    await fetchWith('https://api.example.com/v1', { headers: bearer('token-a') })
+    await fetchWith('https://api.example.com/v1', { headers: bearer('token-b') })
+
+    expect(dispatchers[0]).toBeInstanceOf(ProxyAgent)
+    expect(dispatchers[0]).toBe(dispatchers[1])
+    expect(dispatchers[2]).not.toBe(dispatchers[0])
+    manager.dispose()
+  })
+
+  it('keeps NO_PROXY targets on the per-credential direct Agent path with long-lived options', async () => {
+    const dispatchers: unknown[] = []
+    const baseFetch = vi.fn(async () => new Response('shared', { status: 200 }))
+    const manager = new ProxyManager({
+      getPreferences: () => ({ proxyMode: 'custom', customProxyUrl: PROXY }),
+      baseFetch: baseFetch as never,
+      proxyFetchFn: (async (_input: unknown, init?: { dispatcher?: unknown }) => {
+        dispatchers.push(init?.dispatcher)
+        return new Response('ok', { status: 200 })
+      }) as never,
+      noProxyReader: () => 'api.corp.example',
+    })
+    const fetchWith = manager.createFetch(RELAYONE_FETCH_OPTIONS)
+
+    await fetchWith('https://api.corp.example/v1', { headers: bearer('token-a') })
+    await fetchWith('https://api.corp.example/v1', { headers: bearer('token-a') })
+    await fetchWith('https://api.corp.example/v1', { headers: bearer('token-b') })
+
+    expect(baseFetch).not.toHaveBeenCalled()
+    expect(dispatchers[0]).toBeInstanceOf(Agent)
+    expect(dispatchers[0]).not.toBeInstanceOf(ProxyAgent)
+    expect(dispatchers[0]).toBe(dispatchers[1])
+    expect(dispatchers[2]).not.toBe(dispatchers[0])
+    manager.dispose()
+  })
+
+  it('keeps plain direct and NO_PROXY traffic on baseFetch without direct options', async () => {
+    const dispatchers: unknown[] = []
+    const baseFetch = vi.fn(async () => new Response('shared', { status: 200 }))
+    const direct = capturingManager('direct', dispatchers, baseFetch)
+    await direct.createFetch()('https://api.example.com/v1')
+    expect(baseFetch).toHaveBeenCalledTimes(1)
+    expect(dispatchers).toHaveLength(0)
+    direct.dispose()
+
+    const bypassBaseFetch = vi.fn(async () => new Response('shared', { status: 200 }))
+    const bypass = new ProxyManager({
+      getPreferences: () => ({ proxyMode: 'custom', customProxyUrl: PROXY }),
+      baseFetch: bypassBaseFetch as never,
+      noProxyReader: () => 'api.corp.example',
+    })
+    await bypass.createFetch()('https://api.corp.example/v1')
+    expect(bypassBaseFetch).toHaveBeenCalledTimes(1)
+    bypass.dispose()
   })
 
   it('keeps uncredentialed calls on the shared pool', async () => {
