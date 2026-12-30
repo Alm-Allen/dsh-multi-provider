@@ -80,7 +80,7 @@ describe('Package Integrity & BOM Checks', () => {
       for (const devRange of rangesOf(devDeps[key])) {
         const covered = peerRanges.has('*')
           || peerRanges.has(devRange)
-          || (/^\d+\.\d+\.\d+$/.test(devRange) && peerRanges.has(`^${devRange}`))
+          || (/^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(devRange) && peerRanges.has(`^${devRange}`))
         expect(
           covered,
           `devDependency ${key} range ${devRange} must be covered by peerDependency ${key}`,

@@ -150,7 +150,7 @@
 
 ## 6. DSH 兼容边界
 
-当前适配目标是 DSH `0.4.0-rc.1`。`package.json` 不声明 `engines.dsh`，DSH 各包的 `peerDependencies` 统一写成 `*`（表示由宿主提供），不维护版本白名单，也不为旧代际新增分支。
+当前适配目标是 DSH `0.4.1-alpha.1`。`package.json` 不声明 `engines.dsh`，DSH 各包的 `peerDependencies` 统一写成 `*`（表示由宿主提供），不维护版本白名单，也不为旧代际新增分支。
 
 仍然保留的结构归一化层有三处，改版本敏感代码时要知道它们在做什么：
 
