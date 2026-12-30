@@ -60,7 +60,11 @@ describe('Kimi Code cache settings route', () => {
     const ctx = {
       webServer: { register(route: typeof routes[number]) { routes.push(route); return () => undefined } },
     } as unknown as Context
-    const store = new FileCredentialStore(tmp('kc-cred'))
+    const store = new FileCredentialStore(tmp('kc-cred'), {
+      load: async () => null,
+      save: async () => undefined,
+      clear: async () => undefined,
+    })
     const modelSettings = new FileModelSettingsStore(tmp('kc-models'))
     registerKimiCodeRoutes(ctx, store, modelSettings, undefined, {
       fetchFn: (async () => Response.json({ data: [] })) as unknown as typeof fetch,
