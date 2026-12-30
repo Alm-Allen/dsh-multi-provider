@@ -15,13 +15,8 @@
  * The authority is the server's own `GET /v1/models`, read through this
  * account's credential. Where that listing speaks, it wins over every row here.
  *
- * Two kinds of row live in this file, and the difference is load-bearing:
- * transcribed rows, whose authority is the snapshot and which the fidelity lock
- * in `test/claude-model-catalog.test.ts` checks field by field, and LOCALLY
- * CURATED rows the snapshot predates, whose authority is the vendor's own
- * published documentation instead. The curated ids are named in the
- * "LOCAL ADDITIONS" section at the end of this notice; a row that is in neither
- * set is a mistake, not a third category, and the test fails on one.
+ * 目录以随包快照为基准。快照外保留两个 Sonnet 4.5 标识，已有配置仍能使用原能力。
+ * 快照覆盖的行按字段核对，少量协议差异在目录测试里单独声明
  *
  * Nothing in this file is inferred from a model's name. Image support and the
  * thinking form are per-model facts that the family name does not decide:
@@ -173,96 +168,12 @@
  *    left for an answer.
  *
  * ---------------------------------------------------------------------------
- * LOCAL ADDITIONS — the rows the reference snapshot predates
- * ---------------------------------------------------------------------------
+ * 本地保留项与字段例外（pi-ai 1.12.0）
  *
- * TWO KINDS OF ROW ARE NOT FULLY TRANSCRIBED, and they are different things.
- * Do not collapse them.
- *
- * 1. `claude-sonnet-5-5` and `claude-haiku-5-5` — the snapshot this table
- *    was copied from has no entry for either, so each whole row is CURATED:
- *    every value below comes from the vendor's own documentation and no
- *    snapshot field can check it. The mirror list in the test is
- *    `LOCALLY_CURATED_MODEL_IDS`.
- *
- * 2. `claude-opus-5-5` — a NEWER snapshot (pi-ai >= 0.87.1) does carry it, so
- *    the row sits in the snapshot's own position and EVERY field is checked
- *    against that snapshot. Exactly one field is not: `thinkingMode`, recorded
- *    in the test as `SNAPSHOT_AGREES_BUT_CURATED_WINS`. The snapshot would
- *    classify it 'mid-convo', whose form forces `output_config.effort = 'high'`
- *    when the caller names none, while the vendor documents this model's
- *    default effort as MEDIUM. Transcribing it would silently outrank the user
- *    and think — and bill — harder than asked, so the documented 'adaptive'
- *    stands. The test asserts the row still disagrees with the snapshot, so a
- *    future snapshot that agrees fails loudly and retires the entry.
- *
- * 3. `claude-haiku-5-5` (released 2026-10-07) is the second fully curated
- *    row, and the first one whose documented `canDisableThinking` is TRUE. That
- *    flag is not a free choice here and the row's own comment records why the
- *    documented answer is safe to send: `thinking: { type: 'disabled' }` is
- *    accepted at `low`/`medium`/`high` and is a 400 at `xhigh`/`max`, and this
- *    line only sends that form when the caller asked for thinking OFF, in which
- *    case it names no effort at all and the server's own default (`medium`) is
- *    what the request runs at. Its documented default effort is MEDIUM, so it is
- *    'adaptive' rather than 'mid-convo' for exactly the reason Opus 5.5 is —
- *    'mid-convo' would force `high` — and it runs the preserved-thinking prefix
- *    check, so `bindsThinkingToPrefix` is set even though the form is adaptive.
- *
- * 4. `claude-fable-5-2` comes from the official model catalog 5102: a 1M
- *    input window, 128K output, all five efforts, a MEDIUM default, and
- *    `rejects_disabled_thinking` plus `per_turn_effort`. It therefore stays
- *    adaptive (mid-convo would force HIGH) and carries the prefix binding.
- *
- * All four must be changed together with the mirror list in the test. An
- * invented row that mimics the format of a checked one is worse than a missing
- * row: it is unverifiable and it looks verified. So each row is marked at the
- * row itself, the test asserts the id is on the curated list, and the test
- * asserts the curated list is exactly the ids the snapshot lacks — which keeps
- * the lock narrow instead of merely weaker.
- *
- * `claude-sonnet-5-5`'s fields come from the vendor's own published
- * documentation for the model (the model overview page plus the extended-thinking
- * effort page), NOT from the snapshot, and they are the values a person read off
- * those pages. That is a
- * weaker source than the snapshot and it is labelled as such: nothing here
- * proves the account is entitled to the model, and the server's own
- * `GET /v1/models` still outranks it.
- *
- * Two of that row's fields are the ones worth recording a WHY for, because both
- * look like mistakes against their neighbours:
- *
- * 1. `canDisableThinking: false`. The vendor documents that thinking cannot be
- *    turned off on this model at all: sending `thinking: { type: 'disabled' }`
- *    is a 400 `invalid_request_error`, and so is the manual budget form
- *    `{ type: 'enabled', budget_tokens: N }`. Only an omitted `thinking` field
- *    or `{ type: 'adaptive' }` is accepted. The snapshot's own rule for this
- *    flag is `thinkingLevelMap.off !== null` — an explicit `off: null` — so a
- *    reading of "no map means nothing forbids it" would set this true and
- *    produce a request the model rejects.
- * 2. `thinkingMode: 'adaptive'`, NOT `'mid-convo'`. The two are easy to confuse
- *    here because every model in this line that refuses a temperature is also,
- *    so far, a managed-effort model. That is a coincidence of `compat`, not a
- *    rule. A newer snapshot DOES flag this row `supportsMidConvoEffort` and
- *    would therefore classify it 'mid-convo' — which is exactly why this is the
- *    one declared exception rather than a transcription: 'mid-convo'
- *    additionally forces `output_config = { effort: 'high' }` when the caller
- *    names no effort. That forced high is correct for the rows whose documented
- *    default effort is high, and wrong for this one; this model's
- *    documented default effort is `medium`. Labelling it 'mid-convo' would
- *    silently override the vendor's own default and make every request think —
- *    and cost — harder than the user asked for.
- *
- * A future reader who notices the shared `supportsTemperature: false` and
- * "fixes" item 2 to 'mid-convo' has reintroduced exactly that bug.
- *
- * One more field on `claude-opus-5-5` comes from neither source: its
- * `minCliVersion` floor is the number upstream itself states when it refuses
- * the model (`claude_code_version_too_old`, "version 2.1.280 or newer is
- * required"). That
- * is a stronger witness than a documentation page — the server said it — and it
- * is recorded here so a claim below it is refused locally, before the request is
- * sent, instead of as an upstream 400 that names neither the model nor the number
- * the user has to reach.
+ * Sonnet 4.5 的别名和日期版不在快照内，均保留原 200K 标准窗口。
+ * 支持逐轮调整档位不等于默认使用 high。Fable 5.2、Haiku 5.5、Opus 5.5
+ * 和两款 5.6 使用 adaptive 和前缀绑定，只有显式选择档位才发送 effort。
+ * Fable 5.2 不发送温度，尽管快照省略该标记时默认允许温度
  */
 
 /** One model's shipped capability entry. */
@@ -330,14 +241,8 @@ export interface ClaudeModelEntry {
    */
   minCliVersion?: string
   /**
-   * Whether the vendor documents this model as running the preserved-thinking
-   * PREFIX CHECK (today: Fable 5.1, Opus 5.5, Sonnet 5.5, Haiku 5.5). On accounts
-   * created on or after 2026-08-31 a replayed thinking block whose prefix (system, tools,
-   * earlier messages) changed is then a 400 on every retry, unless the request
-   * sets `block_binding.prefix_mismatch_behavior: 'drop_block'`. DSH edits that
-   * prefix in normal use (compaction, a changed tool list, image offload), so
-   * the adaptive form adds the binding for these models; 'mid-convo' always
-   * sends it. Absent means not documented as checking.
+   * 压缩、工具列表变更和图片卸载都可能改变前缀。为避免重放旧思考块时被拒绝，
+   * 指定此项的 adaptive 模型与所有 mid-convo 模型都发送 drop_block
    */
   bindsThinkingToPrefix?: boolean
   /** Subscription fast-mode support; absent falls back to the captured capability map. */
@@ -349,28 +254,12 @@ export interface ClaudeModelEntry {
 }
 
 /**
- * Eighteen rows: the snapshot's own seventeen, plus Fable 5.2 from official
- * catalog 5102 (see LOCAL ADDITIONS above).
- *
- * The order matters and is not cosmetic. The test asserts the snapshot's ids
- * appear in the table as a SUBSEQUENCE, so a curated row may be appended or
- * placed anywhere that leaves the transcribed rows in their relative order —
- * but the snapshot's order is the one a reader can diff against, so the
- * transcribed rows keep it and a curated row is appended rather than dropped
- * into the middle of them.
+ * 快照内的模型按原顺序排列，两条额外的 Sonnet 4.5 仍放在 Sonnet 4.6 之前
  *
  * `claude-haiku-4-5` and `claude-sonnet-4-5` are the dated aliases that
  * track the newest build; each has a pinned sibling below it. Offering both is
  * intentional: the alias follows an upstream upgrade without a config change,
  * while the pinned id is what a caller repeats when it must not move.
- *
- * Quoting is deliberately inconsistent below, because the `name` field is
- * transcribed rather than formatted: the snapshot quotes two of these names —
- * `'Claude Opus 4.5'` and `'Claude Sonnet 4.5'` — to distinguish them from
- * their `(latest)` aliases, and leaves every other name bare. Formatting the
- * table `name` to match this repository's style is therefore not free: it
- * breaks the fidelity lock on those two rows. A curated row has no snapshot
- * name to match, so it follows the majority and is left bare.
  *
  * `claude-fable-5` carries an `allowedFallbackModels` list in the reference
  * (Opus 4.8 and Opus 5). That is a server-side routing hint for the
@@ -400,8 +289,6 @@ export const CLAUDE_MODELS: readonly ClaudeModelEntry[] = Object.freeze([
     reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
     canDisableThinking: false,
   },
-  // Official model catalog 5102. The default effort is MEDIUM, so adaptive
-  // preserves the vendor default; per_turn_effort still gets prefix binding.
   {
     id: 'claude-fable-5-2',
     name: 'Claude Fable 5.2',
@@ -436,11 +323,6 @@ export const CLAUDE_MODELS: readonly ClaudeModelEntry[] = Object.freeze([
     reasoningEfforts: ['low', 'medium', 'high'],
     canDisableThinking: true,
   },
-  // TRANSCRIBED row that keeps TWO fields from the vendor's documentation
-  // (`thinkingMode` and `canDisableThinking`, recorded in
-  // SNAPSHOT_AGREES_BUT_CURATED_WINS in the fidelity test). The reference
-  // snapshot (pi-ai >= 1.1.0) carries this model in this position, and every
-  // other field below is checked against it.
   {
     id: 'claude-haiku-5-5',
     name: 'Claude Haiku 5.5',
@@ -467,19 +349,7 @@ export const CLAUDE_MODELS: readonly ClaudeModelEntry[] = Object.freeze([
     // All five documented levels. 'minimal' is not among them: this is the first
     // Haiku model with effort levels at all, and the ladder starts at 'low'.
     reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
-    // TRUE, and the only curated divergence on this flag. The vendor documents the
-    // asymmetry precisely: thinking: { type: 'disabled' } works at low, medium
-    // and high, and is a 400 at xhigh and max.
-    //
-    // That is safe to encode as a plain true here because of HOW this line sends
-    // the form: claudeThinking writes { type: 'disabled' } only when the caller
-    // asked for thinking off, and in that case it names NO effort at all — so
-    // the request runs at the server's own default (medium), which is inside the
-    // documented window. The xhigh/max refusals are only reachable by naming one
-    // of those levels, and naming one means thinking is on, which sends the
-    // adaptive form instead. So the flag is a documented YES, not an optimistic
-    // default: reading "400 above xhigh" as "cannot be disabled" would wrongly
-    // take the off switch away from the levels that accept it.
+    // 关闭思考时不发送档位，沿用服务端的 medium，避开 xhigh 和 max 的限制
     canDisableThinking: true,
     // No floor recorded: none has been OBSERVED for this model (see the interface
     // doc comment), exactly as for claude-sonnet-5-5. The model first shipped in
@@ -612,6 +482,18 @@ export const CLAUDE_MODELS: readonly ClaudeModelEntry[] = Object.freeze([
     // lets it stay 'adaptive' (no forced effort) and still send block_binding.
     bindsThinkingToPrefix: true,
   },
+  {
+    id: 'claude-opus-5-6',
+    name: 'Claude Opus 5.6',
+    contextWindow: 1000000,
+    maxTokens: 128000,
+    supportsImage: true,
+    supportsTemperature: false,
+    thinkingMode: 'adaptive',
+    reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+    canDisableThinking: false,
+    bindsThinkingToPrefix: true,
+  },
   // Sonnet 4.5 has a 200k standard window; this adapter does not request the 1M beta.
   {
     id: 'claude-sonnet-4-5',
@@ -652,8 +534,6 @@ export const CLAUDE_MODELS: readonly ClaudeModelEntry[] = Object.freeze([
     contextWindow: 1000000,
     maxTokens: 128000,
     supportsImage: true,
-    // 这一行不接受非默认温度：参考快照对它写的是拒绝，照抄它才不会发出一个适配器
-    // 本来会带上的采样控制。温度随思考形态一起是**逐模型事实**，不按家族推。
     supportsTemperature: false,
     thinkingMode: 'adaptive',
     reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
@@ -696,6 +576,18 @@ export const CLAUDE_MODELS: readonly ClaudeModelEntry[] = Object.freeze([
     // Documented prefix-check model; 'mid-convo' already sends the binding.
     bindsThinkingToPrefix: true,
   },
+  {
+    id: 'claude-sonnet-5-6',
+    name: 'Claude Sonnet 5.6',
+    contextWindow: 1000000,
+    maxTokens: 128000,
+    supportsImage: true,
+    supportsTemperature: false,
+    thinkingMode: 'adaptive',
+    reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+    canDisableThinking: false,
+    bindsThinkingToPrefix: true,
+  },
 ] as const) as readonly ClaudeModelEntry[]
 
 /** Every id the fallback table knows, in declaration order. */
@@ -711,32 +603,8 @@ export const CLAUDE_MODEL_IDS: readonly string[] = CLAUDE_MODELS.map((model) => 
 export const FALLBACK_MODELS: readonly ClaudeModelEntry[] = CLAUDE_MODELS
 
 /**
- * Models the picker offers on a fresh install.
- *
- * `claude-opus-5-5` leads: it is the newest flagship in the table, and a fresh
- * install that has to find the best model in the model card is a worse first
- * run than one that starts on it.
- *
- * Deliberately short. The table holds both the moving alias and its pinned twin
- * for two families, so a fresh picker that leads with every row is harder to use
- * than one that leads with the general-purpose ids. The rest stay selectable
- * from the model card and are one click away.
- *
- * The list tracks ONE current model per family rather than the newest of each,
- * so a slot follows its family's newest release in place instead of growing: the
- * Haiku slot is `claude-haiku-5-5`, which replaced `claude-haiku-4-5` when that
- * model shipped. That is a deliberate swap and not a silent append — a list that
- * offered both generations of every family would be longer than the picker it
- * feeds, and the older Haiku stays one click away in the card.
- *
- * This list is the SHIPPED DEFAULT, and edits to it are a deliberate onboarding
- * decision rather than a no-op: a stored list that still equals the shipped
- * default counts as "never edited", and the routes and adapter read it that way
- * (see `resolveEnabledModelIds`), treating an untouched default as "the user
- * cannot have meant to hide a model the catalog added later" and falling back to
- * everything the account can call. Changing this list therefore changes what a
- * fresh install — and every install still sitting on the unedited default —
- * ends up with, not just the checkbox a new user sees ticked.
+ * 未编辑过的默认列表按集合识别，命中后会显示当前目录全部可用模型。
+ * 增加目录条目时不要改动这组标识或默认首选的 Opus 5.5
  */
 export const DEFAULT_VISIBLE_MODEL_IDS: readonly string[] = [
   'claude-opus-5-5',
@@ -850,15 +718,9 @@ export function resolveClaudeModel(modelId: string, catalog: readonly ClaudeMode
 }
 
 /**
- * The models the vendor documents as accepting a MID-CONVERSATION system
- * message — a `{"role": "system"}` entry inside `messages`, at the point in
- * the conversation where the instruction starts to apply.
- *
- * TRANSCRIBED from the vendor's own "Mid-conversation system messages and tool
- * changes" page, whose supported-model list names exactly these eleven models:
- * Claude Fable 5.2, Claude Fable 5.1, Claude Mythos 5.1, Claude Fable 5, Claude Mythos 5, Claude
- * Mythos Preview, Claude Opus 5.5, Claude Opus 4.8, Claude Opus 5, Claude Sonnet
- * 5.5 and Claude Haiku 5.5. No beta header is required for the feature.
+ * 支持在对话中途保留 system 消息的模型，不按系列名推断。
+ * 两款 5.6 在 pi-ai 1.12.0 中标记为 supportsMidConvoSystemMessages，
+ * 保持它们作为未知模型时保留中途系统消息位置的行为
  *
  * TWO ABSENCES ARE LOAD-BEARING and are the reason this is a list rather than
  * a family rule:
@@ -881,7 +743,9 @@ export const CLAUDE_MID_CONVERSATION_SYSTEM_MESSAGE_MODEL_IDS: readonly string[]
   'claude-opus-5-5',
   'claude-opus-4-8',
   'claude-opus-5',
+  'claude-opus-5-6',
   'claude-sonnet-5-5',
+  'claude-sonnet-5-6',
   'claude-haiku-5-5',
 ])
 

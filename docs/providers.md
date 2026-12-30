@@ -196,7 +196,7 @@
   - OAuth PKCE 的 `state` 与 `code_verifier` 独立随机生成，支持**手动粘贴 `<code#state>`**（默认）与 **loopback 自动探测端口回调**两种模式；单次授权通过 CAS 防重兑换。
 - **请求压缩**：最终签名后的 `POST https://api.anthropic.com/v1/messages` 大 JSON 用 gzip 并移除手工 `Content-Length`；未压缩时原文发送，编码被拒后同账号原文重发一次并暂停压缩 30 分钟。`DSH_CLAUDE_REQUEST_COMPRESSION=0` 可关闭。
 - **模型能力与思考模式**：
-  - 随包内置 17 款 Claude 模型能力表（含 Opus 5.5、Sonnet 5.5、Haiku 5.5 等），实时可调用清单以 `GET /v1/models` 为准；未识别的新模型按官方规则继承当前代模板（adaptive thinking、effort、图片输入）；
+  - 随包内置 20 条 Claude 模型记录，包含 Opus 5.6、Sonnet 5.6 和保留的两条 Sonnet 4.5。两款 5.6 未指定思考档位时沿用服务端默认值，不强制设为 `high`；默认选模不变。账号实际可用的模型以 `GET /v1/models` 为准；
   - 本地预检 `minCliVersion`（如 Opus 5.5 要求 `>= 2.1.280`，插件默认申报版本高于表内全部门槛，亦可用 `DSH_CLAUDE_CLI_VERSION` 覆盖）；
   - 四档思考形态按模型精确匹配：`mid-convo`（adaptive + `block_binding: drop_block` + `output_config.effort`）、`adaptive`（绑定前缀模型自动附带 `block_binding: drop_block`）、`budget`（`budget_tokens`，为正文至少预留 1024 token）、`none`；带签名的 `thinking` / `redacted_thinking` 块原样回放；
   - 支持合法位置的会话中途原生 `role: 'system'` 消息；单图 5 MiB base64 防线与整请求 8 MiB 图片预算独立执行；

@@ -4,9 +4,10 @@
  * WHAT THIS FILE PROVES, AND WHAT IT DOES NOT.
  *
  * It proves exactly one thing: that `CLAUDE_MODELS` is a faithful
- * transcription of the reference snapshot at
- * `<checkout>/node_modules/.pnpm/node_modules/@earendil-works/pi-ai/dist/providers/data/anthropic.json`,
- * field by field and row by row, with the reference's own resolution rules
+ * transcription of the reference snapshot at either
+ * `<root>/node_modules/.pnpm/node_modules/@earendil-works/pi-ai/dist/providers/data/anthropic.json`
+ * (checkout) or `<root>/node_modules/@earendil-works/pi-ai/dist/providers/data/anthropic.json`
+ * (CLI flat layout), field by field and row by row, with the reference's own resolution rules
  * re-implemented here from its source. If someone edits a number in the table,
  * or the snapshot moves under it, a test fails.
  *
@@ -19,13 +20,7 @@
  *
  * WHAT CHANGED WHEN THE TABLE OUTGREW THE SNAPSHOT.
  *
- * The shipped table may carry rows the snapshot predates — today four,
- * `claude-fable-5-2`, `claude-opus-5-5`, `claude-sonnet-5-5` and `claude-haiku-5-5`. Making the lock
- * "at least these rows" would have been the cheap fix and it would have been a
- * lie: a table
- * that had silently dropped a transcribed row, or replaced one with an invented
- * row that merely fits the shape, would still pass. So the lock is split into three assertions that
- * together still fail on every drift the old id-equality caught:
+ * 快照中不再包含两条 Sonnet 4.5。保留它们不应放宽其他模型的比对：
  *
  * 1. every reference entry still gets its field-by-field comparison, including a
  *    guard that two reference entries the catalog transcribes identically cannot
@@ -33,12 +28,14 @@
  * 2. the snapshot's ids must appear in the catalog's ids in the SAME RELATIVE
  *    ORDER — as a subsequence, not as a prefix plus a suffix;
  * 3. every id the snapshot does not carry must be declared on
- *    {@link LOCALLY_CURATED_MODEL_IDS}, and that list must be EXACTLY the extras,
- *    so an invented or typo'd id cannot slip in and a stale list cannot rot.
+ *    {@link LOCALLY_CURATED_MODEL_IDS}, and that list must be EXACTLY the extras
+ *    plus the declared field divergences, so an invented or typo'd id cannot
+ *    slip in and a stale list cannot rot.
  *
- * The curated rows are the one part of the table this file cannot check against
- * the snapshot, so they are checked against their own documented values instead,
- * and the list is a deliberate, reviewable act rather than an escape hatch.
+ * Rows the snapshot does not carry are the one part of the table this file
+ * cannot check against the snapshot, so they are checked against their own
+ * documented values instead, and the list is a deliberate, reviewable act
+ * rather than an escape hatch.
  *
  * The reference snapshot is a local artifact and may be absent on another
  * machine. When it is missing, the fidelity assertions are SKIPPED and say so in
@@ -94,15 +91,19 @@ import {
  * The harness checkout is not part of this repository, so the location is
  * configurable rather than hard-coded to one developer's profile. The default
  * mirrors how the harness is laid out on a machine that has it installed.
+ * Both the checkout's `.pnpm` virtual store and the CLI's flat `node_modules`
+ * layout are supported.
  */
 const REFERENCE_ROOT = process.env.DSH_CLAUDE_REFERENCE_ROOT
   ?? path.join(os.homedir(), 'Documents', 'deepseek-harness')
 
-const REFERENCE_CATALOG_PATH = path.join(
-  REFERENCE_ROOT,
-  'node_modules', '.pnpm', 'node_modules', '@earendil-works', 'pi-ai',
-  'dist', 'providers', 'data', 'anthropic.json',
-)
+const CATALOG_SUFFIX = path.join('@earendil-works', 'pi-ai', 'dist', 'providers', 'data', 'anthropic.json')
+const REFERENCE_CATALOG_PATHS = [
+  path.join(REFERENCE_ROOT, 'node_modules', '.pnpm', 'node_modules', CATALOG_SUFFIX),
+  path.join(REFERENCE_ROOT, 'node_modules', CATALOG_SUFFIX),
+] as const
+const REFERENCE_CATALOG_PATH = REFERENCE_CATALOG_PATHS.find((candidate) => fs.existsSync(candidate))
+  ?? REFERENCE_CATALOG_PATHS[0]
 
 /** The snapshot's own key for the Anthropic Messages entries. */
 const REFERENCE_KEY = 'anthropic-messages'
@@ -118,89 +119,63 @@ const REFERENCE_KEY = 'anthropic-messages'
  * against the table — so bumping it is a deliberate edit that has to agree with
  * both.
  *
- * 17 as of pi-ai 1.1.0, which added `claude-haiku-5-5` and `claude-sonnet-5-5`.
- * `claude-sonnet-5-5` matches the snapshot on every transcribed field and is now
- * locked like any other row; `claude-opus-5-5` and `claude-haiku-5-5` remain on
- * LOCALLY_CURATED_MODEL_IDS for the documented divergences declared in
- * SNAPSHOT_AGREES_BUT_CURATED_WINS.
+ * 18 as of pi-ai 1.12.0, which added `claude-opus-5-6` and
+ * `claude-sonnet-5-6`.
  */
-const REFERENCE_ENTRY_COUNT = 17
+const REFERENCE_ENTRY_COUNT = 18
 
 /**
- * Catalog rows the snapshot predates or that keep a documented field divergence,
- * newest first.
+ * Catalog rows the snapshot does not carry, plus rows that keep a documented
+ * field divergence.
+ *
+ * The snapshot lacks only the two Sonnet 4.5 rows. Five snapshot rows keep
+ * `thinkingMode: 'adaptive'` against the snapshot's `mid-convo`; those
+ * divergences are recorded in SNAPSHOT_AGREES_BUT_CURATED_WINS below.
  *
  * Every id here is a row this file CANNOT check verbatim against the snapshot,
- * and each one has to be justified on its own before it is added: the snapshot is
- * the only independent witness the transcribed rows have, and this list is the
- * narrow, explicit hole in that coverage. It is deliberately NOT "whatever the
- * table happens to contain" — the assertions below derive the extras FROM the
- * table and require them to equal this list's non-snapshot subset exactly, so a
- * new row fails here until someone writes its id down, and a stale entry fails
- * too.
- *
- * `claude-opus-5-5` and `claude-haiku-5-5` are carried by newer snapshots
- * (pi-ai >= 1.1.0), so their rows sit in the snapshot's own positions and are
- * field-checked like any other, with ONLY the declared exceptions in
- * `SNAPSHOT_AGREES_BUT_CURATED_WINS` below. Keeping them on this list is what
- * makes those exceptions visible and lets a stale declaration fail loudly.
- *
- * `claude-sonnet-5` is here for one field only: `supportsTemperature`. The
- * vendor refuses a non-default temperature on this row, and a newer pi-ai
- * snapshot says so in so many words (`compat.supportsTemperature: false`); the
- * snapshot this table is transcribed against predates that, so the row
- * deliberately keeps the documented refusal. Its every other field is checked
- * like any transcribed row.
- *
- * `claude-haiku-5-5` also documents `canDisableThinking` as true: the vendor
- * accepts `thinking: { type: 'disabled' }` at low/medium/high effort (including
- * the server default `medium`) and refuses it only at xhigh/max. pi-ai 1.1.0
- * disagreed with that row through `off: null`; pi-ai 1.3.0 omits `off`, so the
- * snapshot now agrees and no exception remains for this field.
- *
- * The deliberate exceptions are explained where they are declared, below.
+ * and each one has to be justified on its own before it is added: the snapshot
+ * is the only independent witness the transcribed rows have, and this list is
+ * the narrow, explicit hole in that coverage. It is deliberately NOT "whatever
+ * the table happens to contain" — the assertions below derive the extras FROM
+ * the table and require them to equal this list's non-snapshot subset exactly,
+ * so a new row fails here until someone writes its id down, and a stale entry
+ * fails too.
  */
 const LOCALLY_CURATED_MODEL_IDS: readonly string[] = [
   'claude-fable-5-2',
   'claude-haiku-5-5',
   'claude-opus-5-5',
-  'claude-sonnet-5',
+  'claude-opus-5-6',
+  'claude-sonnet-5-6',
+  'claude-sonnet-4-5',
+  'claude-sonnet-4-5-20250929',
 ]
 
 /**
- * Curated rows a NEWER snapshot happens to carry, and the fields on each that
- * the curated row deliberately does NOT transcribe.
+ * Curated rows a snapshot carries, and the fields on each that the curated row
+ * deliberately does NOT transcribe.
  *
  * The snapshot is a version-specific local artifact, not a dependency, so this
  * table must not rot when a harness upgrade makes the file grow. When a snapshot
  * DOES carry a curated id, the row stops being an unverified hole in the fidelity
  * lock and every field becomes checkable against an independent witness — with
- * only the exceptions recorded here:
+ * only the exceptions recorded here.
  *
- * - `claude-opus-5-5` / `claude-haiku-5-5` - `thinkingMode`. Newer pi-ai
- *   (>= 1.1.0) flags both models `supportsMidConvoEffort`, which
- *   `referenceThinkingMode` reads as 'mid-convo'. That form sends
- *   `output_config = { effort: <named> ?? 'high' }`, so it would FORCE high
- *   whenever the caller names no effort, while the vendor documents both models'
- *   default effort as MEDIUM. Transcribing it would silently outrank the user
- *   and think — and bill — harder than they asked, which is the precise failure
- *   the curated 'adaptive' rows (with `bindsThinkingToPrefix: true`) exist to
- *   prevent.
- *
- * `claude-haiku-5-5` no longer needs a `canDisableThinking` exception: pi-ai
- * 1.3.0 removed the old `off: null` marker, so `referenceCanDisableThinking`
- * returns true just like the curated row.
- *
- * Before removing an entry here, re-check the vendor's extended-thinking effort
- * page for the model's documented DEFAULT effort (`high` is the only value for
- * which the forced `mid-convo` form is safe) and disabled-thinking rules.
+ * The five `thinkingMode` entries are rows the snapshot marks
+ * `supportsMidConvoEffort`, which `referenceThinkingMode` reads as 'mid-convo'.
+ * That form sends `output_config = { effort: <named> ?? 'high' }`, so it would
+ * force high whenever the caller names no effort; the curated rows stay
+ * 'adaptive' with `bindsThinkingToPrefix: true`. The remaining entry is
+ * `claude-fable-5-2`'s `supportsTemperature: false` against a snapshot that
+ * defaults that flag to true.
  */
 const SNAPSHOT_AGREES_BUT_CURATED_WINS: readonly { id: string; field: string }[] = [
-  { id: 'claude-opus-5-5', field: 'thinkingMode' },
+  { id: 'claude-fable-5-2', field: 'thinkingMode' },
+  { id: 'claude-fable-5-2', field: 'supportsTemperature' },
   { id: 'claude-haiku-5-5', field: 'thinkingMode' },
-  // 这一行不接受非默认温度。照抄它的快照会说出同一件事，本机这份快照还没有那个字段，
-  // 所以分歧记在这里；快照一旦跟上，下面的检查就会失败并要求删掉这条声明。
-  { id: 'claude-sonnet-5', field: 'supportsTemperature' },
+  { id: 'claude-opus-5-5', field: 'thinkingMode' },
+  { id: 'claude-opus-5-6', field: 'thinkingMode' },
+  { id: 'claude-sonnet-5-6', field: 'thinkingMode' },
 ]
 /** Whether a curated row deliberately keeps `field` against a snapshot that carries it. */
 function hasCuratedField(id: string, field: string): boolean {
@@ -343,16 +318,16 @@ describe('claude model catalog / reference snapshot presence', () => {
       // Deliberately loud: a skipped fidelity lock is a gap in coverage, and a
       // silent skip reads like a pass in a summary line.
       console.warn(
-        `[claude-model-catalog] reference snapshot NOT FOUND at ${REFERENCE_CATALOG_PATH} — `
+        `[claude-model-catalog] reference snapshot NOT FOUND at ${REFERENCE_CATALOG_PATHS.join(' or ')} — `
         + 'the transcription fidelity assertions were SKIPPED, not passed. '
         + 'Set DSH_CLAUDE_REFERENCE_ROOT to a harness checkout to run them.',
       )
     }
     // The shape of the shipped table is checkable with or without the snapshot,
     // so it is asserted unconditionally, in BOTH directions: the extras must be
-    // exactly the declared curated ids. The upper half is what catches an
-    // invented or typo'd id — before the curated list existed, the row count
-    // alone did that, and a count that is merely "at least 14" would not.
+    // exactly the curated ids the snapshot lacks. The upper half is what catches
+    // an invented or typo'd id — before the curated list existed, the row count
+    // alone did that, and a count that is merely "at least 18" would not.
     // No duplicate ids, curated ids included: two rows for one id would make
     // every lookup below silently depend on which row came first. This holds on
     // every machine, so it is asserted unconditionally.
@@ -382,12 +357,7 @@ describe('claude model catalog / reference snapshot presence', () => {
       }
       for (const id of LOCALLY_CURATED_MODEL_IDS) {
         if (SNAPSHOT_AGREES_BUT_CURATED_WINS.some((entry) => entry.id === id)) {
-          // Curated on purpose against a snapshot that does carry it: the row is
-          // still checked field by field below, and the one field the table keeps
-          // is named in SNAPSHOT_AGREES_BUT_CURATED_WINS. The assertion below is
-          // what eventually retires such an id, so it is bypassed here ONLY
-          // because the divergence is declared — and the bottom of this file
-          // asserts the declaration against the snapshot itself.
+          // 逐字段核对仍覆盖其他字段，只有声明过的差异可以保留
           continue
         }
         expect(
@@ -410,11 +380,7 @@ describe('claude model catalog / reference snapshot presence', () => {
       }
     }
 
-    // With the snapshot present, the length relation is exact: snapshot rows
-    // plus the curated rows the snapshot STILL lacks, no third kind. A curated id
-    // the snapshot now carries is not an extra — it is one of the snapshot rows,
-    // already counted in REFERENCE_ENTRY_COUNT — so counting the whole curated list
-    // here would double-count it and demand a row that must not exist.
+    expect(CLAUDE_MODELS).toHaveLength(REFERENCE_ENTRY_COUNT + 2)
     if (hasReference) {
       const entries = referenceEntries as ReferenceEntry[]
       const snapshotIdSet = new Set(entries.map((entry) => entry.id))
@@ -422,8 +388,6 @@ describe('claude model catalog / reference snapshot presence', () => {
       expect(entries).toHaveLength(REFERENCE_ENTRY_COUNT)
       expect(CLAUDE_MODEL_IDS.filter((id) => !snapshotIdSet.has(id)).sort())
         .toEqual([...LOCALLY_CURATED_MODEL_IDS].filter((id) => !snapshotIdSet.has(id)).sort())
-    } else {
-      expect(CLAUDE_MODELS.length).toBeGreaterThanOrEqual(REFERENCE_ENTRY_COUNT)
     }
   })
 })
@@ -524,9 +488,9 @@ describe('claude model catalog / transcription fidelity', () => {
     // with real data.
     if (hasReference) {
       const byId = new Map((referenceEntries as ReferenceEntry[]).map((entry) => [entry.id, entry]))
-      expect(byId.get('claude-sonnet-4-5')).not.toBe(byId.get('claude-sonnet-4-6'))
-      expect(referenceThinkingMode(byId.get('claude-sonnet-4-5') as ReferenceEntry)).toBe('budget')
-      expect(referenceThinkingMode(byId.get('claude-sonnet-4-6') as ReferenceEntry)).toBe('adaptive')
+      expect(byId.get('claude-opus-4-5')).not.toBe(byId.get('claude-opus-4-6'))
+      expect(referenceThinkingMode(byId.get('claude-opus-4-5') as ReferenceEntry)).toBe('budget')
+      expect(referenceThinkingMode(byId.get('claude-opus-4-6') as ReferenceEntry)).toBe('adaptive')
     }
 
     const opus46 = resolveClaudeModel('claude-opus-4-6')
@@ -545,7 +509,7 @@ describe('claude model catalog / transcription fidelity', () => {
     expect(modes).toContain('mid-convo')
     expect(modes).toContain('adaptive')
     expect(modes).toContain('budget')
-    // The snapshot's 14 entries all reason, so 'none' has no row to demonstrate
+    // The snapshot's 18 entries all reason, so 'none' has no row to demonstrate
     // it; the stub below covers that branch instead.
     expect(modes).not.toContain('none')
   })
@@ -562,10 +526,10 @@ describe('claude model catalog / transcription fidelity', () => {
     // `output_config = { effort: 'high' }` whenever the caller names no effort.
     // That override is correct exactly when the vendor documents `high` as the
     // model's own default, and it silently outranks the user when it does not.
-    // So the ids are pinned here: adding a third one is a deliberate edit to this
-    // list plus a check of that model's documented default effort, not a
-    // one-word change in the catalog.
-    // Sonnet 5.5 is the curated member: its documented default effort is high.
+    // So the ids are pinned here: changing this list is a deliberate edit plus a
+    // check of that model's documented default effort, not a one-word change in
+    // the catalog. Sonnet 5.5 is the snapshot member: its documented default
+    // effort is high.
     expect(midConvoIds).toEqual(['claude-fable-5-1', 'claude-opus-5', 'claude-sonnet-5-5'])
 
     // Guard the premise the list above rests on: among the rows the snapshot
@@ -579,17 +543,12 @@ describe('claude model catalog / transcription fidelity', () => {
         .filter((entry) => entry.compat?.supportsMidConvoEffort === true)
         .map((entry) => entry.id)
         .sort()
-      // The snapshot flags two rows the table does NOT follow: `claude-opus-5-5`
-      // and `claude-haiku-5-5`. Both are curated 'adaptive' rows because the
-      // forced-high mid-convo form would outrank their vendor-documented MEDIUM
-      // default (see SNAPSHOT_AGREES_BUT_CURATED_WINS). Excluded here by that
-      // declaration, so the guard still catches any unexpected managed-effort model.
+      // 模型即使保留了默认档位，也需要确认快照仍标有逐轮调档能力
       expect(managed).toEqual(
         midConvoIds.filter((id) => snapshotIds.has(id))
           .concat(Array.from(SNAPSHOT_AGREES_BUT_CURATED_WINS)
             .filter((entry) => entry.field === 'thinkingMode')
-            .map((entry) => entry.id)
-            .filter((id) => managed.includes(id)))
+            .map((entry) => entry.id))
           .sort(),
       )
     }
@@ -616,16 +575,16 @@ describe('claude model catalog / transcription fidelity', () => {
       expect(referenceThinkingMode(entry)).toBe('mid-convo')
       if (hasCuratedField(entry.id, 'thinkingMode')) {
         // The declared exception, asserted rather than skipped: the table
-        // deliberately keeps 'adaptive' here because the forced-high
-        // mid-convo form would outrank this model's documented MEDIUM
-        // default effort. If the snapshot ever stops flagging the model
-        // mid-convo, the entry is stale and this fails to retire it.
+        // deliberately keeps 'adaptive' here because the forced-high mid-convo
+        // form would override the chosen adaptive default. If the snapshot ever
+        // stops flagging the model mid-convo, the entry is stale and this fails
+        // to retire it.
         expect(resolveClaudeModel(entry.id).thinkingMode).toBe('adaptive')
         continue
       }
       expect(resolveClaudeModel(entry.id).thinkingMode).toBe('mid-convo')
     }
-    // Both managed-effort entries ALSO set forceAdaptiveThinking, and that
+    // All managed-effort entries ALSO set forceAdaptiveThinking, and that
     // overlap is precisely why the collapsed two-branch rule is a silent bug
     // rather than a loud one: such a model is still classified 'adaptive', so it
     // looks right, while the request loses `block_binding` and the forced
@@ -643,19 +602,25 @@ describe('claude model catalog / transcription fidelity', () => {
 // Locally curated rows — checked against their documented values, not a snapshot
 // ---------------------------------------------------------------------------
 
-describe('claude model catalog / locally curated rows', () => {
-  // Why this block exists rather than "the snapshot covers it": it does not. A
-  // curated row's values are the one part of the table no independent artifact
-  // in this checkout can contradict, so the assertions below ARE the coverage,
-  // and they are written from the vendor's published documentation for the
-  // model. Anything asserted here that is not in that documentation is marked as
-  // an inference in the comment above it.
+describe('claude model catalog / curated rows and declared exceptions', () => {
+  it.each([
+    ['claude-sonnet-4-5', 'Claude Sonnet 4.5 (latest)'],
+    ['claude-sonnet-4-5-20250929', 'Claude Sonnet 4.5'],
+  ])('preserves the original capabilities of %s outside the snapshot', (id, name) => {
+    expect(resolveClaudeModel(id)).toEqual({
+      id, name, contextWindow: 200_000, maxTokens: 64_000,
+      supportsImage: true, supportsTemperature: true,
+      thinkingMode: 'budget', reasoningEfforts: ['low', 'medium', 'high'],
+      canDisableThinking: true,
+    })
+  })
 
-  it('carries Claude Fable 5.2 with the official catalog 5102 capabilities', () => {
+  it('carries Claude Fable 5.2 with the snapshot capabilities and declared exceptions', () => {
     const row = resolveClaudeModel('claude-fable-5-2')
     expect(row.name).toBe('Claude Fable 5.2')
     expect(row.contextWindow).toBe(1_000_000)
     expect(row.maxTokens).toBe(128_000)
+    expect(row.supportsTemperature).toBe(false)
     expect(row.reasoningEfforts).toEqual(['low', 'medium', 'high', 'xhigh', 'max'])
     expect(row.canDisableThinking).toBe(false)
     // The official default is MEDIUM: adaptive preserves it, whereas mid-convo
@@ -725,6 +690,34 @@ describe('claude model catalog / locally curated rows', () => {
     // And it is in the fallback view, which is the table itself: a curated row
     // that the fallback hid would be unreachable before the live listing answers.
     expect(FALLBACK_MODELS.some((model) => model.id === 'claude-opus-5-5')).toBe(true)
+  })
+
+  it('carries Claude Opus 5.6 and Claude Sonnet 5.6 as adaptive snapshot rows with prefix binding', () => {
+    const rows = [
+      { id: 'claude-opus-5-6', name: 'Claude Opus 5.6' },
+      { id: 'claude-sonnet-5-6', name: 'Claude Sonnet 5.6' },
+    ]
+    for (const { id, name } of rows) {
+      const row = resolveClaudeModel(id)
+      expect(row).toEqual({
+        id,
+        name,
+        contextWindow: 1_000_000,
+        maxTokens: 128_000,
+        supportsImage: true,
+        supportsTemperature: false,
+        thinkingMode: 'adaptive',
+        reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+        canDisableThinking: false,
+        bindsThinkingToPrefix: true,
+      })
+      expect(CLAUDE_MODEL_IDS).toContain(id)
+      expect(FALLBACK_MODELS.some((model) => model.id === id)).toBe(true)
+      expect(claudeSupportsMidConversationSystemMessages(id)).toBe(true)
+      expect(CLAUDE_MID_CONVERSATION_SYSTEM_MESSAGE_MODEL_IDS).toContain(id)
+      expect(claudeMinCliVersionFor(id)).toBeUndefined()
+      expect(row.fastMode).toBeUndefined()
+    }
   })
 
   it('carries Claude Sonnet 5.5 as a curated row with the documented values', () => {
@@ -823,10 +816,7 @@ describe('claude model catalog / locally curated rows', () => {
     // Guarded — without the snapshot this set is empty and the loop would pass
     // while asserting nothing about duplication.
     //
-    // A declared divergence is not that: its row is still transcribed and checked
-    // field by field, on the ONE field named in SNAPSHOT_AGREES_BUT_CURATED_WINS.
-    // So those ids are required to BE in the snapshot — the opposite direction —
-    // which is what makes a stale declaration fail here instead of hiding.
+    // 有字段差异的行必须仍在快照里，不能按整行本地保留处理
     if (hasReference) {
       const snapshotIdSet = new Set((referenceEntries as ReferenceEntry[]).map((entry) => entry.id))
       for (const id of LOCALLY_CURATED_MODEL_IDS) {
@@ -1145,14 +1135,10 @@ describe('claude model catalog / lookups', () => {
     expect(meetsDottedVersionFloor('not-a-version', '2.1.280')).toBe(false)
   })
 
-  it('leads the default picker with the newest flagship', () => {
-    // Order, not just membership: this list is what a fresh install starts
-    // ticked, and it is also the value an install is compared against to decide
-    // whether its stored list was ever edited (see `resolveEnabledModelIds` in
-    // the adapter and the routes. That comparison is set-based, so reordering
-    // here does not change which models an untouched install enables — but it
-    // does change the first row a new user sees, which is why it is pinned.
-    expect(DEFAULT_VISIBLE_MODEL_IDS[0]).toBe('claude-opus-5-5')
+  it('keeps the shipped default selection and order when the catalog grows', () => {
+    expect(DEFAULT_VISIBLE_MODEL_IDS).toEqual([
+      'claude-opus-5-5', 'claude-opus-4-6', 'claude-sonnet-4-6', 'claude-haiku-5-5', 'claude-opus-4-5',
+    ])
     expect(resolveClaudeModel(DEFAULT_VISIBLE_MODEL_IDS[0]).name).toBe('Claude Opus 5.5')
   })
 })
@@ -1162,9 +1148,7 @@ describe('claude model catalog / lookups', () => {
 // ---------------------------------------------------------------------------
 
 describe('claude model catalog / mid-conversation system messages', () => {
-  it('names exactly the models the vendor documents as accepting one', () => {
-    // TRANSCRIBED from the vendor's own "Mid-conversation system messages and
-    // tool changes" page, with mythos-5 removed by the newer 2.1.330 binary capability catalog.
+  it('keeps historical system messages in place for the declared models', () => {
     expect([...CLAUDE_MID_CONVERSATION_SYSTEM_MESSAGE_MODEL_IDS].sort()).toEqual([
       'claude-fable-5',
       'claude-fable-5-1',
@@ -1175,7 +1159,9 @@ describe('claude model catalog / mid-conversation system messages', () => {
       'claude-opus-4-8',
       'claude-opus-5',
       'claude-opus-5-5',
+      'claude-opus-5-6',
       'claude-sonnet-5-5',
+      'claude-sonnet-5-6',
     ])
   })
 

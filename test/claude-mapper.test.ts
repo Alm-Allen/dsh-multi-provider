@@ -611,6 +611,23 @@ describe('Thinking dispatch - the four catalog cases', () => {
     expect(outputConfigOf(body({ model: 'claude-opus-5-5', reasoningEffort: 'low' as ReasoningEffortId }))).toEqual({ effort: 'low' })
   })
 
+  it.each(['claude-opus-5-6', 'claude-sonnet-5-6'])('keeps %s adaptive with prefix binding and no forced effort', model => {
+    const unnamed = body({ model })
+    expect(thinkingOf(unnamed)).toEqual({
+      type: 'adaptive',
+      display: 'summarized',
+      block_binding: { prefix_mismatch_behavior: 'drop_block' },
+    })
+    expect('output_config' in unnamed).toBe(false)
+    expect(claudeBodyBindsThinking(unnamed)).toBe(true)
+
+    const xhigh = body({ model, reasoningEffort: 'xhigh' as ReasoningEffortId })
+    expect(thinkingOf(xhigh)).toEqual(thinkingOf(unnamed))
+    expect(outputConfigOf(xhigh)).toEqual({ effort: 'xhigh' })
+    expect(claudeBodyBindsThinking(xhigh)).toBe(true)
+    expect(xhigh.temperature).toBeUndefined()
+  })
+
   it('adaptive sends the plain adaptive form, with output_config only when an effort was named', () => {
     expect(claudeThinkingMode('claude-sonnet-4-6')).toBe('adaptive')
     const named = body({ model: 'claude-sonnet-4-6', reasoningEffort: 'high' as ReasoningEffortId })
