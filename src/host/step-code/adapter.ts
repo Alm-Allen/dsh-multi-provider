@@ -492,7 +492,11 @@ export class StepCodeAdapter extends LlmAdapter {
     let response: Response | undefined
     let url = ''
     const affinity = await this.cacheAffinityHint(requestOptions)
-    let picked = await this.credentialFor(tried, affinity)
+    const sessionId = typeof requestOptions.sessionId === 'string' ? requestOptions.sessionId.trim() : ''
+    const selection = affinity === undefined && sessionId === ''
+      ? undefined
+      : { ...affinity, ...(sessionId === '' ? {} : { sessionId }) }
+    let picked = await this.credentialFor(tried, selection)
 
     while (true) {
       if (picked.accountId !== null) tried.add(picked.accountId)
@@ -557,7 +561,7 @@ export class StepCodeAdapter extends LlmAdapter {
             .markCooldown(picked.accountId, after ?? STEP_CODE_POOL_COOLDOWN_MS, PROVIDER_NAME + ' 429：上游限流或额度用尽')
             .catch(() => undefined)
           if (await this.accountPool.hasAnotherAvailableAccount(tried)) {
-            picked = await this.credentialFor(tried, affinity)
+            picked = await this.credentialFor(tried, selection)
             continue
           }
         } else if (failure.code === 'AUTH') {
@@ -565,7 +569,7 @@ export class StepCodeAdapter extends LlmAdapter {
           // 本线路没有刷新链，所以这里绝不试图「刷新一次再试」。
           await this.accountPool.markAuthFailed(picked.accountId, failure.message).catch(() => undefined)
           if (await this.accountPool.hasAnotherAvailableAccount(tried)) {
-            picked = await this.credentialFor(tried, affinity)
+            picked = await this.credentialFor(tried, selection)
             continue
           }
         }

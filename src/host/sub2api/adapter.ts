@@ -437,12 +437,17 @@ export class Sub2ApiAdapter extends LlmAdapter {
 
   private async *requestStream(options: GenerateOptions, signal: AbortSignal, activity?: StreamActivity): AsyncGenerator<StreamChunk> {
     const preferred = this.preferredAccounts(options.sessionId)
+    const sessionId = typeof options.sessionId === 'string' && options.sessionId !== '' ? options.sessionId : undefined
+    const selection = preferred.length === 0 && sessionId === undefined ? undefined : {
+      ...(preferred.length === 0 ? {} : { preferAccountIds: preferred }),
+      ...(sessionId === undefined ? {} : { sessionId }),
+    }
     const excluded = new Set<string>()
     let lastError: unknown
     accounts: for (let attempt = 0; attempt < 20; attempt += 1) {
       const effective = await this.pool.getEffectiveAccount(
         excluded, this.fetchFn, false, undefined,
-        preferred.length === 0 ? undefined : { preferAccountIds: preferred },
+        selection,
       )
       const account = effective.account
       const credentials = effective.credentials

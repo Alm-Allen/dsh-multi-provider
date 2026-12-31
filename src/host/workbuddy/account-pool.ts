@@ -972,6 +972,7 @@ export class WorkBuddyAccountPool extends AccountPoolCore<
     excludeIds?: ReadonlySet<string>,
     fetchFn: typeof fetch = fetch,
     model?: string,
+    selection?: AccountSelectionHint,
   ): Promise<{ account: WorkBuddyPoolAccount; credentials: WorkBuddyCredentials }> {
     // A model park is an exclusion for THIS request only: the account stays in
     // rotation for every other model, which is what makes the park worth having.
@@ -981,7 +982,7 @@ export class WorkBuddyAccountPool extends AccountPoolCore<
     // heal (which commits in its own transaction) needs a fresh copy.
     const data = await this.read()
     const effective = await this.getEffectiveAccount(
-      excluded, fetchFn, false, undefined, undefined, data, model,
+      excluded, fetchFn, false, undefined, selection, data, model,
     )
     // The IDE and the credential store can each write a newer generation. Adopt
     // only an actually advanced pair: an old desktop snapshot or a stale encrypted

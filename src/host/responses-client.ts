@@ -578,8 +578,12 @@ export class ResponsesClient {
     const tried = new Set<string>()
     while (true) {
       const preferred = route.compaction ? this.sessionAccounts.get(sessionId) : undefined
+      const selection = preferred === undefined && sessionId === '' ? undefined : {
+        ...(preferred === undefined ? {} : { preferAccountIds: [preferred] }),
+        ...(sessionId === '' ? {} : { sessionId }),
+      }
       const selected = await pool.getEffectiveAccount(tried, this.fetchFn, false, undefined,
-        preferred ? { preferAccountIds: [preferred] } : undefined)
+        selection)
       const account = selected.account
       let credentials = selected.credentials
       tried.add(account.id)

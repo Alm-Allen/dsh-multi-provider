@@ -92,7 +92,7 @@
 
 新增或修改供应线路时，应优先复用 `src/host/common/` 与 `src/client/common/` 的共享设施，禁止复制粘贴造轮子：
 
-- **统一多账号池（`account-pool.ts` + `pool-storage.ts`）**：提供 `sequential`（顺序耗尽）、`round-robin`（轮询）、`sticky`（粘性固定）三种轮转策略、429 冷却计时、401 失效标记、主账号指定与备注；支持 `keyring` 与 `credentials` 双存储后端，后端由 `PoolStorageSettings` 的活引用决定并在每次使用时重解析。账号主键必须使用**不可变内部 ID / 记录槽标识**，严禁用会轮换的 `refresh_token` 或其哈希做主键。
+- **统一多账号池（`account-pool.ts` + `pool-storage.ts`）**：提供 `sequential`（顺序耗尽）、`round-robin`（轮询）、`sticky`（粘性固定）三种轮转策略、429 冷却计时、401 失效标记、主账号指定与备注；带 `sessionId` 的选号按会话记住账号、优先余额充足的未占用账号并均摊并发；支持 `keyring` 与 `credentials` 双存储后端，后端由 `PoolStorageSettings` 的活引用决定并在每次使用时重解析。账号主键必须使用**不可变内部 ID / 记录槽标识**，严禁用会轮换的 `refresh_token` 或其哈希做主键。
 - **路由归属声明（`provider-route.ts`）**：通过 `claimProviderRoute` 安全调用 `ctx.llm.registerAdapter`，遇到 `DUPLICATE_ADAPTER`（如与其他插件撞 Provider ID）时平滑降级为卡片冲突提示，并在占用解除后自动接管，绝不导致整个插件挂载崩溃。
 - **目录快照持久化（`catalog-snapshot.ts`）**：把实时拉取的上游模型清单落盘到 `<DSH_HOME>/storages/`，重启后零网络等待即可渲染模型选择器。
 - **双阶段流式空闲看门狗（`idle-watchdog.ts`）**：默认 120 秒阈值，并在**收到响应头时脉冲重置一次**，从而把「慢首包预填充」与「流中途卡死」解耦。Kimi 使用 360 秒首帧预算与 420 秒响应头传输兜底，首 chunk 后恢复 120 秒；Ollama 单独设为 300 秒。看门狗 TIMEOUT 不自动重试，是否重试由线路自己的 `providerRetryPolicy` 决定。

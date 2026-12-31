@@ -189,6 +189,7 @@ export interface WorkBuddyAccountPool {
     tried: ReadonlySet<string>,
     fetchFn: typeof fetch,
     model?: string,
+    selection?: { readonly sessionId?: string },
   ): Promise<{ account: { id: string }; credentials: WorkBuddyCredentials }>
   renewCredential(
     accountId: string,
@@ -640,7 +641,10 @@ export class WorkBuddyAdapter extends LlmAdapter {
       } else {
         let effective: { account: { id: string }; credentials: WorkBuddyCredentials }
         try {
-          effective = await pool.getEffectiveCredential(tried, fetchFn, options.model)
+          effective = await pool.getEffectiveCredential(
+            tried, fetchFn, options.model,
+            options.sessionId === undefined ? undefined : { sessionId: String(options.sessionId) },
+          )
         } catch (error) {
           // The pool's whole-pool pause is a decision about the POOL: nothing is
           // routable, so it is presented as it is. Rotating or retrying here

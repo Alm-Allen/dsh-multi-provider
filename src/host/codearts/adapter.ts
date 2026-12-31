@@ -124,11 +124,15 @@ export class CodeartsAdapter extends LlmAdapter {
     const tried = new Set<string>()
     let response: Response | null = null
     let accountId = ''
+    const selection = preferred === undefined && sessionId === undefined ? undefined : {
+      ...(preferred === undefined ? {} : { preferAccountIds: [preferred] }),
+      ...(sessionId === undefined ? {} : { sessionId }),
+    }
     for (let attempt = 0; attempt < MAX_FAILOVER_ATTEMPTS; attempt += 1) {
       const effective = await this.pool.getEffectiveCredential(
         tried,
         fetchFn,
-        preferred === undefined ? undefined : { preferAccountIds: [preferred] },
+        selection,
       )
       accountId = effective.account.id
       tried.add(accountId)

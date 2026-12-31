@@ -104,7 +104,11 @@ export class GrokAdapter extends LlmAdapter {
   }
   private async *requestStream(options: GenerateOptions, signal: AbortSignal, activity?: StreamActivity): AsyncGenerator<StreamChunk> {
     const settings = await this.settingsStore.read()
-    const { account, credentials } = await this.pool.getEffectiveAccount(undefined, this.options.fetchFn ?? fetch)
+    const sessionId = typeof options.sessionId === 'string' && options.sessionId !== '' ? options.sessionId : undefined
+    const { account, credentials } = await this.pool.getEffectiveAccount(
+      undefined, this.options.fetchFn ?? fetch, false, undefined,
+      sessionId === undefined ? undefined : { sessionId },
+    )
     await this.catalog.restore()
     const sub = credentials.mode === 'subscription'
     const token = sub ? credentials.accessToken : credentials.apiKey

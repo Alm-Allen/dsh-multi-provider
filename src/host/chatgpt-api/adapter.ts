@@ -239,10 +239,14 @@ export class ChatGptApiAdapter extends LlmAdapter {
     const preferred = useAffinity && sessionId !== undefined ? await this.affinity.get(sessionId) : undefined
     const tried = new Set<string>()
     let lastError: unknown
+    const selection = preferred === undefined && sessionId === undefined ? undefined : {
+      ...(preferred === undefined ? {} : { preferAccountIds: [preferred] }),
+      ...(sessionId === undefined ? {} : { sessionId }),
+    }
     for (let attempt = 0; attempt < MAX_FAILOVER_ATTEMPTS; attempt += 1) {
       const { account, credentials } = await this.pool.getEffectiveAccount(
         tried, this.fetchFn, false, undefined,
-        preferred === undefined ? undefined : { preferAccountIds: [preferred] },
+        selection,
       )
       tried.add(account.id)
       let emitted = false

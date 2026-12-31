@@ -2,6 +2,7 @@ import path from 'node:path'
 import { createHash, randomBytes } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { LlmError } from '@deepseek-ai/dsh-llm'
+import { DEFAULT_AFFINITY_QUOTA_FLOOR_SHARE, remainingQuotaShare } from './cache-affinity.ts'
 import { isCorruptStoredDocument, type CredentialStore } from '../token-store.ts'
 import { t } from './i18n/t.ts'
 import {
@@ -29,6 +30,9 @@ const MIN_COOLDOWN_MS = 10_000
 
 /** Accounts a single pool may hold before `addAccount` refuses another one. */
 export const DEFAULT_MAX_POOL_ACCOUNTS = 20
+
+/** How many session-to-account assignments one account pool remembers for scheduling. */
+export const ACCOUNT_SESSION_ASSIGNMENT_LIMIT = 512
 
 /** A new account would exceed the configured pool capacity. */
 export class AccountPoolCapacityError extends Error {}
@@ -115,6 +119,15 @@ export interface AccountSelectionHint {
    * request is skipped, and when every id is skipped the strategy decides.
    */
   readonly preferAccountIds?: readonly string[]
+
+  /**
+   * The DSH session this request belongs to.
+   *
+   * When present, the core can keep one session on the same account (so its
+   * upstream prefix cache stays warm) and spread new sessions over accounts that
+   * are not already serving another one. Absent keeps the strategy unchanged.
+   */
+  readonly sessionId?: string
 }
 
 /**
@@ -336,6 +349,13 @@ export class AccountPoolCore<
 > {
   protected readonly hooks: AccountPoolHooks<TCredentials, TAccount, TSummary>
   private readonly filePath: string
+  /**
+   * Recent session → account assignments used for session-aware scheduling.
+   *
+   * In-memory only: a warm prefix cache also lives in this process, and a
+   * bounded LRU is enough to remember which account last served a session.
+   */
+  private readonly sessionAccountIds = new Map<string, string>()
   /** The resolved backend, and the promise that resolves it (see {@link backendStore}). */
   private readonly backendRef: { current?: PoolStorageResolution<PoolData<TAccount>> } = {}
   private backendPromise?: Promise<PoolStorageResolution<PoolData<TAccount>>>
@@ -800,6 +820,9 @@ export class AccountPoolCore<
     if (data.activeAccountId === accountId) {
       data.activeAccountId = data.accounts.find((account) => account.isPrimary)?.id ?? data.accounts[0]?.id
     }
+    for (const [sessionId, assignedAccountId] of this.sessionAccountIds) {
+      if (assignedAccountId === accountId) this.sessionAccountIds.delete(sessionId)
+    }
   }
 
   setStrategy(strategy: AccountRotationStrategy): Promise<void> {
@@ -1151,6 +1174,87 @@ export class AccountPoolCore<
     return true
   }
 
+  private remainingQuotaShareFor(account: TAccount, now: number): number | null {
+    return remainingQuotaShare(this.summarize(account, now).quota)
+  }
+
+  private sessionLoadOf(accountId: string): number {
+    let count = 0
+    for (const assignedAccountId of this.sessionAccountIds.values()) {
+      if (assignedAccountId === accountId) count += 1
+    }
+    return count
+  }
+
+  private rememberSessionAccount(sessionId: string | undefined, accountId: string): void {
+    const key = sessionId?.trim()
+    if (key === undefined || key === '') return
+    this.sessionAccountIds.delete(key)
+    this.sessionAccountIds.set(key, accountId)
+    while (this.sessionAccountIds.size > ACCOUNT_SESSION_ASSIGNMENT_LIMIT) {
+      const oldest = this.sessionAccountIds.keys().next().value
+      if (oldest === undefined) break
+      this.sessionAccountIds.delete(oldest)
+    }
+  }
+
+  /** The pool-level strategy, after pin and request-scoped preferences are ruled out. */
+  private selectByStrategy(eligible: TAccount[], data: PoolData<TAccount>): TAccount {
+    if (data.rotationStrategy === 'round-robin') {
+      // Least recently used first, so a burst spreads over the whole pool.
+      return [...eligible].sort((a, b) => (a.lastUsedAt || 0) - (b.lastUsedAt || 0))[0]!
+    }
+    if (data.rotationStrategy === 'sticky') {
+      // Keep the account that served the previous request while it is eligible —
+      // this is what protects an upstream prefix cache across a conversation.
+      return eligible.find((account) => account.id === data.activeAccountId)
+        || eligible.find((account) => account.isPrimary)
+        || eligible[0]!
+    }
+    // Sequential: prefer the primary account, then the first eligible one.
+    return eligible.find((account) => account.isPrimary) || eligible[0]!
+  }
+
+  /**
+   * Session-aware preference: an assigned account keeps its session when it is
+   * still eligible and has enough quota; a new session goes to the least-loaded
+   * account with enough quota, then highest remaining share.
+   */
+  private selectSessionAccount(
+    eligible: TAccount[],
+    data: PoolData<TAccount>,
+    hint: AccountSelectionHint | undefined,
+    now: number,
+  ): TAccount | undefined {
+    const sessionId = hint?.sessionId?.trim()
+    if (sessionId === undefined || sessionId === '') return undefined
+    const shareById = new Map<string, number | null>()
+    for (const account of eligible) shareById.set(account.id, this.remainingQuotaShareFor(account, now))
+    const enough = eligible.filter((account) => {
+      const share = shareById.get(account.id)
+      return share === null || share === undefined || share >= DEFAULT_AFFINITY_QUOTA_FLOOR_SHARE
+    })
+    const candidatePool = enough.length > 0 ? enough : eligible
+    const assignedId = this.sessionAccountIds.get(sessionId)
+    if (assignedId !== undefined) {
+      const assigned = candidatePool.find((account) => account.id === assignedId)
+      if (assigned !== undefined) return assigned
+    }
+    let leastLoad = Number.POSITIVE_INFINITY
+    for (const account of candidatePool) leastLoad = Math.min(leastLoad, this.sessionLoadOf(account.id))
+    const leastLoaded = candidatePool.filter((account) => this.sessionLoadOf(account.id) === leastLoad)
+    if (leastLoaded.length === 1) return leastLoaded[0]!
+    let bestShare = -1
+    let best: TAccount[] = []
+    for (const account of leastLoaded) {
+      const share = shareById.get(account.id)
+      const value = share === null || share === undefined ? -1 : share
+      if (value > bestShare) { bestShare = value; best = [account] }
+      else if (value === bestShare) best.push(account)
+    }
+    return this.selectByStrategy(best, data)
+  }
+
   /** The account a rotation strategy picks out of an already-eligible set. */
   private selectAccount(
     eligible: TAccount[],
@@ -1179,19 +1283,9 @@ export class AccountPoolCore<
         if (account !== undefined) return account
       }
     }
-    if (data.rotationStrategy === 'round-robin') {
-      // Least recently used first, so a burst spreads over the whole pool.
-      return [...eligible].sort((a, b) => (a.lastUsedAt || 0) - (b.lastUsedAt || 0))[0]!
-    }
-    if (data.rotationStrategy === 'sticky') {
-      // Keep the account that served the previous request while it is eligible —
-      // this is what protects an upstream prefix cache across a conversation.
-      return eligible.find((account) => account.id === data.activeAccountId)
-        || eligible.find((account) => account.isPrimary)
-        || eligible[0]!
-    }
-    // Sequential: prefer the primary account, then the first eligible one.
-    return eligible.find((account) => account.isPrimary) || eligible[0]!
+    const sessionChoice = this.selectSessionAccount(eligible, data, hint, Date.now())
+    if (sessionChoice !== undefined) return sessionChoice
+    return this.selectByStrategy(eligible, data)
   }
 
   /**
@@ -1327,6 +1421,7 @@ export class AccountPoolCore<
       return latest
     }).catch(() => refreshed)
     this.assertUsableAccount(account)
+    this.rememberSessionAccount(selection?.sessionId, account.id)
     return { account, credentials: account.credentials }
   }
 }

@@ -140,6 +140,7 @@ export class OpenCodeGoAdapter extends LlmAdapter {
     while (true) {
       const picked = await this.pool.getEffectiveCredential(tried, this.options.fetchFn ?? fetch, {
         preferAccountIds: settings.selectedAccountId === null ? undefined : [settings.selectedAccountId],
+        ...(typeof options.sessionId === 'string' && options.sessionId !== '' ? { sessionId: options.sessionId } : {}),
         ...(allowanceModel === undefined ? {} : { model: allowanceModel }),
       })
       tried.add(picked.account.id)

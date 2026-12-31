@@ -1916,9 +1916,11 @@ export class KimiCodeAdapter extends LlmAdapter {
           })), requestOptions)
         }
       }
-      return sameAccountRetryId === undefined
+      const selection = sameAccountRetryId === undefined
         ? cacheAffinity
         : { preferAccountIds: [...new Set([sameAccountRetryId, ...cacheAffinity?.preferAccountIds ?? []])] }
+      if (sessionKey === '') return selection
+      return { ...selection, sessionId: sessionKey }
     }
     // Hoisted out of the rotation loop so the account that actually served the
     // response is still in scope when the stream closes and files its usage, and

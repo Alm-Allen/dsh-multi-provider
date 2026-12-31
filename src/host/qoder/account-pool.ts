@@ -354,7 +354,7 @@ export class QoderAccountPool extends AccountPoolCore<
       fetchFn,
       false,
       undefined,
-      preferred.length === 0 ? selection : { preferAccountIds: preferred },
+      selection === undefined ? { preferAccountIds: preferred } : { ...selection, preferAccountIds: preferred },
       data,
     )
   }

@@ -269,6 +269,57 @@ describe('AccountPoolCore', () => {
     })).account.id).toBe(a1.id)
   })
 
+  it('keeps a session on its account and spreads new sessions over the least-loaded sufficient accounts', async () => {
+    const used = new Map<string, number>()
+    const pool = build({
+      extendSummary: (account, base) => ({
+        ...base,
+        quota: { fetchedAt: 1, windows: [{ label: 'cycle', usedPercent: used.get(account.id) ?? 0 }] },
+      }),
+    })
+    const a1 = await pool.addAccount(makeCredential(1), '账号1')
+    const a2 = await pool.addAccount(makeCredential(2), '账号2')
+    const a3 = await pool.addAccount(makeCredential(3), '账号3')
+    await pool.setPrimary(a1.id)
+    used.set(a1.id, 90)
+    used.set(a2.id, 60)
+    used.set(a3.id, 0)
+
+    // Sequential would pick the primary; session scheduling prefers the
+    // account with the most remaining balance among the equally unused ones.
+    expect((await pool.getEffectiveAccount(undefined, fetch, false, undefined, { sessionId: 's1' })).account.id).toBe(a3.id)
+
+    // The same session keeps its account even after another account becomes better funded.
+    used.set(a1.id, 0)
+    expect((await pool.getEffectiveAccount(undefined, fetch, false, undefined, { sessionId: 's1' })).account.id).toBe(a3.id)
+
+    // A new session goes to an account not already carrying a session; with
+    // both a1 and a2 unused, the one with the most balance wins.
+    expect((await pool.getEffectiveAccount(undefined, fetch, false, undefined, { sessionId: 's2' })).account.id).toBe(a1.id)
+    expect((await pool.getEffectiveAccount(undefined, fetch, false, undefined, { sessionId: 's3' })).account.id).toBe(a2.id)
+    // All accounts have one session now: the next new session balances load.
+    expect((await pool.getEffectiveAccount(undefined, fetch, false, undefined, { sessionId: 's4' })).account.id).toBe(a1.id)
+  })
+
+  it('does not keep a session on an account whose remaining quota is below the floor', async () => {
+    const used = new Map<string, number>()
+    const pool = build({
+      extendSummary: (account, base) => ({
+        ...base,
+        quota: { fetchedAt: 1, windows: [{ label: 'cycle', usedPercent: used.get(account.id) ?? 0 }] },
+      }),
+    })
+    const a1 = await pool.addAccount(makeCredential(1), '账号1')
+    const a2 = await pool.addAccount(makeCredential(2), '账号2')
+    await pool.setPrimary(a1.id)
+    used.set(a1.id, 0)
+    used.set(a2.id, 99)
+    expect((await pool.getEffectiveAccount(undefined, fetch, false, undefined, { sessionId: 's1' })).account.id).toBe(a1.id)
+    used.set(a1.id, 99)
+    used.set(a2.id, 0)
+    expect((await pool.getEffectiveAccount(undefined, fetch, false, undefined, { sessionId: 's1' })).account.id).toBe(a2.id)
+  })
+
   it('raises a RATE_LIMIT error naming the provider when every account is cooling down', async () => {
     const pool = build()
     const a1 = await pool.addAccount(makeCredential(1), '账号1')

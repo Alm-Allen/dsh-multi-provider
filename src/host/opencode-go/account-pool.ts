@@ -162,7 +162,7 @@ export class OpenCodeGoAccountPool extends AccountPoolCore<OpenCodeGoCredentials
         const rank = (pressure: number | null): number => pressure === null ? 1 : pressure >= 100 ? 2 : 0
         scored.sort((a, b) => rank(a.pressure) - rank(b.pressure) || (a.pressure ?? 0) - (b.pressure ?? 0) || a.index - b.index)
         const preferred = selection.preferAccountIds ?? []
-        nextSelection = { preferAccountIds: [...new Set([...preferred, ...scored.map(entry => entry.id)])] }
+        nextSelection = { ...selection, preferAccountIds: [...new Set([...preferred, ...scored.map(entry => entry.id)])] }
       }
     }
     return this.getEffectiveAccount(excludeIds, fetchFn, false, undefined, nextSelection, preloaded)

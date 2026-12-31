@@ -537,13 +537,14 @@ export class QoderAdapter extends LlmAdapter {
     }
     if (this.accountPool !== null) {
       const affinity = this.cacheAffinityEnabled() ? qoderAffinityHint(sessionId) : undefined
+      const selection = sessionId === undefined ? affinity : { ...affinity, sessionId }
       // 模型只在一个区域存在时，先把该区域账号排在前面；两区都有或目录没这个 id
       // 时保持原来的亲和/轮转顺序，绝不按猜测硬过滤。
       const modelRegions = model === undefined ? [] : this.modelRegions(model)
       // 单区域模型把区域偏好与选号放进同一次池读取；两区模型或未知 id 走普通亲和。
       const effective = modelRegions.length === 1
-        ? await this.accountPool.getEffectiveCredentialForRegions(modelRegions, excludeIds, fetchFn, affinity)
-        : await this.accountPool.getEffectiveCredential(excludeIds, fetchFn, affinity)
+        ? await this.accountPool.getEffectiveCredentialForRegions(modelRegions, excludeIds, fetchFn, selection)
+        : await this.accountPool.getEffectiveCredential(excludeIds, fetchFn, selection)
       rememberQoderAffinity(sessionId, effective.account.id)
       return {
         accountId: effective.account.id,
@@ -635,7 +636,7 @@ export class QoderAdapter extends LlmAdapter {
       const effective = await this.accountPool.getEffectiveCredential(
         new Set([...rejected, ...blocked]),
         fetchFn,
-        { preferAccountIds: preferred },
+        { preferAccountIds: preferred, ...(sessionId === undefined ? {} : { sessionId }) },
       )
       const read = await loadQoderQuota(effective.credentials, {
         fetchFn,
