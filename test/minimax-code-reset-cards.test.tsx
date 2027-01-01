@@ -8,6 +8,7 @@
  * uncertain outcomes must keep the spent row on screen (it is the row the user
  * is told to retry with).
  */
+import './setup/operation-toast.tsx'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -223,7 +224,8 @@ describe('MiniMax Code reset-card panel', () => {
     expect(harness.calls.filter((call) => call.url.endsWith('/reset-cards'))).toHaveLength(2)
     // And the usage is re-read, which is what the confirmation sentence promises.
     expect(harness.calls.some((call) => call.url.endsWith('/quota'))).toBe(true)
-    expect(container.textContent).toContain(zh.resetOutcomeSuccess)
+    expect(container.textContent).not.toContain(zh.resetOutcomeSuccess)
+    expect(document.querySelector('[data-toast="success"]')?.textContent).toBe(zh.resetOutcomeSuccess)
     expect(container.textContent).toContain(zh.resetAvailable.replace('{count}', '1'))
   })
 
@@ -241,7 +243,9 @@ describe('MiniMax Code reset-card panel', () => {
       const pick = container.querySelector('.dshm-reset-pick') as HTMLButtonElement
       await act(async () => pick.click())
       await act(async () => button(zh.resetUse).click())
-      const text = container.textContent ?? ''
+      const banner = document.querySelector('[data-toast]')
+      const text = banner?.textContent ?? ''
+      expect(banner?.getAttribute('data-toast')).toBe(outcome === 'SUCCESS' || outcome === 'REPLAYED' ? 'success' : 'warning')
       expect(text).toContain(expected)
       // No other outcome's sentence leaks into the panel.
       for (const [other, otherText] of decided) {
@@ -260,7 +264,7 @@ describe('MiniMax Code reset-card panel', () => {
       await act(async () => pick.click())
       await act(async () => button(zh.resetUse).click())
 
-      const text = container.textContent ?? ''
+      const text = document.querySelector('[data-toast="warning"]')?.textContent ?? ''
       expect(text).toContain(zh.resetOutcomeUncertain)
       expect(text).toContain('同一张卡')
       // No re-read of the panel and no usage refresh on an undecided outcome.

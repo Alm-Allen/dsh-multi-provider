@@ -1,3 +1,4 @@
+import { ConnectionToast } from '../common/operation-toast.tsx'
 import { DetailHint, accountHelp, detailText } from '../common/DetailHint.tsx'
 import React from 'react'
 import {
@@ -60,7 +61,7 @@ export function AlibabaTokenPlanSection(props: AtpSectionProps = {}): React.JSX.
         {ATP_DEPLOYMENT_IDS.map(deployment => <option key={deployment} value={deployment}>{t[DEPLOYMENT_KEYS[deployment]]}</option>)}
       </select></div>
       {status?.serving === false && status.conflict && <p className="dsha-notice" role="alert">{t.routeConflict.replace('{detail}', status.conflict)}</p>}
-      {view.connection !== null && <p className={view.connection.connected ? 'dsha-muted' : 'dsha-notice'}>{view.connection.connected ? t.connectionOk + ' · ' + t.latency.replace('{ms}', String(view.connection.latencyMs)) : t.connectionFailed + ': ' + (view.connection.error ?? '—')}</p>}
+      {view.connection && <ConnectionToast result={view.connection} text={view.connection.connected ? t.connectionOk + ' · ' + t.latency.replace('{ms}', String(view.connection.latencyMs)) : t.connectionFailed + ': ' + (view.connection.error ?? '—')} />}
     </section>
 
     <section className="dsha-group dshatp-quota-group" data-hub-detail-category="accounts">

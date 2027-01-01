@@ -16,6 +16,7 @@
  *     keeps serving the rest, so the row names the model and when it lifts;
  *   - the account-scoped restriction, which bars the account itself.
  */
+import { ConnectionToast, useOperationToast } from '../common/operation-toast.tsx'
 import { DetailHint } from '../common/DetailHint.tsx'
 import React, { useEffect, useRef, useState } from 'react'
 import { WorkBuddyDialog } from './WorkBuddyDialog.tsx'
@@ -266,7 +267,7 @@ export function WorkBuddySection({ onModelChange, loadModelDirectory }: WorkBudd
   const [importPassphrase, setImportPassphrase] = useState('')
   const [importPreview, setImportPreview] = useState<WorkBuddyCredentialImportPreviewDto | null>(null)
   const [replaceExisting, setReplaceExisting] = useState(false)
-  const [importMessage, setImportMessage] = useState<string | null>(null)
+  const { notify, toast } = useOperationToast()
   const [importError, setImportError] = useState<string | null>(null)
   const credentialFileInputRef = useRef<HTMLInputElement>(null)
 
@@ -312,7 +313,6 @@ export function WorkBuddySection({ onModelChange, loadModelDirectory }: WorkBudd
       setImportError(t.credentialImportNoFile)
       return
     }
-    setImportMessage(null)
     setImportError(null)
     setImportPreview(null)
     setReplaceExisting(false)
@@ -325,7 +325,6 @@ export function WorkBuddySection({ onModelChange, loadModelDirectory }: WorkBudd
 
   const handleCredentialFileChange = async (file: File | undefined) => {
     setImportPreview(null)
-    setImportMessage(null)
     setImportError(null)
     setCredentialFileText('')
     if (file === undefined) return
@@ -349,7 +348,7 @@ export function WorkBuddySection({ onModelChange, loadModelDirectory }: WorkBudd
       setImportPassphrase('')
       setCredentialFileText('')
       if (credentialFileInputRef.current) credentialFileInputRef.current.value = ''
-      setImportMessage(t.credentialImportDone
+      notify(t.credentialImportDone
         .replace('{count}', String(result.importedCount))
         .replace('{replaced}', String(result.replacedCount))
         .replace('{skipped}', String(result.skippedCount)))
@@ -385,6 +384,7 @@ export function WorkBuddySection({ onModelChange, loadModelDirectory }: WorkBudd
 
   return (
     <div className="dsha-page">
+      {toast}
       {/* Stated BEFORE the account list. A paused pool has no routable account,
           and green cards under this banner would read as availability whatever
           the sentence above them says. */}
@@ -567,7 +567,6 @@ export function WorkBuddySection({ onModelChange, loadModelDirectory }: WorkBudd
                   setImportPassphrase(event.currentTarget.value)
                   setImportPreview(null)
                   setImportError(null)
-                  setImportMessage(null)
                 }}
               />
               <button
@@ -594,7 +593,6 @@ export function WorkBuddySection({ onModelChange, loadModelDirectory }: WorkBudd
               />
             </div>
             {importError !== null ? <div className="dsha-error" role="alert">{importError}</div> : null}
-            {importMessage !== null ? <p className="dsha-notice" role="status">{importMessage}</p> : null}
           </section>
         </div>
       </section>
@@ -721,9 +719,7 @@ export function WorkBuddySection({ onModelChange, loadModelDirectory }: WorkBudd
             {busy === 'connection' ? t.testingConnection : t.testConnection}
           </button>
         </div>
-        {connection && <p className={connection.connected ? 'dsha-muted' : 'dsha-notice'} role="status">
-          {connection.connected ? `${t.latency}: ${connection.latencyMs} ms · ${formatModelDisplayName(connection.model)}` : t.connectionFailed}
-        </p>}
+        {connection && <ConnectionToast result={connection} text={connection.connected ? `${t.latency}: ${connection.latencyMs} ms · ${formatModelDisplayName(connection.model)}` : t.connectionFailed} />}
         {status?.serving === false && status.conflict && <p className="dsha-notice" role="alert">{t.routeConflict.replace('{detail}', status.conflict)}</p>}
       </section>
 

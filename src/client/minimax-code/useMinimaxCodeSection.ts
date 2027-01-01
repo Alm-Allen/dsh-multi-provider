@@ -7,6 +7,7 @@
  * `MinimaxCodeSectionView` — so the contract between the two is visible here
  * rather than inferred from the JSX.
  */
+import { useOperationToast } from '../common/operation-toast.tsx'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type {
   AccountPoolStatusDto,
@@ -201,6 +202,7 @@ export interface MinimaxCodeSectionProps {
  * the view is allowed to ask it to do.
  */
 export interface MinimaxCodeSectionView {
+  toast: React.JSX.Element | undefined
   /** Values that change as the card runs. */
   state: {
     /** Last status answer; null until the first read lands. */
@@ -215,8 +217,6 @@ export interface MinimaxCodeSectionView {
     flow: MinimaxCodeWebLogin | null
     /** Whether the user code was just copied, so the button can say so. */
     copied: boolean
-    /** Result of the last explicit connection test, as one sentence. */
-    connectionNotice: string | null
     /** One free-text capacity draft per model, keyed by model id. */
     contextDrafts: Record<string, string>
     /** Model id whose context-window save or restore is in flight. */
@@ -230,8 +230,6 @@ export interface MinimaxCodeSectionView {
      * user can act on, so it renders as an explanation rather than a banner.
      */
     resetCards: MinimaxCodeResetCardsDto | null
-    /** Sentence describing the last spend, kept until the next one replaces it. */
-    resetNotice: string | null
     /** The card the user picked but has not spent yet; null when none is. */
     selectedResetCardId: string | null
   }
@@ -300,15 +298,13 @@ export interface MinimaxCodeSectionView {
 
 export function useMinimaxCodeSection({ onModelChange }: MinimaxCodeSectionProps): MinimaxCodeSectionView {
   const t: Translate = fallbackTranslate
+  const { notify, toast } = useOperationToast()
   const [status, setStatus] = useState<MinimaxCodeWebStatus | null>(null)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [flow, setFlow] = useState<MinimaxCodeWebLogin | null>(null)
   const [copied, setCopied] = useState(false)
-  // Result of an explicit connection test. The button used to end silently on
-  // success, which is indistinguishable from a click that never registered.
-  const [connectionNotice, setConnectionNotice] = useState<string | null>(null)
   // Free-text context-window drafts, keyed by model id, so a half-typed value
   // does not round-trip to the host on every keystroke.
   const [contextDrafts, setContextDrafts] = useState<Record<string, string>>({})
@@ -320,9 +316,6 @@ export function useMinimaxCodeSection({ onModelChange }: MinimaxCodeSectionProps
   // fails clears both at once and the section cannot show cards beside flows
   // from two different moments.
   const [resetCards, setResetCards] = useState<MinimaxCodeResetCardsDto | null>(null)
-  // The spend sentence survives every re-render and is only replaced by the next
-  // spend: an uncertain outcome must stay readable while the user retries.
-  const [resetNotice, setResetNotice] = useState<string | null>(null)
   const [selectedResetCardId, setSelectedResetCardId] = useState<string | null>(null)
 
   // The follow-up poll for a usage read the host is running behind its answer.
@@ -473,7 +466,7 @@ export function useMinimaxCodeSection({ onModelChange }: MinimaxCodeSectionProps
       setError(null)
       const result = await useResetCard(cardId)
       setResetCards(normalizeResetCards(result.cards))
-      setResetNotice(resetOutcomeNotice(result.outcome, t))
+      notify(resetOutcomeNotice(result.outcome, t), result.outcome === 'SUCCESS' || result.outcome === 'REPLAYED')
       setSelectedResetCardId(null)
       if (!outcomeIsDecided(result.outcome)) return
       await loadResetCards()
@@ -491,7 +484,6 @@ export function useMinimaxCodeSection({ onModelChange }: MinimaxCodeSectionProps
     try {
       setBusy('login')
       setError(null)
-      setConnectionNotice(null)
       setCopied(false)
       const started = await post<LoginStartResult>('/login/start')
       // `login` is the frozen shape; a host that answers with the login object
@@ -538,14 +530,13 @@ export function useMinimaxCodeSection({ onModelChange }: MinimaxCodeSectionProps
     try {
       setBusy('logout')
       setError(null)
-      setConnectionNotice(null)
       setFlow(null)
       // The host refuses to sign out a credential the desktop app owns; that
       // refusal is a successful, expected answer rather than an error, so it is
       // surfaced as a notice and the status is re-read either way.
       const result = await post<{ ok?: boolean; native?: boolean; error?: string }>('/logout')
       if (result.native === true) {
-        setConnectionNotice(result.error ?? t('logoutOwnedByApp'))
+        notify(result.error ?? t('logoutOwnedByApp'), false)
       }
       await loadStatus(true)
       onModelChange?.()
@@ -746,19 +737,18 @@ export function useMinimaxCodeSection({ onModelChange }: MinimaxCodeSectionProps
     try {
       setBusy('test')
       setError(null)
-      setConnectionNotice(null)
       const result = await post<ConnectionTestResult>('/test')
       if (result.ok === true) {
-        setConnectionNotice(result.model === undefined || result.model === ''
+        notify(result.model === undefined || result.model === ''
           ? t('testSuccess')
           : t('testSuccessModel').replace('{model}', formatModelDisplayName(result.model)))
         return
       }
-      setConnectionNotice(result.error === undefined || result.error === ''
+      notify(result.error === undefined || result.error === ''
         ? t('testFailed')
-        : `${t('testFailed')}：${result.error}`)
+        : `${t('testFailed')}：${result.error}`, false)
     } catch (cause) {
-      setConnectionNotice(`${t('testFailed')}：${messageOf(cause)}`)
+      notify(`${t('testFailed')}：${messageOf(cause)}`, false)
     } finally {
       setBusy(null)
     }
@@ -777,6 +767,7 @@ export function useMinimaxCodeSection({ onModelChange }: MinimaxCodeSectionProps
   const overrideCount = Object.keys(status?.contextWindowOverrides ?? {}).length
 
   return {
+    toast,
     state: {
       status,
       loading,
@@ -784,12 +775,10 @@ export function useMinimaxCodeSection({ onModelChange }: MinimaxCodeSectionProps
       error,
       flow,
       copied,
-      connectionNotice,
       contextDrafts,
       savingModel,
       pool,
       resetCards,
-      resetNotice,
       selectedResetCardId,
     },
     derived: {

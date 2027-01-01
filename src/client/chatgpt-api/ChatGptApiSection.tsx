@@ -1,3 +1,4 @@
+import { ConnectionToast } from '../common/operation-toast.tsx'
 import { DetailHint, accountHelp, detailText } from '../common/DetailHint.tsx'
 import React from 'react'
 import {
@@ -105,9 +106,9 @@ export function ChatGptApiSection(props: ChatGptApiSectionProps = {}): React.JSX
         </div>
       </div>}
       {status?.serving === false && status.conflict && <p className="dsha-notice" role="alert">{t.routeConflict.replace('{detail}', status.conflict)}</p>}
-      {view.connection !== null && <p className={view.connection.connected ? 'dsha-muted' : 'dsha-notice'}>{view.connection.connected
+      {view.connection && <ConnectionToast result={view.connection} text={view.connection.connected
         ? t.connectionOk + SEPARATOR + t.latency.replace('{ms}', String(view.connection.latencyMs)) + SEPARATOR + t.modelCount.replace('{count}', String(view.connection.modelCount))
-        : t.connectionFailed + ': ' + (view.connection.error ?? DASH)}</p>}
+        : t.connectionFailed + ': ' + (view.connection.error ?? DASH)} />}
     </AccountPoolSection>
 
     <section className="dsha-group dshgpt-models" data-hub-detail-category="models">

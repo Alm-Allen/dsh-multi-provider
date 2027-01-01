@@ -9,6 +9,7 @@
  * 自动领取是签到开启后的**二级**动作，同样默认关闭：它要以号池里每个账号的身份提交领取。
  * 「现在不能领取」与「已领取」分开渲染——上游的 claimable=false 也可能只是这一轮还没开始。
  */
+import { useOperationToast } from '../common/operation-toast.tsx'
 import { useCallback, useEffect, useState } from 'react'
 import { get, messageOf, post } from './api.ts'
 import { QoderSwitchRow } from './QoderSwitchRow.tsx'
@@ -28,6 +29,7 @@ type Outcome = { text: string; detail: string | null }
 
 export function QoderCheckin({ enabled, onToggle, autoClaim, onAutoClaimToggle, t }: Props): React.JSX.Element {
   const [campaigns, setCampaigns] = useState<QoderCheckinCampaignDto[]>([])
+  const { notify, toast } = useOperationToast()
   const [result, setResult] = useState<Outcome | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -64,11 +66,10 @@ export function QoderCheckin({ enabled, onToggle, autoClaim, onAutoClaimToggle, 
     setResult(null)
     try {
       await post('/checkin', { campaignId })
-      // 领完要重读列表（那一行会变成「已领取」或「不能领取」），而重读会把结果行清掉——
-      // 只有重读也成功时才盖上「已提交领取」，否则用户看不到任何确认。
-      if (await load()) setResult({ text: t.claimSucceeded, detail: null })
+      // 列表刷新失败时保留可重试的加载错误，不要用领取成功覆盖它。
+      if (await load()) notify(t.claimSucceeded)
     } catch (cause) {
-      setResult({ text: t.checkinFailed, detail: messageOf(cause) })
+      notify(`${t.checkinFailed}: ${messageOf(cause)}`, false)
     } finally {
       setBusy(false)
     }
@@ -76,6 +77,7 @@ export function QoderCheckin({ enabled, onToggle, autoClaim, onAutoClaimToggle, 
 
   return (
     <section className="dsha-group dshqo-checkin">
+      {toast}
       <div className="dsha-grouphead">
         <h3>{t.checkinTitle}</h3>
       </div>

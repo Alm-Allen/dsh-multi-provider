@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import './setup/operation-toast.tsx'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -385,7 +386,8 @@ describe('Claude API settings section', () => {
     await click(buttonNamed(cardFor('spare-key'), zh.testConnection))
     expect(calls.filter(call => call.url.endsWith('/claude-api/api/test')).map(call => JSON.stringify(call.body))).toEqual(['{"accountId":"acc-2"}'])
     expect(calls.at(-1)?.url).toBe('/claude-api/api/status')
-    expect(container.textContent).toContain(zh.connectionOk)
+    expect(container.textContent).not.toContain(zh.connectionOk)
+    expect(document.querySelector('[data-toast="success"]')?.textContent).toContain(zh.connectionOk)
   })
   it('re-reads the status when the account route does not answer with one', async () => {
     const calls = mockFetch(status({ accounts: [], authenticated: false }), { accountAnswer: {} })

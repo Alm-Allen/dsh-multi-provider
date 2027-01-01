@@ -34,10 +34,10 @@ function thinkingLabel(mode: MinimaxCodeModelOption['thinking'], t: Translate): 
 }
 
 export function MinimaxCodeSection({ onModelChange }: MinimaxCodeSectionProps): React.JSX.Element {
-  const { state, derived, actions } = useMinimaxCodeSection({ onModelChange })
+  const { state, derived, actions, toast } = useMinimaxCodeSection({ onModelChange })
   const {
-    status, loading, busy, error, flow, copied, connectionNotice, contextDrafts, savingModel, pool,
-    resetCards, resetNotice, selectedResetCardId,
+    status, loading, busy, error, flow, copied, contextDrafts, savingModel, pool,
+    resetCards, selectedResetCardId,
   } = state
   const {
     authenticated, account, quota, models, contextModels, overrideCount, poolLabels,
@@ -63,7 +63,7 @@ export function MinimaxCodeSection({ onModelChange }: MinimaxCodeSectionProps): 
 
   return (
     <div className="dsha-page">
-
+      {toast}
       {pool !== undefined && (
         <AccountPoolSection
           description={t('pageDesc')}
@@ -238,7 +238,6 @@ export function MinimaxCodeSection({ onModelChange }: MinimaxCodeSectionProps): 
             another adapter must be told that, not shown "connected" for a route
             this plugin does not own. */}
         {status?.serving === false && status.conflict && <p className="dsha-notice" role="alert">{t('routeConflict').replace('{detail}', status.conflict)}</p>}
-        {connectionNotice !== null && <p className="dsha-muted">{connectionNotice}</p>}
       </section>
 
       <section className="dsha-group" data-hub-detail-category="models">
@@ -441,9 +440,6 @@ export function MinimaxCodeSection({ onModelChange }: MinimaxCodeSectionProps): 
             hides it behind an OK button.
           */}
           <p className="dsha-notice dshm-quota-note">{t('resetConfirm')}</p>
-          {resetNotice !== null && (
-            <p className="dsha-notice dshm-quota-note" role="status">{resetNotice}</p>
-          )}
           <div className="dsha-actions">
             <button
               className="dsha-btn dsha-btn-primary"

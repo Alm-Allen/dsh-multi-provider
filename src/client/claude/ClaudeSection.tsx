@@ -6,6 +6,7 @@
  * below reads. The two files are the split of a single 900-line component — the
  * behaviour is unchanged, and this one should stay render-shaped.
  */
+import { ConnectionToast } from '../common/operation-toast.tsx'
 import { DetailHint } from '../common/DetailHint.tsx'
 import React from 'react'
 import type {
@@ -240,14 +241,10 @@ export function ClaudeSection({ onModelChange, loadModelDirectory }: ClaudeSecti
           </div>
         )}
         {status?.serving === false && status.conflict && <p className="dsha-notice" role="alert">{t.routeConflict.replace('{detail}', status.conflict)}</p>}
-        {connection !== null && (
-          <p className={connection.connected ? 'dsha-muted' : 'dsha-notice'}>
-            {connection.connected
+        {connection && <ConnectionToast result={connection} text={connection.connected
               ? `${t.testSuccess} · ${t.testLatency.replace('{ms}', String(connection.latencyMs))}`
               : t.testFailed.replace('{detail}', connection.error ?? `HTTP ${connection.status}`)
-                + ` (${connection.retryable ? t.testRetryable : t.testNotRetryable})`}
-          </p>
-        )}
+                + ` (${connection.retryable ? t.testRetryable : t.testNotRetryable})`} />}
       </section>
 
       <section className="dsha-group" data-hub-detail-category="models">

@@ -9,6 +9,7 @@
  *
  * 全程 mock fetch：卡片只在自己的路由前缀下说话，测试一个网络包都不发。
  */
+import './setup/operation-toast.tsx'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -301,9 +302,12 @@ describe('GLM 设置卡片', () => {
     await act(async () => [...node.querySelectorAll<HTMLButtonElement>('.dsha-btn')]
       .find((button) => button.textContent === zh.testConnection)?.click())
     expect(calls.some((call) => call.url === `${PREFIX}/connection/test` && call.method === 'POST')).toBe(true)
-    expect(node.textContent).toContain(zh.testSuccess)
-    expect(node.textContent).toContain('123')
-    expect(node.textContent).toContain('GLM-5.3')
+    const banner = document.querySelector<HTMLButtonElement>('[data-toast="success"]')
+    expect(banner?.textContent).toContain(zh.testSuccess)
+    expect(banner?.textContent).toContain('123')
+    expect(banner?.textContent).toContain('GLM-5.3')
+    await act(async () => banner?.click())
+    expect(document.querySelector('[data-toast]')).toBeNull()
   })
 })
 

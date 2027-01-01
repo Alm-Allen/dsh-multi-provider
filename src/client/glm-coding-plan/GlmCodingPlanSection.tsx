@@ -16,6 +16,7 @@
  *      —— common/ModelChecklist.tsx，hint 直接用契约里的 GlmModelOption.hint
  *      （host 由随包目录生成，客户端不从模型名推断任何能力）。
  */
+import { ConnectionToast } from '../common/operation-toast.tsx'
 import { DetailHint } from '../common/DetailHint.tsx'
 import React from 'react'
 import type { GlmAccountSummaryDto, GlmModelOption, GlmRegion } from '../../shared/glm-coding-plan-contracts.ts'
@@ -298,18 +299,14 @@ export function GlmCodingPlanSection({ onModelChange }: GlmCodingPlanSectionProp
           </button>
         </div>
         {status?.serving === false && status.conflict && <p className="dsha-notice" role="alert">{t.routeConflict.replace('{detail}', status.conflict)}</p>}
-        {connection !== null && (
-          <p className={connection.connected ? 'dsha-muted' : 'dsha-notice'}>
-            {connection.connected
+        {connection && <ConnectionToast result={connection} text={connection.connected
               ? [
                 t.testSuccess,
                 t.testLatency.replace('{ms}', String(connection.latencyMs)),
                 connection.account?.alias ?? connection.account?.accountName ?? null,
                 connection.model ? formatModelDisplayName(connection.model) : null,
               ].filter((part): part is string => part !== null && part !== '').join(' · ')
-              : t.testFailedDetail.replace('{detail}', connection.error ?? '—')}
-          </p>
-        )}
+              : t.testFailedDetail.replace('{detail}', connection.error ?? '—')} />}
       </section>
 
       <section className="dsha-group" data-hub-detail-category="models">

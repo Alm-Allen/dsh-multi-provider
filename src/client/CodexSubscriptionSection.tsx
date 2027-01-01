@@ -1,3 +1,4 @@
+import { useOperationToast } from './common/operation-toast.tsx'
 import { DetailHint } from './common/DetailHint.tsx'
 import type { DetailCategory } from './hub/detail-categories.ts'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -104,8 +105,7 @@ export function CodexSubscriptionSection({ t }: Props): React.JSX.Element {
   const copiedTimerRef = useRef<number | null>(null)
   /** Ticked once a second, so the panel's countdown is a clock and not a snapshot. */
   const [now, setNow] = useState(() => Date.now())
-  const [resetCreditNotice, setResetCreditNotice] = useState<string | null>(null)
-  const [connection, setConnection] = useState<{ latencyMs: number; checkedAt: number } | null>(null)
+  const { notify, toast } = useOperationToast()
   const [contextDrafts, setContextDrafts] = useState<Record<string, string>>({})
   const [imageBudgetDraft, setImageBudgetDraft] = useState<string | null>(null)
 
@@ -321,13 +321,13 @@ export function CodexSubscriptionSection({ t }: Props): React.JSX.Element {
     await run('reset-credit', async () => {
       const quota = await apiRef.current.useResetCredit()
       setStatus((current) => current === null ? current : { ...current, quota })
-      setResetCreditNotice(t('resetCreditUsed'))
+      notify(t('resetCreditUsed'))
     })
   }
 
   const testConnection = async (): Promise<void> => run('test', async () => {
     const result = await apiRef.current.testConnection()
-    setConnection({ latencyMs: result.latencyMs, checkedAt: result.checkedAt })
+    notify(`${t('latency')}: ${result.latencyMs} ms · ${formatDate(result.checkedAt)}`)
   })
 
   const updatePreferences = async (patch: SubscriptionPreferencesUpdateDto): Promise<void> => run('preferences', async () => {
@@ -546,7 +546,6 @@ export function CodexSubscriptionSection({ t }: Props): React.JSX.Element {
     eventSourceRef.current?.close()
     eventSourceRef.current = null
     setAuthUrl(null)
-    setConnection(null)
     setDeviceLogin(null)
     setDeviceError(null)
     await load()
@@ -555,7 +554,6 @@ export function CodexSubscriptionSection({ t }: Props): React.JSX.Element {
   const run = async (action: Exclude<BusyAction, null>, task: () => Promise<void>): Promise<void> => {
     setBusy(action)
     setError(null)
-    setResetCreditNotice(null)
     try {
       await task()
     } catch (cause) {
@@ -588,6 +586,7 @@ export function CodexSubscriptionSection({ t }: Props): React.JSX.Element {
   const imageBudgetDirty = imageBudgetDraft !== null
     && imageBudgetDraft.trim() !== formatImageBudgetMb(effectiveImageBytes)
   return <section className="dsha-page" aria-label={t('title')}>
+    {toast}
         {error !== null ? <div className="dsh-codex-errorbar" role="alert">
       <span>{error}</span>
       {status === null ? <Button disabled={busy !== null} onClick={() => load()}>{t('retry')}</Button> : null}
@@ -825,7 +824,6 @@ export function CodexSubscriptionSection({ t }: Props): React.JSX.Element {
           <span className="dsha-value">{status.clientVersion.value + ' · ' + t(VERSION_SOURCE_KEYS[status.clientVersion.source])
             + (status.clientVersion.pending !== null ? ' · ' + t('versionPending').replace('{version}', status.clientVersion.pending) : '')}</span>
         </div> : null}
-        {connection !== null ? <InfoRow label={t('latency')} value={`${connection.latencyMs} ms · ${formatDate(connection.checkedAt)}`} /> : null}
       </Section>
 
       {/* The ChatGPT line's own proxy choice. The shared setting this card used
@@ -923,7 +921,6 @@ export function CodexSubscriptionSection({ t }: Props): React.JSX.Element {
         {quota?.credits !== null && quota?.credits !== undefined ? <QuotaFact label={t('credits')} value={quota.credits.unlimited ? t('unlimited') : quota.credits.balance ?? (quota.credits.hasCredits ? t('available') : t('unavailable'))} /> : null}
         {quota?.individualLimit !== null && quota?.individualLimit !== undefined ? <QuotaFact label={t('monthlySpend')} value={individualLimitLabel(quota.individualLimit, t)} /> : null}
         {quota?.resetCredits !== null && quota?.resetCredits !== undefined ? <ResetCreditsFact resetCredits={quota.resetCredits} busy={busy} onUse={useResetCredit} t={t} /> : null}
-        {resetCreditNotice !== null ? <p className="dsh-codex-success" role="status">{resetCreditNotice}</p> : null}
         {quota?.spendControlReached === true ? <p className="dsh-codex-warning" role="status">{t('spendControlReached')}</p> : null}
         {quota?.state === 'empty' ? <p className="dsh-codex-empty">{t('noQuota')}</p> : null}
         {quota?.stale ? <p className="dsh-codex-warning" role="status">{t('stale')}</p> : null}

@@ -1,3 +1,4 @@
+import { ConnectionToast } from '../common/operation-toast.tsx'
 import { DetailHint } from '../common/DetailHint.tsx'
 import React from 'react'
 import type { CodeartsAccountSummaryDto } from '../../shared/codearts-contracts.ts'
@@ -164,12 +165,10 @@ export function CodeartsSection({ onModelChange }: CodeartsSectionProps = {}): R
         </button>
       </div>
       {status?.serving === false && status.conflict !== null && <p className="dsha-notice" role="alert">{t.routeConflict.replace('{detail}', status.conflict)}</p>}
-      {connection !== null && <p className={connection.connected ? 'dsha-muted' : 'dsha-notice'}>
-        {connection.connected
+      {connection && <ConnectionToast result={connection} text={connection.connected
           ? [t.connectionOk, t.connectionLatency.replace('{ms}', String(connection.latencyMs)), connection.model ? formatModelDisplayName(connection.model) : null]
               .filter((part): part is string => part !== null && part !== '').join(' · ')
-          : t.connectionFailed.replace('{detail}', connection.error ?? '—')}
-      </p>}
+          : t.connectionFailed.replace('{detail}', connection.error ?? '—')} />}
     </section>
 
     <LineProxySection line="codearts" />

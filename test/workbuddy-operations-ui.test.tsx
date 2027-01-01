@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import './setup/operation-toast.tsx'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -151,7 +152,8 @@ describe('WorkBuddy account operations UI', () => {
     expect(dialog()!.querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked).toBe(false)
     await act(async () => dialogButton(zh.credentialImportApply).click())
     expect(card.querySelector('[role="alert"]')).toBeNull()
-    expect(card.querySelector('[role="status"]')?.textContent).toContain('跳过 1')
+    expect(card.querySelector('[role="status"]')).toBeNull()
+    expect(document.querySelector('[data-toast="success"]')?.textContent).toContain('跳过 1')
     expect(dialog()).toBeNull()
     expect(password.value).toBe('')
   })

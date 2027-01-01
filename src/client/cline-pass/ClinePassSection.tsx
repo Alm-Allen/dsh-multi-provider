@@ -1,3 +1,4 @@
+import { useOperationToast } from '../common/operation-toast.tsx'
 import { DetailHint, accountHelp, detailText } from '../common/DetailHint.tsx'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AccountPoolSection } from '../common/AccountPoolSection.tsx'
@@ -80,7 +81,8 @@ export function ClinePassSection(props: Props): React.ReactElement {
   const [status, setStatus] = useState<ClinePassWebStatus | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [notice, setNotice] = useState<string | null>(null)
+  const t = useLineDict(NS_CLINE_PASS, zh)
+  const { notify, toast } = useOperationToast()
   const [key, setKey] = useState('')
   const [alias, setAlias] = useState('')
   const [keyBaseURL, setKeyBaseURL] = useState('')
@@ -188,7 +190,7 @@ export function ClinePassSection(props: Props): React.ReactElement {
       void API.loginStatus(flow.id).then((next) => {
         setLoginFlow(next)
         if (next.status === 'complete') {
-          setNotice(zh.loginComplete.replace('{account}', next.accountAlias === '' ? 'Cline Pass' : next.accountAlias))
+          notify(t.loginComplete.replace('{account}', next.accountAlias === '' ? 'Cline Pass' : next.accountAlias))
           setShowKeyForm(false)
           void loadStatus()
         } else if (next.status === 'failed') {
@@ -197,12 +199,11 @@ export function ClinePassSection(props: Props): React.ReactElement {
       }).catch((cause) => setError(detail(cause)))
     }, Math.max(2, flow.intervalSeconds) * 1000)
     return () => window.clearInterval(timer)
-  }, [loginFlow, loadStatus])
+  }, [loginFlow, loadStatus, notify, t])
 
   const startLogin = useCallback(() => {
     setBusy('login')
     setError(null)
-    setNotice(null)
     void API.startLogin().then((flow) => {
       setLoginFlow(flow)
       if (flow.verificationUri !== '' && typeof window !== 'undefined' && typeof window.open === 'function') {
@@ -231,7 +232,6 @@ export function ClinePassSection(props: Props): React.ReactElement {
   const run = useCallback(async (label: string, action: () => Promise<ClinePassWebStatus>) => {
     setBusy(label)
     setError(null)
-    setNotice(null)
     try {
       const next = await action()
       applyStatus(next)
@@ -264,23 +264,21 @@ export function ClinePassSection(props: Props): React.ReactElement {
     if (trimmed === '') return
     setBusy('test-key')
     setError(null)
-    setNotice(null)
     void API.testKey({
       apiKey: trimmed,
       ...(keyBaseURL.trim() === '' ? {} : { baseURL: keyBaseURL.trim() }),
     }).then((result) => {
-      setNotice(result.authorized ? zh.keyTestOk.replace('{ms}', String(Math.round(result.ms))) : zh.keyTestFailed.replace('{detail}', result.error))
+      notify(result.authorized ? t.keyTestOk.replace('{ms}', String(Math.round(result.ms))) : t.keyTestFailed.replace('{detail}', result.error), result.authorized)
     }).catch((cause) => setError(detail(cause))).finally(() => setBusy(null))
-  }, [key, keyBaseURL])
+  }, [key, keyBaseURL, notify, t])
 
   const testStored = useCallback((accountId: string) => {
     setBusy('test:' + accountId)
     setError(null)
-    setNotice(null)
     void API.testKey({ accountId }).then((result) => {
-      setNotice(result.authorized ? zh.keyTestOk.replace('{ms}', String(Math.round(result.ms))) : zh.keyTestFailed.replace('{detail}', result.error))
+      notify(result.authorized ? t.keyTestOk.replace('{ms}', String(Math.round(result.ms))) : t.keyTestFailed.replace('{detail}', result.error), result.authorized)
     }).catch((cause) => setError(detail(cause))).finally(() => setBusy(null))
-  }, [])
+  }, [notify, t])
 
   const enabledModels = useMemo(() => (status?.models ?? []).filter((model) => model.enabled), [status])
   const allModels = status?.models ?? []
@@ -371,10 +369,10 @@ export function ClinePassSection(props: Props): React.ReactElement {
   const refreshUsage = useCallback(() => {
     void run('usage', async () => {
       const outcome = await API.readUsage()
-      setNotice(outcome.usage.accounts.some((account) => account.ok) ? '' : zh.usageEmpty)
+      if (!outcome.usage.accounts.some(account => account.ok)) notify(t.usageEmpty, false)
       return outcome.status
     })
-  }, [run])
+  }, [run, notify, t])
 
   const loadHistory = useCallback(() => {
     setBusy('history')
@@ -404,9 +402,9 @@ export function ClinePassSection(props: Props): React.ReactElement {
     }).then((next) => {
       applyStatus(next)
       setSettingsForm(settingsFormOf(next))
-      setNotice(zh.saved)
+      notify(t.saved)
     }).catch((cause) => setError(detail(cause))).finally(() => setBusy(null))
-  }, [settingsForm, applyStatus])
+  }, [settingsForm, applyStatus, notify, t])
 
   const toggleTools = useCallback(() => {
     if (status === null) return
@@ -416,11 +414,10 @@ export function ClinePassSection(props: Props): React.ReactElement {
     void API.updateSettings({ exposeTools: value }).then((next) => {
       applyStatus(next)
       setSettingsForm(settingsFormOf(next))
-      setNotice(zh.restartRequired)
+      notify(t.restartRequired, false)
     }).catch((cause) => setError(detail(cause))).finally(() => setBusy(null))
-  }, [status, applyStatus])
+  }, [status, applyStatus, notify, t])
 
-  const t = useLineDict(NS_CLINE_PASS, zh)
   // Prefix of the server-error sentence, resolved through the active locale.
   const errorPrefix = t.error.split('{detail}')[0] ?? ''
   const pool = status?.pool
@@ -437,14 +434,13 @@ export function ClinePassSection(props: Props): React.ReactElement {
 
   return (
     <div className="dsha-page">
-
+      {toast}
       <section className="dsha-group" data-hub-detail-category="accounts">
         <div className="dsha-grouphead">
           <h3>{t.title}</h3><DetailHint>{accountHelp(t, status, false, t.limitsSection, t.limitKey, t.limitGateway, t.limitRoute, t.limitQuota)}</DetailHint>
         </div>
         {status?.serving === false && status.conflict !== null && <p className="dsha-notice" role="alert">{t.routeConflict.replace('{detail}', status.conflict)}</p>}
         {error !== null && <p className="dsha-error" role="alert">{errorPrefix}{error}</p>}
-        {notice !== null && notice !== '' && <p className="dsha-notice">{notice}</p>}
       </section>
 
       {pool !== undefined && (
@@ -489,7 +485,8 @@ export function ClinePassSection(props: Props): React.ReactElement {
             </div>
           )}
         >
-          {loginFlow !== null && loginFlow.status !== 'idle' && loginFlow.status !== 'cancelled' && (
+          {loginFlow !== null && (loginFlow.status === 'pending' || loginFlow.status === 'failed'
+            || (loginFlow.status === 'complete' && accounts.length === 0)) && (
             <div className="dshcp-flow">
               {loginFlow.status === 'pending' && (
                 <>
@@ -503,11 +500,7 @@ export function ClinePassSection(props: Props): React.ReactElement {
                 </>
               )}
               {loginFlow.status === 'complete' && (
-                <p className="dsha-muted" style={{ fontSize: 12 }}>
-                  {accounts.length > 0
-                    ? t.loginComplete.replace('{account}', loginFlow.accountAlias === '' ? 'Cline Pass' : loginFlow.accountAlias)
-                    : t.loginCompleteNoAccount}
-                </p>
+                <p className="dsha-muted" style={{ fontSize: 12 }}>{t.loginCompleteNoAccount}</p>
               )}
               {loginFlow.status === 'failed' && (
                 <p className="dshcp-warning">{t.loginFailed.replace('{detail}', loginFlow.error)}</p>

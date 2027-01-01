@@ -19,6 +19,7 @@
  *
  * 补充说明收在对应标题或字段的提示图标里。
  */
+import { ConnectionToast } from '../common/operation-toast.tsx'
 import { DetailHint, detailText } from '../common/DetailHint.tsx'
 import React from 'react'
 import {
@@ -393,18 +394,14 @@ export function QoderSection({ onModelChange }: QoderSectionProps = {}): React.J
           </button>
         </div>
         {status?.serving === false && status.conflict && <p className="dsha-notice" role="alert">{t.routeConflict.replace('{detail}', status.conflict)}</p>}
-        {connection !== null && (
-          <p className={connection.connected ? 'dsha-muted' : 'dsha-notice'}>
-            {connection.connected
+        {connection && <ConnectionToast result={connection} text={connection.connected
               ? [
                 t.testSuccess,
                 t.testLatency.replace('{ms}', String(connection.latencyMs)),
                 connection.account?.alias ?? connection.account?.accountName ?? null,
                 connection.model ? formatModelDisplayName(connection.model) : null,
               ].filter((part): part is string => part !== null && part !== '').join(' · ')
-              : t.testFailedDetail.replace('{detail}', connection.error ?? '—')}
-          </p>
-        )}
+              : t.testFailedDetail.replace('{detail}', connection.error ?? '—')} />}
       </section>
 
       {/* 缓存：只画 token 维度，缺数据一律画占位；整页没有金额（订阅单价未公开）。 */}

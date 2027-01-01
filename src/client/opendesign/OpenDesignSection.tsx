@@ -1,3 +1,4 @@
+import { useOperationToast } from '../common/operation-toast.tsx'
 import { DetailHint, accountHelp } from '../common/DetailHint.tsx'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AccountPoolSection, formatAccountDate } from '../common/AccountPoolSection.tsx'
@@ -322,7 +323,8 @@ export function OpenDesignSection(props: Props): React.ReactElement {
   const [status, setStatus] = useState<OpenDesignWebStatus | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [notice, setNotice] = useState<string | null>(null)
+  const t = useLineDict(NS_OPENDESIGN, zh)
+  const { notify, toast } = useOperationToast()
   const [key, setKey] = useState('')
   const [alias, setAlias] = useState('')
   const [keyBaseURL, setKeyBaseURL] = useState('')
@@ -365,12 +367,12 @@ export function OpenDesignSection(props: Props): React.ReactElement {
       const outcome = await API.readUsage()
       setStatus(outcome.status)
       if (!silent) {
-        setNotice(outcome.usage.accounts.some((account) => account.ok) ? '' : zh.usageEmpty)
+        if (!outcome.usage.accounts.some(account => account.ok)) notify(t.usageEmpty, false)
       }
     } catch (cause) {
       if (!silent) setError(detail(cause))
     }
-  }, [])
+  }, [notify, t])
 
   useEffect(() => {
     if (status === null || autoUsageRead.current) return
@@ -420,7 +422,7 @@ export function OpenDesignSection(props: Props): React.ReactElement {
       void API.loginStatus(flow.id).then((next) => {
         setLoginFlow(next)
         if (next.status === 'complete') {
-          setNotice(zh.loginComplete.replace('{account}', next.accountAlias === '' ? 'OpenDesign' : next.accountAlias))
+          notify(t.loginComplete.replace('{account}', next.accountAlias === '' ? 'OpenDesign' : next.accountAlias))
           setShowKeyForm(false)
           void reload()
         } else if (next.status === 'failed') {
@@ -429,7 +431,7 @@ export function OpenDesignSection(props: Props): React.ReactElement {
       }).catch((cause) => setError(detail(cause)))
     }, Math.max(2, flow.intervalSeconds) * 1000)
     return () => window.clearInterval(timer)
-  }, [loginFlow, reload])
+  }, [loginFlow, reload, notify, t])
 
   const applyStatus = useCallback((next: OpenDesignWebStatus) => {
     setStatus(next)
@@ -440,7 +442,6 @@ export function OpenDesignSection(props: Props): React.ReactElement {
   const startLogin = useCallback(() => {
     setBusy('login')
     setError(null)
-    setNotice(null)
     void API.startLogin().then((flow) => {
       setLoginFlow(flow)
       if (flow.verificationUri !== '' && typeof window !== 'undefined' && typeof window.open === 'function') {
@@ -484,7 +485,6 @@ export function OpenDesignSection(props: Props): React.ReactElement {
   const run = useCallback(async (label: string, action: () => Promise<OpenDesignWebStatus>) => {
     setBusy(label)
     setError(null)
-    setNotice(null)
     try {
       const next = await action()
       applyStatus(next)
@@ -497,10 +497,10 @@ export function OpenDesignSection(props: Props): React.ReactElement {
 const refreshUsage = useCallback(() => {
     void run('usage', async () => {
       const outcome = await API.readUsage()
-      setNotice(outcome.usage.accounts.some((account) => account.ok) ? '' : zh.usageEmpty)
+      if (!outcome.usage.accounts.some(account => account.ok)) notify(t.usageEmpty, false)
       return outcome.status
     })
-  }, [run])
+  }, [run, notify, t])
 
   const addKey = useCallback(() => {
     const trimmed = key.trim()
@@ -524,27 +524,25 @@ const refreshUsage = useCallback(() => {
     if (trimmed === '') return
     setBusy('test-key')
     setError(null)
-    setNotice(null)
     void API.testKey({
       apiKey: trimmed,
       ...(keyBaseURL.trim() === '' ? {} : { baseURL: keyBaseURL.trim() }),
     }).then((result) => {
-      setNotice(result.authorized
-        ? zh.keyTestOk.replace('{ms}', String(Math.round(result.ms))).replace('{count}', String(result.modelCount))
-        : zh.keyTestFailed.replace('{detail}', result.error))
+      notify(result.authorized
+        ? t.keyTestOk.replace('{ms}', String(Math.round(result.ms))).replace('{count}', String(result.modelCount))
+        : t.keyTestFailed.replace('{detail}', result.error), result.authorized)
     }).catch((cause) => setError(detail(cause))).finally(() => setBusy(null))
-  }, [key, keyBaseURL])
+  }, [key, keyBaseURL, notify, t])
 
   const testStored = useCallback((accountId: string) => {
     setBusy('test:' + accountId)
     setError(null)
-    setNotice(null)
     void API.testKey({ accountId }).then((result) => {
-      setNotice(result.authorized
-        ? zh.keyTestOk.replace('{ms}', String(Math.round(result.ms))).replace('{count}', String(result.modelCount))
-        : zh.keyTestFailed.replace('{detail}', result.error))
+      notify(result.authorized
+        ? t.keyTestOk.replace('{ms}', String(Math.round(result.ms))).replace('{count}', String(result.modelCount))
+        : t.keyTestFailed.replace('{detail}', result.error), result.authorized)
     }).catch((cause) => setError(detail(cause))).finally(() => setBusy(null))
-  }, [])
+  }, [notify, t])
 
   const enabledModels = useMemo(() => (status?.models ?? []).filter((model) => model.enabled), [status])
   const allModels = status?.models ?? []
@@ -610,10 +608,10 @@ const refreshUsage = useCallback(() => {
   const refreshCatalog = useCallback(() => {
     void run('catalog', async () => {
       const outcome = await API.refreshCatalog()
-      setNotice(zh.catalogSyncedNote.replace('{count}', String(outcome.status.catalogCount)))
+      notify(t.catalogSyncedNote.replace('{count}', String(outcome.status.catalogCount)))
       return outcome.status
     })
-  }, [run])
+  }, [run, notify, t])
 
   const saveSettings = useCallback(() => {
     if (settingsForm === null) return
@@ -636,11 +634,10 @@ const refreshUsage = useCallback(() => {
     }).then((next) => {
       applyStatus(next)
       setSettingsForm(settingsFormOf(next))
-      setNotice(zh.saved)
+      notify(t.saved)
     }).catch((cause) => setError(detail(cause))).finally(() => setBusy(null))
-  }, [settingsForm, applyStatus])
+  }, [settingsForm, applyStatus, notify, t])
 
-  const t = useLineDict(NS_OPENDESIGN, zh)
   // The server's error detail is appended to the dictionary's own prefix, so the
   // sentence a user reads follows the active locale instead of the shipped one.
   const errorPrefix = t.error.split('{detail}')[0] ?? ''
@@ -652,14 +649,13 @@ const refreshUsage = useCallback(() => {
 
   return (
     <div className="dsha-page">
-
+      {toast}
       <section className="dsha-group" data-hub-detail-category="accounts">
         <div className="dsha-grouphead">
           <h3>{t.title}</h3><DetailHint>{accountHelp(t, status, false, t.limitsSection, t.limitKey, t.limitGateway, t.limitRoute, t.limitQuota)}</DetailHint>
         </div>
         {status?.serving === false && status.conflict !== null && <p className="dsha-notice" role="alert">{t.routeConflict.replace('{detail}', status.conflict)}</p>}
         {error !== null && <p className="dsha-error" role="alert">{errorPrefix}{error}</p>}
-        {notice !== null && notice !== '' && <p className="dsha-notice">{notice}</p>}
       </section>
 
       {pool !== undefined && (
@@ -717,7 +713,8 @@ const refreshUsage = useCallback(() => {
             </div>
           )}
         >
-          {loginFlow !== null && loginFlow.status !== 'idle' && loginFlow.status !== 'cancelled' && (
+          {loginFlow !== null && (loginFlow.status === 'pending' || loginFlow.status === 'failed'
+            || (loginFlow.status === 'complete' && accounts.length === 0)) && (
             <div className="dshod-flow">
               {loginFlow.status === 'pending' && (
                 <>
@@ -731,11 +728,7 @@ const refreshUsage = useCallback(() => {
                 </>
               )}
               {loginFlow.status === 'complete' && (
-                <p className="dsha-muted" style={{ fontSize: 12 }}>
-                  {accounts.length > 0
-                    ? t.loginComplete.replace('{account}', loginFlow.accountAlias === '' ? 'OpenDesign' : loginFlow.accountAlias)
-                    : t.loginCompleteNoAccount}
-                </p>
+                <p className="dsha-muted" style={{ fontSize: 12 }}>{t.loginCompleteNoAccount}</p>
               )}
               {loginFlow.status === 'failed' && (
                 <p className="dshod-warning">{t.loginFailed.replace('{detail}', loginFlow.error)}</p>

@@ -1,3 +1,4 @@
+import { ConnectionToast } from './operation-toast.tsx'
 import { DetailHint, accountHelp, detailText } from './DetailHint.tsx'
 import React from 'react'
 import type { LineProxyProviderId } from '../../shared/contracts.ts'
@@ -350,11 +351,7 @@ export function ApiKeyLineSection<Status extends ApiKeyLineStatusBase, Connectio
         </div>
         {afterKeyRow}
         {status?.serving === false && status.conflict && <p className="dsha-notice" role="alert">{t.routeConflict.replace('{detail}', status.conflict)}</p>}
-        {view.connection !== null && (
-          <p className={view.connection.connected ? 'dsha-muted' : 'dsha-notice'}>
-            {view.connection.connected ? t.connectionOk + ' · ' + t.latency.replace('{ms}', String(view.connection.latencyMs)) : t.connectionFailed + ': ' + (view.connection.error ?? '—')}
-          </p>
-        )}
+        {view.connection && <ConnectionToast result={view.connection} text={view.connection.connected ? t.connectionOk + ' · ' + t.latency.replace('{ms}', String(view.connection.latencyMs)) : t.connectionFailed + ': ' + (view.connection.error ?? '—')} />}
         {accountFooter}
       </section>
 

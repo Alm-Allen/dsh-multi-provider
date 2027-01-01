@@ -1,3 +1,4 @@
+import { ConnectionToast } from '../common/operation-toast.tsx'
 import { DetailHint, accountHelp, detailText } from '../common/DetailHint.tsx'
 import React, { useState } from 'react'
 import { GROK_REASONING_EFFORTS, isGrokReasoningEffort, type GrokReasoningEffort } from '../../shared/grok-contracts.ts'
@@ -61,7 +62,7 @@ export function GrokSection(props: GrokSectionProps = {}): React.JSX.Element {
         <button className="dsha-btn" disabled={busy !== null || !status?.authenticated} onClick={() => void view.testConnection()}>{busy === 'connection' ? t.testingConnection : t.testConnection}</button>
       </div>
       {status?.serving === false && status.conflict && <p className="dsha-notice" role="alert">{t.routeConflict.replace('{detail}', status.conflict)}</p>}
-      {view.connection !== null && <p className={view.connection.connected ? 'dsha-muted' : 'dsha-notice'}>{view.connection.connected ? t.connectionOk + ' · ' + t.latency.replace('{ms}', String(view.connection.latencyMs)) : t.connectionFailed + ': ' + (view.connection.error ?? '—')}</p>}
+      {view.connection && <ConnectionToast result={view.connection} text={view.connection.connected ? t.connectionOk + ' · ' + t.latency.replace('{ms}', String(view.connection.latencyMs)) : t.connectionFailed + ': ' + (view.connection.error ?? '—')} />}
     </AccountPoolSection>
 
     <section className="dsha-group dshg-catalog" data-hub-detail-category="models">

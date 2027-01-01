@@ -4,6 +4,7 @@
  * owns: the paste-key form, the catalog sync button, and the plan/credit card
  * the billing summary feeds. No credential ever reaches the DOM.
  */
+import './setup/operation-toast.tsx'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -80,6 +81,7 @@ afterEach(async () => {
     root?.unmount()
   })
   root = null
+  vi.useRealTimers()
   vi.unstubAllGlobals()
   container?.remove()
   container = null
@@ -233,6 +235,7 @@ describe('OpenDesignSection sign-in', () => {
     const node = await render({}, (url, body) => posted.push({ url, body }))
     const loginButton = [...node.querySelectorAll<HTMLButtonElement>('button')]
       .find((button) => button.textContent === zh.login)!
+    vi.useFakeTimers()
     // The host flow this card drives.
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
@@ -252,13 +255,13 @@ describe('OpenDesignSection sign-in', () => {
       if (url.startsWith('/opendesign/api/login/status')) {
         return Response.json({ ok: true, value: {
           id: 'flow-1',
-          status: 'pending',
+          status: 'complete',
           userCode: 'AB12CD',
           verificationUri: 'https://open-design.ai/cloud/cli/activate?deviceId=dev-1&userCode=AB12CD',
           expiresAt: Date.now() + 300_000,
           intervalSeconds: 2,
           error: '',
-          accountAlias: '',
+          accountAlias: 'Dev',
         } })
       }
       return Response.json({ ok: true, value: statusPayload() })
@@ -269,6 +272,11 @@ describe('OpenDesignSection sign-in', () => {
     expect(link.href).toContain('deviceId=dev-1')
     expect(link.target).toBe('_blank')
     expect(node.textContent).toContain(zh.loginWaiting)
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000) })
+    const message = zh.loginComplete.replace('{account}', 'Dev')
+    expect(document.querySelector('[data-toast="success"]')?.textContent).toBe(message)
+    expect(node.textContent).not.toContain(message)
+    expect(node.querySelector('.dshod-flow')).toBeNull()
   })
 
   it('idle with accounts says the pool holds them; idle and empty says not signed in', async () => {

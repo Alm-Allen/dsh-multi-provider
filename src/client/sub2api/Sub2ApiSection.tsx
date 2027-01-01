@@ -1,3 +1,4 @@
+import { ConnectionToast } from '../common/operation-toast.tsx'
 import { DetailHint, accountHelp, detailText } from '../common/DetailHint.tsx'
 import React, { useMemo } from 'react'
 import {
@@ -110,7 +111,7 @@ export function Sub2ApiSection(props: Sub2ApiSectionProps = {}): React.JSX.Eleme
           onChange={value => void view.saveSettings({ accountProtocols: { [account.id]: value as AccountProtocolMode<Sub2ApiResolvedProtocol> } })}
         />
         {view.connection !== null && view.connection.accountId === account.id
-          && <span className={view.connection.result.connected ? 'dsha-muted' : 'dsha-notice'}>{SEPARATOR}{connectionText(view.connection.result, t)}</span>}
+          && <ConnectionToast result={view.connection.result} text={connectionText(view.connection.result, t)} />}
       </>}
     >
       {editor !== null && <div className="dshs2-editor">

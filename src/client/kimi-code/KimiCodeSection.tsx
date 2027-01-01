@@ -1,3 +1,4 @@
+import { useOperationToast } from '../common/operation-toast.tsx'
 import { DetailHint } from '../common/DetailHint.tsx'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import type {
@@ -163,9 +164,7 @@ export function KimiCodeSection({ onModelChange, loadModelDirectory }: Props): R
   const [apiKeyValue, setApiKeyValue] = useState('')
   // The API-key row a new key replaces, or null when the key adds an account.
   const [apiKeyTarget, setApiKeyTarget] = useState<string | null>(null)
-  // Result of an explicit connection test. The button used to end silently on
-  // success, which is indistinguishable from a click that never registered.
-  const [connectionNotice, setConnectionNotice] = useState<string | null>(null)
+  const { notify, toast } = useOperationToast()
 
   /** Follow-up poll owed while the host refreshes the quota behind an answer. */
   const quotaFollowUp = useRef<QuotaFollowUp | null>(null)
@@ -435,15 +434,14 @@ export function KimiCodeSection({ onModelChange, loadModelDirectory }: Props): R
     try {
       setBusy('connection')
       setError(null)
-      setConnectionNotice(null)
       const result = await api.request<{ connected: boolean; latencyMs: number }>('/connection/test', {
         method: 'POST',
       })
-      setConnectionNotice(result.connected ? `${t.testSuccess} · ${result.latencyMs} ms` : t.testFailed)
+      notify(result.connected ? `${t.testSuccess} · ${result.latencyMs} ms` : t.testFailed, result.connected)
       // The probe is a real usage call, so the quota shown is now current.
       await loadStatus(true)
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      notify(err instanceof Error ? err.message : String(err), false)
     } finally {
       setBusy(null)
     }
@@ -609,6 +607,7 @@ export function KimiCodeSection({ onModelChange, loadModelDirectory }: Props): R
 
   return (
     <div className="dsha-page">
+      {toast}
       <AccountPoolSection
         accounts={status?.accounts ?? []}
         activeAccountId={status?.activeAccountId}
@@ -748,7 +747,6 @@ export function KimiCodeSection({ onModelChange, loadModelDirectory }: Props): R
           <span className="dsha-value">{status?.codingBaseUrl || '—'}</span>
         </div>
         {status?.serving === false && status.conflict && <p className="dsha-notice" role="alert">{t.routeConflict.replace('{detail}', status.conflict)}</p>}
-        {connectionNotice && <p className="dsha-muted">{connectionNotice}</p>}
       </section>
 
       <section className="dsha-group">
