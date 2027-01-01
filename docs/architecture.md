@@ -82,7 +82,7 @@
 整份插件只有一个 loader 条目，所有设置字段都声明在 `src/index.ts` 的 `Config` 上。
 
 - DSH Profile 的 `cordis.patch.yml` 按条目 `id` **整行覆盖** `config`：字段一旦拆到另一个 loader 行，用户早先写在核心行里的键就再也传不进来。
-- `cacheAffinity` 在 Schemastery schema 里标了 `.volatile()`，宿主设置面板保存时直接更新内存中的活引用（`Volatile<T>`），不重挂插件行，下一步模型调用即刻生效。其余字段（`poolStorage`、`fetchProvider`、`fetchMaxBodyChars`、`fetchMaxResponseBytes`、`codexStreamIdleTimeoutMs`、`promptCacheOverrides`）都是非 volatile 的部署级配置，改完重载插件。
+- `cacheAffinity` 在 Schemastery schema 里标了 `.volatile()`，宿主设置面板保存时直接更新内存中的活引用（`Volatile<T>`），不重挂插件行，下一步模型调用即刻生效。其余字段（`poolStorage`、`fetchMaxBodyChars`、`fetchMaxResponseBytes`、`codexStreamIdleTimeoutMs`、`promptCacheOverrides`）都是非 volatile 的部署级配置，改完重载插件。
 - `Config`（运行期形状，volatile 字段是活引用）与 `ConfigInput`（profile 里写的普通值）必须分开声明：`z<S, T>` 是输入/输出二元组，合并成一个接口会让 schema 与声明互相矛盾。
 - `poolStorage` 例外：设置卡会把自己的选择写进插件存储文档并优先于 profile 值，因此运行时通过 `configurePoolStorage` 的 getter 每次重解析，见第 3 节。
 
@@ -150,7 +150,7 @@
 
 ## 6. DSH 兼容边界
 
-当前适配目标是 DSH `0.4.1-alpha.1`。`package.json` 不声明 `engines.dsh`，DSH 各包的 `peerDependencies` 统一写成 `*`（表示由宿主提供），不维护版本白名单，也不为旧代际新增分支。
+当前适配目标是 DSH `0.4.1-alpha.2`。`package.json` 不声明 `engines.dsh`，DSH 各包的 `peerDependencies` 统一写成 `*`（表示由宿主提供），不维护版本白名单，也不为旧代际新增分支。
 
 仍然保留的结构归一化层有三处，改版本敏感代码时要知道它们在做什么：
 

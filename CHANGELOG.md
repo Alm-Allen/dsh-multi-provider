@@ -4,6 +4,14 @@ All notable changes to this package are recorded here.
 
 ## Unreleased
 
+## 2.14.3 - 2027-01-01
+
+### 改进
+
+- **网页搜索和抓取统一在 DSH 设置中选择。** 移除 Codex 页重复的搜索来源选择和抓取状态提示。加载插件、切换账号或修改代理时，不再覆盖「网页搜索与获取」中已选的提供方。旧的搜索偏好不再生效。
+- Codex 搜索和代理抓取仍可分别选择，名称均为 **ChatGPT subscription (Codex)**。提供方说明支持中、英、俄三种语言，明确标注搜索不支持图片、抓取仅接受公开的 HTTP(S) 地址。
+- 适配 DSH `0.4.1-alpha.2` 与 Cordis `4.3.1-alpha.3`，运行时继续使用宿主提供的 DSH 依赖。
+
 ## 2.14.2 - 2027-01-01
 
 ### 改进

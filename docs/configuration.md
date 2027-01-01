@@ -32,7 +32,6 @@
 - id: dsh-multi-provider
   config:
     poolStorage: keyring                  # keyring（桌面默认）| credentials（无桌面环境的服务器推荐）
-    fetchProvider: auto                   # auto | plugin | dsh
     fetchMaxBodyChars: 100000             # 插件抓取解码后的最大字符数
     fetchMaxResponseBytes: 2097152        # 插件抓取进入解码前的最大字节数（2 MiB）
     codexStreamIdleTimeoutMs: 120000      # Codex 流式传输活动空闲超时毫秒数
@@ -51,7 +50,6 @@
 | 字段 | 类型 | 默认值 | 生效方式 | 说明 |
 | --- | --- | --- | --- | --- |
 | `poolStorage` | `'keyring' \| 'credentials'` | `'keyring'` | 重载插件（Web 设置卡切换则即时生效并优先） | 各线路多账号池的存储后端 |
-| `fetchProvider` | `'auto' \| 'plugin' \| 'dsh'` | `'auto'` | 重载插件 | `web_fetch` 抓取后端选择策略 |
 | `fetchMaxBodyChars` | 正安全整数 | `100000` | 重载插件 | 插件抓取解码后交给工具的最大字符数 |
 | `fetchMaxResponseBytes` | 正安全整数 | `2097152` | 重载插件 | 插件抓取解码前截断的响应字节上限 |
 | `codexStreamIdleTimeoutMs` | 正整数（ms） | `120000` | 重载插件 | Codex Responses 流式传输的活动空闲超时；它不是开关，下限为 1ms |
@@ -137,17 +135,13 @@ promptCacheOverrides:
 - **自定义代理**：显式指定代理 URL；
 - **直连**：不经过 HTTP 代理（适合无代理环境或纯虚拟网卡 TUN 全局接管场景）；
 - **自动绕行规则**：回环地址（`127.0.0.0/8`、`::1`、`localhost`）以及 `NO_PROXY` / `no_proxy` 匹配的主机始终直连。旁路列表**全局共用一份**，每条线路卡片都能查看和编辑：逗号或空格分隔，保存时统一为逗号分隔并去重，存在插件偏好文档里，5 秒内生效；它与进程环境优先、其次 `$DSH_HOME/.env` 的部署级列表**合并生效、互不覆盖**。任一来源读取失败只丢弃该来源，不会把代理从所有线路上摘掉。
-- **不属于任何线路的插件请求**（`web_fetch` 抓取接管与 Codex 搜索）跟随 **ChatGPT 线路**的代理设置。
+- **不属于任何线路的插件请求**（可选 Codex 搜索与代理抓取提供方）跟随 **ChatGPT 线路**的代理设置。
 - **从旧版本升级**：原来那份全局代理设置会**一次性复制到全部供应商线路**，升级后行为不变；此后每条线路各自独立。
 
-### 搜索后端与 `web_fetch` 抓取接管
+### 可选 Codex 搜索与代理抓取提供方
 
-- **搜索来源**：可在 DSH 默认搜索与 **ChatGPT 订阅 Codex 搜索**之间即时切换。
-- **为什么需要插件接管 `web_fetch`**：Clash / Mihomo 等代理客户端常开启 `fake-ip` DNS（将域名解析为 `198.18.0.0/15` 保留网段），而 DSH 内置 `web_fetch` 只认进程环境变量代理且会先做本地 DNS 解析与公网 IP 固定（DNS pinning），遇到 `fake-ip` 会直接报错 `WEB_BLOCKED_URL (resolves to a non-public IP address)`。
-- **`fetchProvider` 三种模式**：
-  - `auto`（默认）：检测到可用代理或启用了 Codex 搜索时，自动由本插件接管 `web_fetch`（将域名交由代理远端解析，放行 `198.18.0.0/15` fake-ip，同时继续拦截直接指向回环/私网的 SSRF 目标）；无代理时保留 DSH 内置抓取；
-  - `plugin`：始终由本插件抓取；
-  - `dsh`：始终保留 DSH 原生抓取，插件绝不接管。
+- **可选提供方**：插件向 DSH 注册 ChatGPT 订阅的 Codex 搜索提供方与代理抓取提供方（id 均为 `codex-subscription`）。在 DSH 的「网页搜索与获取」设置页中可手动选择；插件不改写 `web` 条目的 `searchProvider` 或 `fetchProvider`，也不会自动切换或接管其他搜索或抓取插件。
+- **为什么代理抓取适合 `fake-ip`**：Clash / Mihomo 等代理客户端常开启 `fake-ip` DNS（将域名解析为 `198.18.0.0/15` 保留网段），而 DSH 内置 `web_fetch` 只认进程环境变量代理且会先做本地 DNS 解析与公网 IP 固定（DNS pinning），遇到 `fake-ip` 会直接报错 `WEB_BLOCKED_URL (resolves to a non-public IP address)`。选择本插件的抓取提供方后，域名由代理远端解析，同时仍拦截直接指向回环或私网的 SSRF 目标。
 - **体积边界说明**：`fetchMaxResponseBytes` 是在响应读入内存后、解码前截断的上限（非流式断连阈值），且 DSH 工具层自身仍有独立的结果长度裁剪预算。
 
 ---

@@ -73,7 +73,7 @@
 
 | 现象 | 原因分析 | 解决方法 |
 | --- | --- | --- |
-| **`web_fetch` 报错 `WEB_BLOCKED_URL` / `resolves to a non-public IP address`** | 本机开启了 Clash / Mihomo 等 `fake-ip`（`198.18.0.0/15`）代理，但插件处于「直连」或未检出代理，导致 DSH 内置抓取器在本地 DNS 校验阶段拦截了 fake-ip | 打开 **设置 → 订阅服务 → ChatGPT → 网络代理**，选择 **系统代理（自动检测）** 或填入自定义本地代理地址（如 `http://127.0.0.1:7890`），在默认 `fetchProvider: auto` 下插件会自动接管 `web_fetch` 并交由代理解析域名 |
+| **`web_fetch` 报错 `WEB_BLOCKED_URL` / `resolves to a non-public IP address`** | 本机开启了 Clash / Mihomo 等 `fake-ip`（`198.18.0.0/15`）代理，但 DSH 内置抓取器在本地 DNS 校验阶段拦截了 fake-ip | 在 **设置 → 网页搜索与获取** 中把抓取提供方选为 **ChatGPT subscription (Codex)**，并在 **设置 → 订阅服务 → ChatGPT → 网络代理** 中选择 **系统代理（自动检测）** 或填入自定义本地代理地址（如 `http://127.0.0.1:7890`）；插件的抓取提供方会交由代理解析域名 |
 | **本机跑了本地网关（`127.0.0.1`）担心被代理劫持** | 无需担心 | 回环地址（`127.0.0.0/8`、`::1`、`localhost`）与 `NO_PROXY` 列表始终绕过代理直连 |
 | **Cline Pass / Ollama / Google OAuth 反复连接握手超时** | 终端环境变量未注入 GUI 进程，且系统代理未开启 | 在设置页配置显式自定义代理，或在 `$DSH_HOME/.env` 中写入 `HTTPS_PROXY=http://127.0.0.1:<端口>` |
 

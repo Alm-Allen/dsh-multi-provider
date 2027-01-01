@@ -143,7 +143,7 @@
 - **上游固定端点**（无自定义 baseURL 覆盖，保障凭据边界）：
   - OAuth 令牌：`https://auth.openai.com/oauth/token`
   - 模型响应：`https://chatgpt.com/backend-api/codex/responses`（携带 `openai-beta: responses=experimental`）
-  - 搜索：`https://chatgpt.com/backend-api/codex/alpha/search`（可在设置页切换为 DSH 搜索后端）
+  - 搜索：`https://chatgpt.com/backend-api/codex/alpha/search`（可在 DSH 的网页搜索与获取设置中手动选择）
   - 额度：`https://chatgpt.com/backend-api/wham/usage`（含 Codex、Code Review 窗口、Credits 与 Reset Credits）
 - **输入框下沿额度**：选用 ChatGPT 订阅模型时，输入框下方的居中统计栏在上下文占用右侧显示 Lucide Coins 图标和 5 小时剩余百分比（如 `64%`）。取窗口时长最短的一档，按 `100 - usedPercent` 计算；悬停的 DSH 原生 Tooltip 同时列出 5 小时与每周的剩余百分比，点击可强制刷新。页面可见时每 60 秒读取一次 `/status`，`quotaRefreshing` 的应答会短间隔跟进，刷新中保留上一次的读数。
 - **请求压缩**：官方 Codex 后端的大 JSON POST 使用 zstd 并移除手工 `Content-Length`，小请求与 WebSocket 不压缩；失败或编码被拒后同账号原文重发一次并按端点暂停压缩 30 分钟。`DSH_CODEX_REQUEST_COMPRESSION=0` 可关闭。
@@ -168,7 +168,7 @@
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| `GET` | `/status` | 账号（脱敏）、连接状态、额度、抓取后端状态及本机 Codex CLI 文件存在性 |
+| `GET` | `/status` | 账号（脱敏）、连接状态、额度及本机 Codex CLI 文件存在性 |
 | `GET` | `/hub/overview` | 主导航「代理」总览页的线路只读摘要 |
 | `GET` | `/proxy` | 读取各线路当前生效的代理与自动检测结果 |
 | `POST` | `/i18n/locale` | 客户端向宿主同步当前界面语言（`zh` / `en` / `ru`） |
@@ -184,7 +184,7 @@
 | `POST` | `/quota/refresh` | 强制刷新订阅额度（遵守 15s 节流与 `Retry-After`） |
 | `POST` | `/quota/reset-credit/use` | 使用一次可用的额度重置卡（Reset Credit） |
 | `POST` | `/connection/test` | 测试当前账号连接 |
-| `POST` | `/preferences/update` | 更新代理、搜索来源、模型勾选与窗口覆盖等偏好 |
+| `POST` | `/preferences/update` | 更新代理、模型勾选与窗口覆盖等偏好 |
 
 ---
 

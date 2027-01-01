@@ -5,7 +5,7 @@
 插件最初为接入 ChatGPT Plus / Pro / Business 订阅的 Codex 模型而建，现在是一个统一的多订阅服务中枢：在单一插件包内提供 **30 条相互隔离的模型供应线路**、跨平台加密多账号池、逐线路网络代理与额度展示。
 
 - **跨平台**：Windows、macOS、Linux（含无桌面密钥环的远程服务器部署模式）
-- **宿主面向**：适配 DeepSeek Harness（DSH）`0.4.1-alpha.1`；不声明 DSH 版本兼容范围，也不做版本白名单校验
+- **宿主面向**：适配 DeepSeek Harness（DSH）`0.4.1-alpha.2`；不声明 DSH 版本兼容范围，也不做版本白名单校验
 - **全栈多语言**：Web 设置中心与宿主侧提示、报错完整支持 **简体中文（`zh`）/ English（`en`）/ Русский（`ru`）**
 
 本包只做供应商接入：注册模型供应线路、凭据存储、模型目录、设置卡与额度展示。它不向 Agent 注册工具（Cline Pass 可选开启的 `cline_pass_*` 管理工具除外）、不改写提示词、不接管上下文压缩与缓存策略。
@@ -85,7 +85,8 @@
 ### 2. 每条线路各自的网络代理与网页抓取
 
 - **每条线路各配各的代理**：线路设置卡里的「网络代理」支持系统代理自动检测、自定义代理与直连，只影响该线路的对话、OAuth 登录与续期、额度查询和目录拉取。回环地址永远直连；「不使用代理的主机」是全局共用的一份列表，与 `NO_PROXY`（进程环境 / `$DSH_HOME/.env`）合并生效。
-- **Codex 搜索与 `fake-ip` 友好的 `web_fetch`**：可以把 DSH 搜索切换为 ChatGPT 订阅侧的 Codex 搜索；在 Clash / Mihomo 等开启 `fake-ip`（`198.18.0.0/15`）的代理环境下，`fetchProvider: auto` 会自动用插件抓取器接管 `web_fetch`，交由远端代理解析域名，解决内置抓取器因本地 DNS 固定而报 `WEB_BLOCKED_URL` 的问题。
+- **网页搜索与获取**：在 DSH 的「设置 → 网页搜索与获取」中，搜索和抓取可以分别选择 **ChatGPT subscription (Codex)**。搜索使用 ChatGPT 订阅额度，不支持图片搜索。只想使用代理抓取时，保留原有的搜索提供方即可。插件不会自动更改这两项选择。
+- **代理抓取**：启用 Clash / Mihomo 等工具的 `fake-ip`（`198.18.0.0/15`）后，如果 DSH 内置抓取器因本地 DNS 校验报 `WEB_BLOCKED_URL`，可以选用本插件的抓取提供方并配置 ChatGPT 线路代理，让代理远端解析域名。仅支持公开的 HTTP(S) 地址。
 
 ### 3. 上下文预算与流可靠性
 
@@ -141,7 +142,7 @@
 
 - **操作系统**：Windows（需内置 PowerShell 以支持 CurrentUser DPAPI）、macOS 或 Linux
 - **运行时**：Node.js **≥ 22.19**（内置 `undici` 8 的下限，已写入 `package.json` 的 `engines`；建议 24 LTS）与 npm
-- **宿主版本**：适配最新 DeepSeek Harness（DSH）**`0.4.1-alpha.1`**。本项目不声明 DSH 版本兼容范围，不设置 `engines.dsh`，`@deepseek-ai/dsh-*` 的 peer 声明保持 `*`，也不做宿主版本白名单校验；不承诺旧版本兼容。
+- **宿主版本**：适配最新 DeepSeek Harness（DSH）**`0.4.1-alpha.2`**。本项目不声明 DSH 版本兼容范围，不设置 `engines.dsh`，`@deepseek-ai/dsh-*` 的 peer 声明保持 `*`，也不做宿主版本白名单校验；不承诺旧版本兼容。
 
 ---
 
@@ -206,7 +207,6 @@ npx @deepseek-ai/dsh plugin --profile web add "link:C:\absolute\path\to\dsh-mult
 | 配置键 | 默认值 | 生效时机 | 作用简述 |
 | --- | --- | --- | --- |
 | `poolStorage` | `'keyring'` | 重载插件（设置卡切换即时生效） | 号池存储：`keyring`（系统密钥环）或 `credentials`（DSH 凭据库，服务器推荐） |
-| `fetchProvider` | `'auto'` | 重载插件 | `web_fetch` 策略：`auto`（有代理或 Codex 搜索时插件接管）/ `plugin` / `dsh` |
 | `fetchMaxBodyChars` | 见 `fetch-configuration.ts` | 重载插件 | 插件抓取器解码后的字符上限 |
 | `fetchMaxResponseBytes` | 见 `fetch-configuration.ts` | 重载插件 | 插件抓取器响应的字节上限 |
 | `cacheAffinity` | `true` | 热生效 | 号池轮换时优先选前缀缓存仍热、且剩余额度不低于 20% 的账号 |
