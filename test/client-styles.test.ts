@@ -182,6 +182,8 @@ describe('provider hub overview styles', () => {
     expect(ruleBody(css, '.dsh-mcl')).toContain('width:100%')
     expect(css).toContain('.dsh-mcl-footer{')
     expect(css).toContain('.dsh-mcl-searchbox{')
+    expect(css).toContain('svg[data-brand-color] .dsh-mbrand-color:not(.dsh-mbrand-mono){display:block}')
+    expect(css).toContain('svg[data-brand-color] .dsh-mbrand-mono:not(.dsh-mbrand-color){display:none}')
   })
 
   it('drops the replaced chip rules from the line sheets that still carried them', () => {

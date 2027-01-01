@@ -57,6 +57,8 @@ const CSS = `
 :is(.dsh-mcl,.dsha-context-identity) .dsh-mbrand-mono:not(.dsh-mbrand-color){display:none}
 body[data-ds-dark-theme] :is(.dsh-mcl,.dsha-context-identity) .dsh-mbrand-color:not(.dsh-mbrand-mono){display:none}
 body[data-ds-dark-theme] :is(.dsh-mcl,.dsha-context-identity) .dsh-mbrand-mono:not(.dsh-mbrand-color){display:block}
+body[data-ds-dark-theme] :is(.dsh-mcl,.dsha-context-identity) svg[data-brand-color] .dsh-mbrand-color:not(.dsh-mbrand-mono){display:block}
+body[data-ds-dark-theme] :is(.dsh-mcl,.dsha-context-identity) svg[data-brand-color] .dsh-mbrand-mono:not(.dsh-mbrand-color){display:none}
 @media(max-width:560px){.dsh-mcl{width:100%}}
 `
 

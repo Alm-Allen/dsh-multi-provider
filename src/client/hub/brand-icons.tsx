@@ -10,6 +10,7 @@
  */
 
 import { BRAND_MARKS, type BrandMarkKey, type BrandMarkSvg } from './brand-svg.ts'
+import { BRAND_COLOR_OVERRIDES } from './brand-color-overrides.ts'
 import { MODEL_BRAND_RULES } from './model-brand-rules.ts'
 import { PROVIDER_LOGOS } from './provider-logo-assets.ts'
 import { WORKBUDDY_LOGO_SRC } from './workbuddy-logo.ts'
@@ -125,7 +126,18 @@ export type ProviderMarkKey = BrandMarkKey | 'glm' | 'step-code' | 'cline-pass' 
 const LOCAL_MARKS: Record<string, BrandMarkSvg> = { glm: GLM_MARK, 'step-code': STEP_CODE_MARK, 'cline-pass': CLINE_MARK, opendesign: OPENDESIGN_MARK, ollama: OLLAMA_MARK }
 
 function artworkOf(mark: ProviderMarkKey): BrandMarkSvg {
-  return mark in BRAND_MARKS ? BRAND_MARKS[mark as BrandMarkKey] : LOCAL_MARKS[mark]
+  return BRAND_COLOR_OVERRIDES[mark as BrandMarkKey] ?? (mark in BRAND_MARKS ? BRAND_MARKS[mark as BrandMarkKey] : LOCAL_MARKS[mark])
+}
+
+function hasColorArtwork(art: BrandMarkSvg): boolean {
+  for (const match of art.body.matchAll(/#([0-9a-f]{3,8})\b/gi)) {
+    let hex = match[1]!
+    if (hex.length === 3) hex = [...hex].map(char => char + char).join('')
+    if (hex.length < 6) continue
+    const channels = [0, 2, 4].map(index => Number.parseInt(hex.slice(index, index + 2), 16))
+    if (Math.max(...channels) - Math.min(...channels) > 20) return true
+  }
+  return false
 }
 
 /**
@@ -228,6 +240,7 @@ export function BrandMark({ mark, color, size = 22 }: { mark: ProviderMarkKey; c
     viewBox={art.viewBox}
     width={size}
     height={size}
+    data-brand-color={hasColorArtwork(art) ? 'true' : undefined}
     style={color === undefined ? undefined : { color }}
     dangerouslySetInnerHTML={{ __html: art.body }}
   />

@@ -88,6 +88,13 @@ describe('ModelChecklist', () => {
     expect(rows()[2]!.querySelector('svg')).not.toBeNull() // kimi
     // An unknown vendor gets no mark rather than a wrong one.
     expect(rows()[3]!.querySelector('svg')).toBeNull()
+    expect(rows()[1]!.querySelector('svg')?.getAttribute('data-brand-color')).toBe('true') // claude has color art
+    expect(rows()[0]!.querySelector('svg')?.getAttribute('data-brand-color')).toBeNull() // openai is monochrome
+  })
+
+  it('uses the colored artwork override for brands whose default mark has only currentColor', async () => {
+    await render({ items: [{ id: 'longcat-1', name: 'LongCat', enabled: true }] })
+    expect(rows()[0]!.querySelector('svg')?.innerHTML).toContain('#29E154')
   })
 
   it('renders the DSH-style grouped surface with all vendor sections visible at once', async () => {
