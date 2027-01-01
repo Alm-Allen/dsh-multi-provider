@@ -18,6 +18,12 @@ describe('createCodexFetchProvider', () => {
     expect(await make(12, 2).fetch({ url: 'https://example.com' })).toMatchObject({ body: { content: '你好' }, truncated: true })
   })
 
+  it('identifies the optional provider for the native picker', () => {
+    const provider = createCodexFetchProvider()
+    expect(provider.title).toBe('ChatGPT subscription (Codex)')
+    expect(provider.description).toMatchObject({ en: expect.stringContaining('ChatGPT'), zh: expect.stringContaining('ChatGPT') })
+  })
+
   it('fetches and decodes HTML content', async () => {
     const fetchFn = vi.fn(async () => new Response('<html><body><h1>Hello World</h1></body></html>', {
       status: 200,

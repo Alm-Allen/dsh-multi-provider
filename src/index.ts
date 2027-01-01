@@ -7,7 +7,6 @@ import type {} from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-web'
 import type {} from '@deepseek-ai/dsh-settings'
-import type {} from '@deepseek-ai/cordis-plugin-loader'
 import { CodexChatGptAdapter, PROVIDER_ID } from './host/adapter.ts'
 import { ManualRemoteCompaction } from './host/common/manual-remote-compaction.ts'
 import { loadCodexCatalog } from './host/codex-catalog.ts'
@@ -34,8 +33,6 @@ import { registerHubOverviewRoutes, type HubSummarySource } from './host/hub-ove
 import { registerRoutes } from './host/routes.ts'
 import { CODEX_MODEL_CATALOG } from './shared/model-catalog.ts'
 import { createPlatformTokenStore } from './host/platform-token-store.ts'
-import { SearchProviderSwitcher } from './host/search-provider-switcher.ts'
-import { startWebProviderReconciler } from './host/web-provider-reconciler.ts'
 import { UsageService } from './host/usage-service.ts'
 import { configurePoolStorage } from './host/common/pool-storage.ts'
 import { PoolStorageSettings } from './host/common/pool-storage-settings.ts'
@@ -313,9 +310,6 @@ export interface Config {
   idleCacheWarmupMinTokens?: Volatile<number>
   /** 部署级缓存语义覆盖；非 volatile，修改后重载插件。 */
   promptCacheOverrides?: Record<string, PromptCacheOverride>
-  /** Independent web fetch selection; auto preserves proxy/search-driven selection.
-   * Plugin mode uses the plugin destination policy, not DSH DNS pinning, even without a proxy. */
-  fetchProvider?: 'auto' | 'plugin' | 'dsh'
   /** Plugin fetch decoded character limit (positive safe integer); the DSH tool may truncate again. */
   fetchMaxBodyChars?: number
   /** Plugin fetch response byte limit (positive safe integer). */
@@ -364,9 +358,6 @@ export interface Config {
  * 手写活引用不会被误认为合法部署配置。
  */
 export interface ConfigInput {
-  /** Independent web fetch selection; auto preserves proxy/search-driven selection.
-   * Plugin mode uses the plugin destination policy, not DSH DNS pinning, even without a proxy. */
-  fetchProvider?: 'auto' | 'plugin' | 'dsh'
   /** Plugin fetch decoded character limit (positive safe integer); the DSH tool may truncate again. */
   fetchMaxBodyChars?: number
   /** Plugin fetch response byte limit (positive safe integer). */
@@ -402,7 +393,6 @@ export interface ConfigInput {
 }
 
 export const Config: z<ConfigInput, Config> = z.object({
-  fetchProvider: z.union([z.const('auto'), z.const('plugin'), z.const('dsh')]).default('auto'),
   fetchMaxBodyChars: z.number().min(1).max(Number.MAX_SAFE_INTEGER).step(1).default(DEFAULT_FETCH_MAX_BODY_CHARS),
   fetchMaxResponseBytes: z.number().min(1).max(Number.MAX_SAFE_INTEGER).step(1).default(DEFAULT_FETCH_MAX_RESPONSE_BYTES),
   // 多账号轮换与缓存亲和的取舍：热账号能直接继承前缀，额度更足的账号能让会话跑得
@@ -440,7 +430,7 @@ export const Config: z<ConfigInput, Config> = z.object({
     .description('在本插件自有线路上跳过自动会话标题的额外一次模型请求（不触达模型、零消耗），标题改用首条消息的确定性回退标题；默认开启。'),
 })
 
-export const inject = ['webServer', 'llm', 'attachments', 'tools', 'settings', 'loader']
+export const inject = ['webServer', 'llm', 'attachments', 'tools', 'settings']
 
 export function apply(ctx: Context, pluginConfig: Config = {}): void {
   const promptCacheOverrides = parsePromptCacheOverrides(pluginConfig.promptCacheOverrides)
@@ -1499,56 +1489,13 @@ export function apply(ctx: Context, pluginConfig: Config = {}): void {
         .catch(() => [])
     ))
 
-    const searchSwitcher = new SearchProviderSwitcher(ctx.loader)
-    // DSH's built-in fetch provider resolves and pins the addresses this machine's resolver
-    // returns, and it proxies only when the process environment names a proxy — the OS proxy this
-    // plugin reads is invisible to it. On a machine whose proxy tool answers DNS with its own
-    // fake-ip range (Clash/Mihomo's 198.18.0.0/15, the usual companion of a system proxy) that
-    // combination fails every `web_fetch` with WEB_BLOCKED_URL before the proxy is ever consulted.
-    // While this plugin has a proxy to route through, its own provider serves the tool instead:
-    // the proxy resolves the origin, exactly like a hop DSH routes through a proxy, and the
-    // provider still refuses non-public addresses a URL states outright. With no proxy configured
-    // the built-in provider keeps the tool, resolution pinning and all.
-    let lastFetchDiagnostic: string | undefined
-    // The selection must be computed from the STORED preferences, never from the
-    // shipped defaults. Those defaults are exactly what the `web` entry already
-    // holds (`deepseek-official` search, `http` fetch), so a pass that runs before
-    // the preferences document has hydrated is not merely stale: it agrees with
-    // the entry, returns `applied` without writing anything, and leaves DSH's own
-    // fetch provider in place with no later event to repair it. That is the state
-    // this machine was found in — the user had picked the Codex line and a proxy,
-    // every `web_fetch` still failed on the built-in provider's resolve-and-pin
-    // step, and the switcher kept reporting `applied` because nothing had ever
-    // asked it to look again.
-    const applyWebProviders = (): void => {
-      void preferences.hydrate().then(() => {
-        const current = preferences.status()
-        const pluginFetch = proxyManager.resolveActiveProxyUrl() !== null
-        return searchSwitcher.select(current.searchProvider, { pluginFetch, fetchProvider: fetchConfiguration.fetchProvider }).then(() => {
-          const status = searchSwitcher.status()
-          if (status.state === 'missing' || status.state === 'failed') return
-          const reason = fetchConfiguration.fetchProvider !== 'auto' ? 'explicit configuration'
-            : current.searchProvider === 'codex' ? 'Codex search selected'
-            : pluginFetch ? 'active proxy detected' : 'no proxy or Codex search'
-          const diagnostic = `${status.configuredFetchProvider ?? 'DSH default'} (mode=${fetchConfiguration.fetchProvider}; ${reason}; plugin limits=${fetchConfiguration.fetchMaxBodyChars} chars/${fetchConfiguration.fetchMaxResponseBytes} bytes)`
-          if (diagnostic !== lastFetchDiagnostic) {
-            lastFetchDiagnostic = diagnostic
-            ctx.logger.info(`[dsh-multi-provider] Web fetch provider configured: ${diagnostic}`)
-          }
-        })
-      }).catch(error => {
-        ctx.logger.warn(`[dsh-multi-provider] Web provider selection could not be applied: ${error instanceof Error ? error.message : String(error)}`)
-      })
-    }
-
-
     // Each provider's own "is there a local sign-in to reuse?" answer is its
     // own reader's business: the ChatGPT line stats the Codex CLI credential on
     // its own /status, and the Claude line answers the same question on its own
     // route. Nothing aggregates them here, so no collaborator is threaded through
     // this wiring just to produce a row of stats about someone else's file.
     const disposeRoutes = registerRoutes(
-      ctx, oauth, usage, preferences, proxyManager, searchSwitcher, codexAccountPool, fetchConfiguration,
+      ctx, oauth, usage, preferences, proxyManager, codexAccountPool,
       // The one mutable deployment choice this table owns; the object is the
       // writer, so the route cannot store a mode without invalidating the pools.
       { storage: poolStorageSettings, version: codexClientVersion })
@@ -2073,7 +2020,7 @@ export function apply(ctx: Context, pluginConfig: Config = {}): void {
     const disposeHubOverview = registerHubOverviewRoutes(ctx, hubSources)
     const disposeAdapter = ctx.llm.registerAdapter([PROVIDER_ID], adapter)
 
-    // Rebind providers when web reloads without resetting the saved default provider selection.
+    // DSH's Web settings choose between the registered providers; this plugin never rewrites the `web` entry.
     ctx.inject(['web'], ctx => {
       ctx.web.registerSearchProvider(createCodexSearchProvider(oauth, { fetchFn: proxyFetch }))
       ctx.web.registerFetchProvider(createCodexFetchProvider({
@@ -2081,49 +2028,9 @@ export function apply(ctx: Context, pluginConfig: Config = {}): void {
         maxBodyChars: fetchConfiguration.fetchMaxBodyChars,
         maxResponseBytes: fetchConfiguration.fetchMaxResponseBytes,
       }))
-      // Registering a provider is safe here; selecting one is not. A selection
-      // rewrites the `web` entry's config, which restarts it and unloads every
-      // entry that injects `web`. The profile composes as one loader update and
-      // the host audits that composition the moment it settles, so a restart
-      // started from this callback is read mid-unload and reported as
-      // "N entries did not activate", naming `web` and its consumers at
-      // `fiber state 5` (UNLOADING). Defer past that audit; readiness and every
-      // later preference or proxy change still reconcile the selection.
-      setTimeout(applyWebProviders, 0)
     })
-
-    // Any preference can change the selection: the search picker chooses the search backend, and
-    // the proxy settings decide whether this plugin's provider is the one that can reach the web.
-    // The selection re-reads the hydrated store, so the changed document is what
-    // it acts on whether or not the callback's own snapshot is threaded through.
-    const disposePreferenceWatch = preferences.watch(() => applyWebProviders())
-
-    // The launcher publishes readiness only after the full host tree has settled.
-    // Reconcile then as well as on service injection; neither timers nor a user
-    // preference toggle should be needed to repair a startup configuration race.
-    const appReady = ctx.get('appReady') as { onReady(listener: () => void): () => void } | undefined
-    const disposeReadyWatch = appReady?.onReady(() => applyWebProviders())
-
-    // A proxy that only becomes known after startup — the tool that provides it wasn't running yet,
-    // or the first detection failed — must re-select too, or the built-in provider keeps the tool
-    // for the rest of the process and every fetch it cannot reach fails.
-    const disposeProxyWatch = proxyManager.onSystemProxyDetected(() => {
-      applyWebProviders()
-    })
-
-    // Every trigger above is an event this plugin does not own the timing of, and
-    // a selection only holds for as long as the loader keeps the config it was
-    // written into. Re-check on a timer, which is the one trigger that needs no
-    // event at all: it repairs a write a later composition discarded, and it
-    // costs a loader scan when nothing drifted.
-    const disposeWebProviderReconciler = startWebProviderReconciler({ reconcile: () => applyWebProviders() })
 
     return () => {
-      searchSwitcher.dispose()
-      disposeReadyWatch?.()
-      disposeProxyWatch()
-      disposePreferenceWatch()
-      disposeWebProviderReconciler()
       disposeAdapter()
       disposeRoutes()
       disposeHubOverview()
@@ -2211,7 +2118,6 @@ export { dshHomeDir } from './host/common/home.ts'
 export { CodexChatGptAdapter } from './host/adapter.ts'
 export { createCodexSearchProvider } from './host/codex-search.ts'
 export { createCodexFetchProvider } from './host/codex-fetch.ts'
-export { SearchProviderSwitcher, type SearchProviderSwitcherStatus } from './host/search-provider-switcher.ts'
 export { ResponsesClient, parseResponsesStream } from './host/responses-client.ts'
 export { CodexClientVersionResolver } from './host/codex-client-version.ts'
 export { UsageService, mapCodexUsage, parseCodexUsage } from './host/usage-service.ts'

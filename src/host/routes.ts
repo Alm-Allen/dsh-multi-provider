@@ -6,7 +6,6 @@ import type {} from '@deepseek-ai/dsh-host-webserver'
 import { ROUTE_PREFIX } from '../compat.ts'
 import type {
   ApiEnvelope,
-  FetchConfigurationDto,
   LoginEventDto,
   PluginStatusDto,
   PublicErrorDto,
@@ -27,7 +26,6 @@ import { OAuthService, publicError } from './oauth-service.ts'
 import { PreferenceError, type SubscriptionPreferenceStore } from './preferences.ts'
 import type { PoolStorageSettings } from './common/pool-storage-settings.ts'
 import type { ProxyManager } from './proxy-manager.ts'
-import type { SearchProviderSwitcher } from './search-provider-switcher.ts'
 import { UsageService, UsageServiceError } from './usage-service.ts'
 import { CODEX_CLI_CREDENTIAL_SOURCE, codexCliCredentialPaths, codexCliCredentialPresence, readCodexCliCredentials } from './codex-adopt.ts'
 import type { CodexClientVersionResolver } from './codex-client-version.ts'
@@ -63,9 +61,7 @@ export function registerRoutes(
   usage: UsageService,
   preferences: SubscriptionPreferenceStore,
   proxyManager?: ProxyManager,
-  searchSwitcher?: SearchProviderSwitcher,
   accountPool?: CodexAccountPool,
-  fetchConfiguration?: FetchConfigurationDto,
   adopt?: RouteAdoptOptions,
 ): () => void {
   // Resolved once per registration rather than per request, so every request of
@@ -106,8 +102,6 @@ export function registerRoutes(
         activeProxies: proxyManager === undefined
           ? undefined
           : Object.fromEntries(LINE_PROXY_PROVIDER_IDS.map((line) => [line, maskProxyUrl(proxyManager.resolveActiveProxyUrl(line))])),
-        switcher: searchSwitcher?.status() ?? null,
-        fetchConfiguration,
       } })
       return
     }
@@ -503,10 +497,6 @@ function readPreferencesUpdate(value: Record<string, unknown>, current: ReturnTy
   if ('reasoningSummary' in value) {
     if (value.reasoningSummary !== null && !isCodexReasoningSummary(value.reasoningSummary)) throw new PreferenceError('reasoningSummary must be null, auto, concise, detailed, or none.')
     patch.reasoningSummary = value.reasoningSummary
-  }
-  if ('searchProvider' in value) {
-    if (value.searchProvider !== 'dsh' && value.searchProvider !== 'codex') throw new PreferenceError('searchProvider must be dsh or codex.')
-    patch.searchProvider = value.searchProvider
   }
   if (value.compactionThresholdPercent !== undefined) {
     if (value.compactionThresholdPercent !== null && !isCompactionThresholdPercent(value.compactionThresholdPercent)) {

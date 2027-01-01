@@ -13,6 +13,9 @@ describe('createCodexSearchProvider', () => {
     }), { status: 200, headers: { 'content-type': 'application/json' } }))
 
     const provider = createCodexSearchProvider(oauth, { fetchFn: fetchFn as never })
+    expect(provider.title).toBe('ChatGPT subscription (Codex)')
+    expect(provider.description).toMatchObject({ en: expect.stringContaining('ChatGPT'), zh: expect.stringContaining('ChatGPT') })
+    expect(provider.searchImages).toBeUndefined()
     const result = await provider.search({ query: 'test query' })
 
     expect(result.content).toBe('Search summary for query')

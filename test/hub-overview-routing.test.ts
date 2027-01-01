@@ -69,7 +69,6 @@ async function mount(): Promise<string> {
       outputVerbosity: null,
       reasoningSummary: null,
       visibleModelIds: ['gpt-5.6-sol'],
-      searchProvider: 'dsh',
       contextWindowOverrides: {},
       proxyMode: 'auto',
       customProxyUrl: null,

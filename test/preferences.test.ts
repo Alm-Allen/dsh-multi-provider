@@ -260,13 +260,21 @@ describe('subscription preferences', () => {
     await fsp.writeFile(preferencesPath(), '{ half written', 'utf8')
     const unparsable = registerPreferenceStore(undefined)
     await unparsable.hydrate()
-    expect(unparsable.status()).toMatchObject({ enabled: true, fastMode: false, searchProvider: 'dsh' })
+    expect(unparsable.status()).toMatchObject({ enabled: true, fastMode: false })
 
     await fsp.writeFile(preferencesPath(), JSON.stringify({ contextWindowOverrides: { 'gpt-6-astra': 872_001 } }), 'utf8')
     const rejected = registerPreferenceStore(undefined)
     await rejected.hydrate()
     expect(rejected.status().contextWindowOverrides).toEqual({})
     expect(rejected.status().visibleModelIds).toContain('gpt-6-astra')
+  })
+
+  it('loads a document with the retired searchProvider preference without failing', async () => {
+    await fsp.mkdir(path.dirname(preferencesPath()), { recursive: true })
+    await fsp.writeFile(preferencesPath(), JSON.stringify({ fastMode: true, searchProvider: 'codex' }), 'utf8')
+    const store = registerPreferenceStore(undefined)
+    await expect(store.hydrate()).resolves.toBeUndefined()
+    expect(store.status().fastMode).toBe(true)
   })
 
   it('hydrates every provider preference fallback from its settings file', async () => {

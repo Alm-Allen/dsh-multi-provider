@@ -14,7 +14,7 @@
  * ## 依赖声明
  *
  * `package.json` 里它同时出现在 `peerDependencies`（`*`，表示随宿主提供）和
- * `devDependencies`（当前编译基线 `0.4.1-alpha.1`）。运行时不从这里取任何东西。
+ * `devDependencies`（当前编译基线 `0.4.1-alpha.2`）。运行时不从这里取任何东西。
  *
  * DSH 0.4.0-alpha.2 起服务定义拆到 `@deepseek-ai/dsh-client-commands`，
  * `@deepseek-ai/dsh-client-ui-commands` 继续再导出类型；`ctx.commandUi.popupFor(scope)`

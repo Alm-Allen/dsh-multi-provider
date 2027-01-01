@@ -11,12 +11,9 @@ import {
   DEFAULT_PREFERENCES,
   LINE_PROXY_PROVIDER_IDS,
   PREFERENCES_NAMESPACE,
-  SEARCH_PROVIDER_CODEX,
-  SEARCH_PROVIDER_DSH,
   isCodexOutputVerbosity,
   isCodexReasoningSummary,
   isProxyMode,
-  isSearchProviderPreference,
   normalizeNoProxyList,
   normalizeLineProxyUrl,
   mergeLineProxies,
@@ -69,10 +66,6 @@ export function registerPreferenceStore(settings?: unknown): PreferenceStoreHand
     // schema 默认值也会替换显式 null，而 null 表示跟随 provider
     reasoningSummary: z.union([z.const('auto'), z.const('concise'), z.const('detailed'), z.const('none'), z.const(null)]),
     visibleModelIds: z.array(z.string()).default(DEFAULT_PREFERENCES.visibleModelIds),
-    searchProvider: z.union([
-      z.const(SEARCH_PROVIDER_DSH),
-      z.const(SEARCH_PROVIDER_CODEX),
-    ]).default(DEFAULT_PREFERENCES.searchProvider),
     contextWindowOverrides,
     compactionThresholdPercent: z.union([z.number().step(1).min(1).max(100), z.const(null)]).default(null),
     proxyMode: z.union([z.const('auto'), z.const('custom'), z.const('direct')]).default(DEFAULT_PREFERENCES.proxyMode),
@@ -191,10 +184,6 @@ class SettingsPreferenceStore implements PreferenceStoreHandle {
     if (patch.visibleModelIds !== undefined) {
       if (!patch.visibleModelIds.every(isCodexModelId)) throw new PreferenceError('Unsupported Codex model.')
       normalized.visibleModelIds = [...new Set(patch.visibleModelIds)]
-    }
-    if (patch.searchProvider !== undefined) {
-      if (!isSearchProviderPreference(patch.searchProvider)) throw new PreferenceError('Unsupported search provider preference.')
-      normalized.searchProvider = patch.searchProvider
     }
     if (patch.compactionThresholdPercent !== undefined) {
       if (patch.compactionThresholdPercent !== null && !isCompactionThresholdPercent(patch.compactionThresholdPercent)) {

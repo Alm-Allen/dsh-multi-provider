@@ -68,18 +68,11 @@ export interface PoolStorageDto {
 export type PoolStorageUnavailableReason = 'keyring-unreachable' | 'no-credentials-service' | 'store-unreadable'
 
 export interface FetchConfigurationDto {
-  fetchProvider: 'auto' | 'plugin' | 'dsh'
   fetchMaxBodyChars: number
   fetchMaxResponseBytes: number
 }
 
 export interface PluginStatusDto {
-  fetchConfiguration?: FetchConfigurationDto
-  switcher?: {
-    state: 'idle' | 'applying' | 'applied' | 'missing' | 'failed'
-    configuredSearchProvider: string | null
-    configuredFetchProvider: string | null
-  } | null
   authenticated: boolean
   account: SanitizedAccountDto | null
   storage: CredentialStorageDto
@@ -158,7 +151,6 @@ export interface PluginStatusDto {
 
 export type OAuthStatusDto = Omit<PluginStatusDto, 'quota' | 'preferences'>
 
-export type SearchProviderPreference = 'dsh' | 'codex'
 export type CodexOutputVerbosity = 'low' | 'medium' | 'high'
 export type CodexReasoningSummary = 'auto' | 'concise' | 'detailed' | 'none'
 
@@ -245,7 +237,6 @@ export interface SubscriptionPreferencesDto {
   outputVerbosity: CodexOutputVerbosity | null
   reasoningSummary: CodexReasoningSummary | null
   visibleModelIds: string[]
-  searchProvider: SearchProviderPreference
   contextWindowOverrides: CodexContextWindowOverridesDto
   compactionThresholdPercent?: number | null
   proxyMode: ProxyMode
@@ -279,7 +270,6 @@ export interface SubscriptionPreferencesUpdateDto {
   outputVerbosity?: CodexOutputVerbosity | null
   reasoningSummary?: CodexReasoningSummary | null
   visibleModelIds?: string[]
-  searchProvider?: SearchProviderPreference
   contextWindowOverrides?: CodexContextWindowOverridesUpdateDto
   compactionThresholdPercent?: number | null
   proxyMode?: ProxyMode

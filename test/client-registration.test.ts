@@ -68,7 +68,6 @@ describe('client registration', () => {
       outputVerbosity: null,
       reasoningSummary: null,
       visibleModelIds: preferences.visibleModelIds,
-      searchProvider: 'dsh',
       contextWindowOverrides: preferences.contextWindowOverrides,
       proxyMode: 'auto',
       customProxyUrl: null,
@@ -552,8 +551,7 @@ describe('client registration', () => {
           outputVerbosity: null,
           reasoningSummary: null,
           visibleModelIds: ['gpt-5.6-sol'],
-          searchProvider: 'dsh',
-          contextWindowOverrides: {},
+            contextWindowOverrides: {},
           writable: true,
         },
       } })

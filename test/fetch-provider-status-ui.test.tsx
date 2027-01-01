@@ -1,9 +1,8 @@
 // @vitest-environment jsdom
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
-import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { CodexSubscriptionSection, FetchProviderStatusCard } from '../src/client/CodexSubscriptionSection.tsx'
+import { CodexSubscriptionSection } from '../src/client/CodexSubscriptionSection.tsx'
 import { LineProxySection } from '../src/client/common/LineProxySection.tsx'
 import { zh } from '../src/client/locales.ts'
 
@@ -14,128 +13,7 @@ declare global {
 
 const t = ((key: keyof typeof zh) => zh[key]) as never
 
-/** A host that reports the full fetch diagnostics, as the current route does. */
-const fullStatus = (overrides: Record<string, unknown> = {}): unknown => ({
-  switcher: {
-    state: 'applied',
-    configuredSearchProvider: 'deepseek-official',
-    configuredFetchProvider: 'codex-subscription',
-  },
-  fetchConfiguration: {
-    fetchProvider: 'auto',
-    fetchMaxBodyChars: 100_000,
-    fetchMaxResponseBytes: 2_097_152,
-  },
-  ...overrides,
-})
-
-describe('fetch provider status card', () => {
-  it('shows the configured provider, switcher state, mode and plugin limits the host reported', () => {
-    const html = renderToStaticMarkup(<FetchProviderStatusCard status={fullStatus() as never} t={t} />)
-    expect(html).toContain(zh.fetchStatus)
-    expect(html).toContain('codex-subscription')
-    expect(html).toContain(zh.switcherStateApplied)
-    expect(html).toContain('auto')
-    expect(html).toContain('100000')
-    expect(html).toContain('2097152')
-    expect(html).toContain(zh.fetchConfigSource)
-    expect(html).toContain('data-fetch-status="applied"')
-  })
-
-  it('translates every switcher state rather than showing the raw enum', () => {
-    for (const [state, label] of [
-      ['idle', zh.switcherStateIdle],
-      ['applying', zh.switcherStateApplying],
-      ['applied', zh.switcherStateApplied],
-      ['missing', zh.switcherStateMissing],
-      ['failed', zh.switcherStateFailed],
-    ] as const) {
-      const html = renderToStaticMarkup(<FetchProviderStatusCard status={fullStatus({
-        switcher: { state, configuredSearchProvider: null, configuredFetchProvider: null },
-      }) as never} t={t} />)
-      expect(html).toContain(label)
-      expect(html).toContain(`data-fetch-status="${state}"`)
-    }
-  })
-
-  /**
-   * The load-bearing distinction: a reported `null` is the host saying it pinned
-   * no provider, while no `switcher` at all means the host said nothing. The
-   * second must not borrow the first's label.
-   */
-  it('reads a reported null provider as the DSH default and an absent switcher as unknown', () => {
-    const reported = renderToStaticMarkup(<FetchProviderStatusCard status={fullStatus({
-      switcher: { state: 'idle', configuredSearchProvider: null, configuredFetchProvider: null },
-    }) as never} t={t} />)
-    expect(reported).toContain(zh.fetchProviderDshDefault)
-    expect(reported).not.toContain('codex-subscription')
-
-    const absent = renderToStaticMarkup(<FetchProviderStatusCard status={{ fetchConfiguration: { fetchProvider: 'auto', fetchMaxBodyChars: 100_000, fetchMaxResponseBytes: 2_097_152 } } as never} t={t} />)
-    expect(absent).not.toContain(zh.fetchConfiguredProvider)
-    expect(absent).not.toContain(zh.fetchProviderDshDefault)
-    expect(absent).not.toContain(zh.switcherState)
-    // The mode it did report is still shown.
-    expect(absent).toContain(zh.fetchModeAuto)
-
-    const nullSwitcher = renderToStaticMarkup(<FetchProviderStatusCard status={fullStatus({ switcher: null }) as never} t={t} />)
-    expect(nullSwitcher).not.toContain(zh.fetchConfiguredProvider)
-    expect(nullSwitcher).toContain(zh.fetchModeAuto)
-  })
-
-  it('flags the limits as plugin-fetch-only for auto and dsh alike', () => {
-    for (const mode of ['auto', 'dsh'] as const) {
-      const html = renderToStaticMarkup(<FetchProviderStatusCard status={fullStatus({
-        fetchConfiguration: { fetchProvider: mode, fetchMaxBodyChars: 100_000, fetchMaxResponseBytes: 2_097_152 },
-      }) as never} t={t} />)
-      expect(html).toContain(zh.fetchLimitsInactive)
-      expect(html).toContain('100000')
-    }
-    const plugin = renderToStaticMarkup(<FetchProviderStatusCard status={fullStatus({
-      fetchConfiguration: { fetchProvider: 'plugin', fetchMaxBodyChars: 100_000, fetchMaxResponseBytes: 2_097_152 },
-    }) as never} t={t} />)
-    expect(plugin).not.toContain(zh.fetchLimitsInactive)
-  })
-
-  it('never prints a proxy URL, even when the status carries one', () => {
-    const html = renderToStaticMarkup(<FetchProviderStatusCard status={fullStatus({
-      detectedProxy: 'http://127.0.0.1:7890',
-      activeProxy: 'http://user:secret@127.0.0.1:7890',
-    }) as never} t={t} />)
-    expect(html).not.toContain('127.0.0.1')
-    expect(html).not.toContain('http')
-  })
-
-  it('drops rows a host could not have meant, and renders nothing at all without either block', () => {
-    const garbage = renderToStaticMarkup(<FetchProviderStatusCard status={{
-      switcher: { state: 'weird', configuredFetchProvider: '' },
-      fetchConfiguration: { fetchProvider: 'nope', fetchMaxBodyChars: 0, fetchMaxResponseBytes: 1.5 },
-    } as never} t={t} />)
-    expect(garbage).not.toContain(zh.switcherState)
-    expect(garbage).toContain(zh.fetchProviderDshDefault)
-    expect(garbage).not.toContain(zh.fetchMode)
-    expect(garbage).not.toContain(zh.fetchMaxBodyChars)
-
-    // A host predating the feature sends neither block: no card, no crash.
-    expect(renderToStaticMarkup(<FetchProviderStatusCard status={{} as never} t={t} />)).toBe('')
-    expect(renderToStaticMarkup(<FetchProviderStatusCard status={null} t={t} />)).toBe('')
-    expect(renderToStaticMarkup(<FetchProviderStatusCard status={undefined} t={t} />)).toBe('')
-  })
-})
-
-describe('search source wording', () => {
-  it('names the setting the search source and points at the auto fetch mode', () => {
-    expect(zh.searchProvider).toBe('搜索来源')
-    expect(zh.searchProvider).not.toContain('抓取')
-    expect(zh.searchProviderHint).toContain('auto')
-    expect(zh.searchProviderHint).toContain('跟随')
-  })
-})
-
-/**
- * Mount the tab over a fake host, the way the settings page does, so the card is
- * checked in its real place: after the search-source selector it belongs to.
- */
-async function mountSection(status: Record<string, unknown>): Promise<{ container: HTMLElement; teardown: () => Promise<void> }> {
+async function mountSection(status: Record<string, unknown> = {}): Promise<{ container: HTMLElement; teardown: () => Promise<void> }> {
   const originalActEnvironment = globalThis.IS_REACT_ACT_ENVIRONMENT
   const originalFetch = globalThis.fetch
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
@@ -150,7 +28,6 @@ async function mountSection(status: Record<string, unknown>): Promise<{ containe
       outputVerbosity: null,
       reasoningSummary: null,
       visibleModelIds: ['gpt-5.6-sol'],
-      searchProvider: 'dsh',
       contextWindowOverrides: {},
       proxyMode: 'auto',
       customProxyUrl: null,
@@ -174,6 +51,25 @@ async function mountSection(status: Record<string, unknown>): Promise<{ containe
     },
   }
 }
+
+describe('removed web provider controls', () => {
+  it('does not render a search-provider selector or fetch diagnostics in the settings tab', async () => {
+    const harness = await mountSection({
+      switcher: { state: 'applied', configuredSearchProvider: 'web-search-free', configuredFetchProvider: 'web-search-free' },
+      fetchConfiguration: { fetchMaxBodyChars: 100_000, fetchMaxResponseBytes: 2_097_152 },
+    })
+    try {
+      const { container } = harness
+      expect(container.querySelector('.dsh-codex-segments')).toBeNull()
+      expect(container.querySelector('[data-fetch-status]')).toBeNull()
+      expect(container.textContent).not.toContain('搜索来源')
+      expect(container.textContent).not.toContain('抓取来源')
+      expect(container.textContent).toContain(zh.outputVerbosity)
+    } finally {
+      await harness.teardown()
+    }
+  })
+})
 
 describe('per-line proxy card', () => {
   it('renders the three modes and saves only the line it belongs to', async () => {
@@ -244,7 +140,7 @@ describe('proxy bypass card', () => {
   })
 
   it('offers the bypass list in the proxy section and saves the typed list', async () => {
-    const harness = await mountSection({})
+    const harness = await mountSection()
     try {
       const { container } = harness
       const input = container.querySelector('#codex-chatgpt-no-proxy') as HTMLInputElement | null
@@ -253,14 +149,12 @@ describe('proxy bypass card', () => {
       expect(input!.getAttribute('placeholder')).toBe(zh.noProxyPlaceholder)
       expect(container.textContent).toContain(zh.noProxyHint)
 
-      // Saving posts the raw draft; the host canonicalizes and the answer is
-      // what the field then shows.
       const calls: Array<{ url: string; body: unknown }> = []
       const answering = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         calls.push({ url: String(input), body: init?.body === undefined ? undefined : JSON.parse(String(init.body)) })
         return Response.json({ ok: true, value: {
           fastMode: false, outputVerbosity: null, reasoningSummary: null,
-          visibleModelIds: ['gpt-5.6-sol'], searchProvider: 'dsh', contextWindowOverrides: {},
+          visibleModelIds: ['gpt-5.6-sol'], contextWindowOverrides: {},
           proxyMode: 'auto', customProxyUrl: null, noProxy: 'copilot.tencent.com', lineProxies: {}, writable: true,
         } })
       })
@@ -279,37 +173,6 @@ describe('proxy bypass card', () => {
       expect(posted?.body).toEqual({ noProxy: 'copilot.tencent.com' })
       const field = container.querySelector('#codex-chatgpt-no-proxy') as HTMLInputElement
       expect(field.value).toBe('copilot.tencent.com')
-    } finally {
-      await harness.teardown()
-    }
-  })
-})
-
-describe('fetch status in the settings tab', () => {
-  it('renders below the search source selector when the host reports the blocks', async () => {
-    const harness = await mountSection(fullStatus() as Record<string, unknown>)
-    try {
-      const { container } = harness
-      const card = container.querySelector('[data-fetch-status]')
-      expect(card).not.toBeNull()
-      const groups = container.querySelector('.dsh-codex-segments')
-      expect(groups).not.toBeNull()
-      expect(groups!.compareDocumentPosition(card!) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
-      expect(container.textContent).toContain('codex-subscription')
-      expect(container.textContent).toContain(zh.switcherStateApplied)
-      expect(container.textContent).toContain('2097152')
-    } finally {
-      await harness.teardown()
-    }
-  })
-
-  it('still renders the whole tab on a host that reports neither block', async () => {
-    const harness = await mountSection({})
-    try {
-      const { container } = harness
-      expect(container.querySelector('[data-fetch-status]')).toBeNull()
-      expect(container.textContent).toContain(zh.searchProvider)
-      expect(container.querySelector('.dsh-codex-segments')).not.toBeNull()
     } finally {
       await harness.teardown()
     }

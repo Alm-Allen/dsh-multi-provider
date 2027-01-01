@@ -29,6 +29,12 @@ export function createCodexSearchProvider(
 
   return {
     id: CODEX_SEARCH_PROVIDER_ID,
+    title: 'ChatGPT subscription (Codex)',
+    description: {
+      en: 'Searches through the ChatGPT subscription account and its quota. Does not support image search.',
+      zh: '通过 ChatGPT 订阅账号和额度搜索，不支持图片搜索。',
+      ru: 'Поиск через аккаунт подписки ChatGPT и его квоту. Не поддерживает поиск изображений.',
+    },
     available: () => true,
     async search(request: WebSearchRequest, signal?: AbortSignal): Promise<WebSearchResult> {
       const query = request.query.trim()

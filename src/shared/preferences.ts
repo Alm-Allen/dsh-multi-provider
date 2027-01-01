@@ -7,7 +7,6 @@ import type {
   LineProxiesDto,
   LineProxyProviderId,
   ProxyMode,
-  SearchProviderPreference,
   SubscriptionPreferencesDto,
 } from './contracts.ts'
 
@@ -25,7 +24,6 @@ export const DEFAULT_PREFERENCES: Omit<SubscriptionPreferencesDto, 'writable'> =
   outputVerbosity: null,
   reasoningSummary: 'auto',
   visibleModelIds: [...DEFAULT_VISIBLE_CODEX_MODEL_IDS],
-  searchProvider: 'dsh',
   // Empty until the user overrides one: an absent key means "use the catalog
   // default", so a restored default stores nothing at all.
   contextWindowOverrides: {},
@@ -38,13 +36,6 @@ export const DEFAULT_PREFERENCES: Omit<SubscriptionPreferencesDto, 'writable'> =
   // No per-line choice until one is made: an absent entry reads as `auto` so a
   // fresh install keeps following the machine's system proxy.
   lineProxies: {},
-}
-
-export const SEARCH_PROVIDER_DSH: SearchProviderPreference = 'dsh'
-export const SEARCH_PROVIDER_CODEX: SearchProviderPreference = 'codex'
-
-export function isSearchProviderPreference(value: unknown): value is SearchProviderPreference {
-  return value === SEARCH_PROVIDER_DSH || value === SEARCH_PROVIDER_CODEX
 }
 
 export function isCodexOutputVerbosity(value: unknown): value is CodexOutputVerbosity {

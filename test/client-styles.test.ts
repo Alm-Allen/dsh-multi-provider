@@ -311,14 +311,15 @@ describe('client stylesheet installation', () => {
 
     // A plugin fiber restart (config change, dependency reload) mounts a new
     // fiber while the old one is still tearing down asynchronously.
-    const fiber = await root.plugin(plugin)
+    const fiber = root.plugin(plugin)
+    await fiber
     await Promise.resolve()
     expect(tags()).toHaveLength(1)
 
     // The old fiber is disposed only after the new one already ran its apply —
     // the window where the previous installer's `element.remove()` disposer
     // deleted the only copy and every later install kept deduping to a no-op.
-    fiber.dispose()
+    await fiber.dispose()
     await new Promise((resolve) => setTimeout(resolve, 0))
     expect(tags()).toHaveLength(1)
     expect(tags()[0]!.textContent).toContain('.dsh-codex-page')
@@ -330,17 +331,18 @@ describe('client stylesheet installation', () => {
     // Model the previous installer verbatim: the first fiber owned the element
     // and removed it on unload, while a second fiber's install deduped to a
     // no-op disposer.
-    const owning = await root.plugin({
+    const owning = root.plugin({
       apply: () => {
         installStyles()
         return () => document.querySelector(SELECTOR)?.remove()
       },
     })
+    await owning
     expect(tags()).toHaveLength(1)
     await root.plugin({ apply: () => installStyles() })
     expect(tags()).toHaveLength(1)
 
-    owning.dispose()
+    await owning.dispose()
     await new Promise((resolve) => setTimeout(resolve, 0))
     // The stale owner still takes the tag — that is the reported failure —
     // but the very next install must rebuild it instead of deduping forever.

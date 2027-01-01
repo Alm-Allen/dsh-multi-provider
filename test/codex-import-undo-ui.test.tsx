@@ -74,7 +74,7 @@ function status(accounts: unknown[]): Record<string, unknown> {
     quota: { state: 'signed-out', buckets: [], credits: null, individualLimit: null, spendControlReached: null, resetCredits: null, fetchedAt: null, stale: false },
     preferences: {
       fastMode: false, outputVerbosity: null, reasoningSummary: null,
-      visibleModelIds: ['gpt-5.6-sol'], searchProvider: 'dsh', contextWindowOverrides: {},
+      visibleModelIds: ['gpt-5.6-sol'], contextWindowOverrides: {},
       proxyMode: 'auto', customProxyUrl: null, writable: true,
     },
     accounts,

@@ -10,12 +10,7 @@ export function positiveFetchLimit(value: number | undefined, fallback: number, 
 }
 
 export function resolveFetchConfiguration(config: Partial<FetchConfigurationDto>): FetchConfigurationDto {
-  const fetchProvider = config.fetchProvider ?? 'auto'
-  if (fetchProvider !== 'auto' && fetchProvider !== 'plugin' && fetchProvider !== 'dsh') {
-    throw new Error('fetchProvider must be auto, plugin, or dsh.')
-  }
   return {
-    fetchProvider,
     fetchMaxBodyChars: positiveFetchLimit(config.fetchMaxBodyChars, DEFAULT_FETCH_MAX_BODY_CHARS, 'fetchMaxBodyChars'),
     fetchMaxResponseBytes: positiveFetchLimit(config.fetchMaxResponseBytes, DEFAULT_FETCH_MAX_RESPONSE_BYTES, 'fetchMaxResponseBytes'),
   }

@@ -76,7 +76,6 @@ describe('CodexChatGptAdapter', () => {
         outputVerbosity: null,
         reasoningSummary: null,
         visibleModelIds: ['gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna'],
-        searchProvider: 'dsh',
         contextWindowOverrides: { 'gpt-5.6-sol': 1_000_000, 'gpt-5.6-terra': 200_000, 'gpt-5.6-luna': 256_000, 'gpt-5.4': 400_000 },
         proxyMode: 'auto',
         customProxyUrl: null,

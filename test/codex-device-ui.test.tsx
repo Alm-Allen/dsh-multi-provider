@@ -93,7 +93,7 @@ const codexStatus = (overrides: Record<string, unknown> = {}): Record<string, un
   },
   preferences: {
     fastMode: false, outputVerbosity: null, reasoningSummary: null,
-    visibleModelIds: ['gpt-5.6-sol'], searchProvider: 'dsh', contextWindowOverrides: {},
+    visibleModelIds: ['gpt-5.6-sol'], contextWindowOverrides: {},
     proxyMode: 'auto', customProxyUrl: null, writable: true,
   },
   accounts: [],

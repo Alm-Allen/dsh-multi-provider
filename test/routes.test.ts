@@ -43,7 +43,7 @@ describe('host routes', () => {
         },
       },
     }
-    const dispose = registerRoutes(ctx as never, oauth, usage, preferences, undefined, undefined, undefined, undefined, { adoptPaths: [] })
+    const dispose = registerRoutes(ctx as never, oauth, usage, preferences, undefined, undefined, { adoptPaths: [] })
     try {
       const { server, origin } = await serve(routeList.find(route => route.kind === 'prefix')!.handler)
       servers.push(server)
@@ -137,7 +137,6 @@ describe('host routes', () => {
         outputVerbosity: null,
         reasoningSummary: null,
         visibleModelIds: ['gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna'],
-        searchProvider: 'dsh',
         contextWindowOverrides: { ...overrides },
         proxyMode: 'auto',
         customProxyUrl: null,
@@ -160,7 +159,6 @@ describe('host routes', () => {
           outputVerbosity: patch.outputVerbosity ?? null,
           reasoningSummary: patch.reasoningSummary !== undefined ? patch.reasoningSummary : null,
           visibleModelIds: patch.visibleModelIds ?? ['gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna'],
-          searchProvider: patch.searchProvider ?? 'dsh',
           contextWindowOverrides: { ...overrides },
           proxyMode: patch.proxyMode !== undefined ? patch.proxyMode : 'auto',
           customProxyUrl: patch.customProxyUrl !== undefined ? patch.customProxyUrl : null,
@@ -173,10 +171,7 @@ describe('host routes', () => {
       },
       watch: () => () => undefined,
     }
-    const fetchConfiguration = { fetchProvider: 'dsh' as const, fetchMaxBodyChars: 150_000, fetchMaxResponseBytes: 4_194_304 }
-    registerRoutes(ctx as never, oauth, usage, preferences, undefined, {
-      status: () => ({ state: 'applied', configuredSearchProvider: 'deepseek-official', configuredFetchProvider: 'http' }),
-    } as never, undefined, fetchConfiguration)
+    registerRoutes(ctx as never, oauth, usage, preferences)
     const prefix = routes.find((route) => route.kind === 'prefix')!
     const { server, origin } = await serve(prefix.handler)
     servers.push(server)
@@ -186,10 +181,9 @@ describe('host routes', () => {
     expect(statusResponse.status).toBe(200)
     expect(statusText).toContain('o***@example.com')
     expect(statusText).toContain('…1234')
-    expect(JSON.parse(statusText).value).toMatchObject({
-      fetchConfiguration,
-      switcher: { state: 'applied', configuredFetchProvider: 'http' },
-    })
+    expect(JSON.parse(statusText).value).not.toHaveProperty('failures')
+    expect(JSON.parse(statusText).value).not.toHaveProperty('switcher')
+    expect(JSON.parse(statusText).value).not.toHaveProperty('fetchConfiguration')
     expect(statusText).not.toContain('access-secret')
     expect(statusText).not.toContain('refresh-secret')
     expect(statusText).not.toContain('account-secret-1234')
@@ -380,7 +374,6 @@ const minimalPreferences: SubscriptionPreferenceStore = {
     outputVerbosity: null,
     reasoningSummary: null,
     visibleModelIds: ['gpt-5.6-sol'],
-    searchProvider: 'dsh',
     contextWindowOverrides: {},
     proxyMode: 'auto',
     customProxyUrl: null,
@@ -415,8 +408,8 @@ async function adoptHarness(options: {
     },
   }
   const disposeRoutes = registerRoutes(
-    ctx as never, oauth, usage, minimalPreferences, undefined, undefined,
-    options.withPool === false ? undefined : pool, undefined,
+    ctx as never, oauth, usage, minimalPreferences, undefined,
+    options.withPool === false ? undefined : pool,
     { adoptPaths: [options.authPath] },
   )
   const served = await serve(routes.find((route) => route.kind === 'prefix')!.handler)
@@ -465,7 +458,7 @@ describe('choosing the account storage', () => {
     // The same wiring `apply` does: the pools read the mode from this document.
     configurePoolStorage({ mode: () => storage.effective(), logger: { info: () => undefined, warn: () => undefined } })
     const disposeRoutes = registerRoutes(
-      ctx as never, oauth, usage, minimalPreferences, undefined, undefined, pool, undefined,
+      ctx as never, oauth, usage, minimalPreferences, undefined, pool,
       { storage },
     )
     const served = await serve(routes.find((route) => route.kind === 'prefix')!.handler)

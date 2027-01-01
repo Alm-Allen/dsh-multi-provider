@@ -29,6 +29,12 @@ export function createCodexFetchProvider(
 
   return {
     id: CODEX_FETCH_PROVIDER_ID,
+    title: 'ChatGPT subscription (Codex)',
+    description: {
+      en: 'Fetches through the ChatGPT subscription proxy. Accepts only public HTTP(S) destinations.',
+      zh: '通过 ChatGPT 订阅代理抓取，只接受公开的 HTTP(S) 目标。',
+      ru: 'Загрузка через прокси подписки ChatGPT. Принимает только общедоступные HTTP(S)-адреса.',
+    },
     available: () => true,
     async fetch(request: WebFetchRequest, signal?: AbortSignal): Promise<WebFetchResult> {
       const targetUrl = request.url.trim()

@@ -4,11 +4,11 @@ import { Config } from '../src/index.ts'
 
 describe('fetch configuration', () => {
   it('preserves historical defaults', () => {
-    expect(resolveFetchConfiguration({})).toEqual({ fetchProvider: 'auto', fetchMaxBodyChars: 100_000, fetchMaxResponseBytes: 2_097_152 })
+    expect(resolveFetchConfiguration({})).toEqual({ fetchMaxBodyChars: 100_000, fetchMaxResponseBytes: 2_097_152 })
     expect(Config({})).toMatchObject(resolveFetchConfiguration({}))
   })
-  it('accepts independent selection and larger positive limits', () => {
-    const config = { fetchProvider: 'dsh' as const, fetchMaxBodyChars: 1_000_000, fetchMaxResponseBytes: 4_194_304 }
+  it('accepts larger positive limits', () => {
+    const config = { fetchMaxBodyChars: 1_000_000, fetchMaxResponseBytes: 4_194_304 }
     expect(resolveFetchConfiguration(config)).toEqual(config)
     expect(Config(config)).toMatchObject(config)
   })
@@ -16,7 +16,8 @@ describe('fetch configuration', () => {
     expect(() => resolveFetchConfiguration({ fetchMaxBodyChars: value })).toThrow(/positive safe integer/)
     expect(() => resolveFetchConfiguration({ fetchMaxResponseBytes: value })).toThrow(/positive safe integer/)
   })
-  it('rejects unknown selection rather than silently taking over', () => {
-    expect(() => resolveFetchConfiguration({ fetchProvider: 'other' as never })).toThrow(/fetchProvider/)
+  it('ignores a retired fetchProvider value without choosing a provider', () => {
+    expect(resolveFetchConfiguration({ fetchProvider: 'other' } as never)).toEqual({ fetchMaxBodyChars: 100_000, fetchMaxResponseBytes: 2_097_152 })
+    expect(() => Config({ fetchProvider: 'other' } as never)).not.toThrow()
   })
 })
