@@ -4,6 +4,12 @@ All notable changes to this package are recorded here.
 
 ## Unreleased
 
+## 2.14.2 - 2027-01-01
+
+### 改进
+
+- **模型选择列表彩色品牌图标。** 模型清单与上下文窗口中的品牌图标优先显示彩色版本，深色主题不再把有真彩色的图标统一降为单色；为 longcat、nova、celestoai、nanobanana 补充公开彩色图标。
+
 ## 2.14.1 - 2026-12-31
 
 ### 改进
